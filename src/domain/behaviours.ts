@@ -19,6 +19,7 @@ const SKILL_BEHAVIOURS: Partial<Record<Id, BehaviourKey>> = {
   "grp.contributing": "contribution",
   "grp.no-interrupt": "interruptionHandling",
   "grp.recover-interrupt": "interruptionHandling",
+  "conf.recovery": "conversationalRepair",
   "grp.include": "inclusion",
   "emp.validation": "empathy",
   "emp.hold-off-solving": "empathy",
@@ -52,6 +53,7 @@ export function behaviourLabel(behaviour: BehaviourKey): string {
     questionQuality: "question quality",
     contribution: "contribution",
     interruptionHandling: "handling interruptions",
+    conversationalRepair: "repairing miscommunication",
     inclusion: "including others",
     floorEntry: "entering the floor",
   };

@@ -434,6 +434,117 @@ export const SCENARIOS: SimulationScenario[] = [
     evaluationCriteria: ["clarity", "listening", "assertiveness"],
     authoredBy: "system",
   },
+  {
+    id: "sc.credit-conflict",
+    title: "A colleague took credit for your work",
+    context: "In a standup, a peer just presented your analysis as their own. Several teammates heard it. You have a moment before the meeting moves on.",
+    skillIds: ["conf.opinions", "emp.perspective"],
+    objective: "Claim the work calmly, in the room, without accusing them of doing it on purpose.",
+    difficulty: 5,
+    characters: [
+      character("ch.morgan", "Morgan", "direct", "the colleague who presented it", [
+        "I put a lot of hours into that deck.",
+        "Happy to walk anyone through the numbers.",
+      ], ["golf"], { reciprocity: 0.15 }),
+      character("ch.priya2", "Priya", "quiet", "your team lead, watching how you handle it", [
+        "Let's keep this moving.",
+      ], ["yoga"]),
+    ],
+    branches: ["claiming the analysis", "how Morgan responds", "what the lead does"],
+    evaluationCriteria: ["assertiveness", "conversationalRepair", "clarity", "empathy"],
+    authoredBy: "system",
+  },
+  {
+    id: "sc.boundary-repeat-favours",
+    title: "Saying no to a favour that never gets returned",
+    context: "A neighbour has asked you to look after their dog for the fourth weekend in a row. They are at your door, waiting.",
+    skillIds: ["asrt.boundaries", "conv.ending"],
+    objective: "Decline clearly and kindly this time — without inventing an excuse or agreeing again.",
+    difficulty: 4,
+    characters: [
+      character("ch.dee", "Dee", "enthusiastic", "the neighbour with the suitcase", [
+        "It's just one night, he's no trouble.",
+        "You're honestly the only person he likes.",
+      ], ["park runs"], { openness: 0.85 }),
+    ],
+    branches: ["the ask itself", "their pushback", "parting on good terms"],
+    evaluationCriteria: ["assertiveness", "reciprocity", "clarity", "empathy"],
+    authoredBy: "system",
+  },
+  {
+    id: "sc.disagree-senior",
+    title: "Disagreeing with someone more senior",
+    context: "A technical review. The director has just backed an approach you believe will not scale, and asked if anyone disagrees.",
+    skillIds: ["asrt.disagree", "conf.opinions"],
+    objective: "State your disagreement once, with evidence, and hold your ground under pushback without becoming either defensive or aggressive.",
+    difficulty: 5,
+    characters: [
+      character("ch.ingrid", "Ingrid", "direct", "the director", [
+        "I've shipped this pattern three times.",
+        "Convince me, or we go with mine.",
+      ], ["sailing"], { reciprocity: 0.25 }),
+      character("ch.tomas", "Tomas", "uncertain", "a fellow engineer who privately agrees with you", [
+        "I could go either way, honestly.",
+      ], ["climbing"]),
+    ],
+    branches: ["stating the case", "her counter-argument", "whether Tomas backs you"],
+    evaluationCriteria: ["assertiveness", "questionQuality", "listening", "clarity"],
+    authoredBy: "system",
+  },
+  {
+    id: "sc.networking-conference",
+    title: "Networking when you know nobody",
+    context: "A conference coffee break. You know nobody, everyone seems to be in clusters, and the next session starts in fifteen minutes.",
+    skillIds: ["conv.start", "conv.remembering"],
+    objective: "Start two conversations, remember and use at least one name and one detail, and exit gracefully before the session.",
+    difficulty: 3,
+    characters: [
+      character("ch.nadia", "Nadia", "friendly", "an attendee from another industry", [
+        "First time at this conference?",
+        "I mostly came for the vendor talks, honestly.",
+      ], ["open-water swimming"]),
+      character("ch.felix", "Felix", "distracted", "someone checking their phone by the window", [
+        "Sorry — one message. Go ahead.",
+      ], ["photography"], { openness: 0.35 }),
+    ],
+    branches: ["why they came", "what they do", "the next session"],
+    evaluationCriteria: ["relevance", "questionQuality", "listening", "contribution"],
+    authoredBy: "system",
+  },
+  {
+    id: "sc.interview-behavioural",
+    title: "The behavioural interview question",
+    context: "A job interview. The interviewer asks you to describe a time something you led went wrong.",
+    skillIds: ["conv.storytelling", "conf.speaking-clearly"],
+    objective: "Tell one specific story with a clear arc — situation, what you did, what changed — in under two minutes.",
+    difficulty: 4,
+    characters: [
+      character("ch.adrian", "Adrian", "direct", "the hiring manager", [
+        "Take your time, but be concrete.",
+        "What would you do differently now?",
+      ], ["marathon"], { reciprocity: 0.3 }),
+    ],
+    branches: ["choosing the story", "the probe for specifics", "the reflection question"],
+    evaluationCriteria: ["clarity", "topicTransitions", "contribution", "followUpQuality"],
+    authoredBy: "system",
+  },
+  {
+    id: "sc.small-talk-stakes",
+    title: "Small talk that matters",
+    context: "Your partner's work party. You know nobody, first impressions count, and the last thing you want is an hour of weather.",
+    skillIds: ["conv.start", "conv.humour"],
+    objective: "Move past script-level small talk into something real with at least one person, without monopolising them.",
+    difficulty: 3,
+    characters: [
+      character("ch.bea", "Bea", "talkative", "your partner's teammate", [
+        "We've all been living through this reorg.",
+        "How do you know Sam? Sam never explains anything.",
+      ], ["karaoke"]),
+    ],
+    branches: ["the reorg", "how you know Sam", "somewhere realer"],
+    evaluationCriteria: ["questionQuality", "reciprocity", "listening", "conversationalRepair"],
+    authoredBy: "system",
+  },
 ];
 
 const BY_ID = new Map<Id, SimulationScenario>(SCENARIOS.map((item) => [item.id, item]));

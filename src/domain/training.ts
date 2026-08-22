@@ -425,6 +425,7 @@ function labelForBehaviour(behaviour: BehaviourKey): string {
     questionQuality: "question quality",
     contribution: "contribution",
     interruptionHandling: "handling interruptions",
+    conversationalRepair: "repairing miscommunication",
     inclusion: "including others",
     floorEntry: "entering the floor",
   };

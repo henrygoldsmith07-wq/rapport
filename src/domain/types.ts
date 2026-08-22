@@ -305,7 +305,9 @@ export const BEHAVIOUR_KEYS = [
   "questionQuality",
   "contribution",
   "interruptionHandling",
-  // Group only — see MULTI_PARTY_BEHAVIOURS below.
+  // Repair: noticing a miscommunication and putting it right.
+  "conversationalRepair",
+  // Group only - see MULTI_PARTY_BEHAVIOURS below.
   "inclusion",
   "floorEntry",
 ] as const;
@@ -350,9 +352,17 @@ export interface BehaviourScore {
    * absent. Used only to break ties when choosing which single improvement to
    * name — "you did X" is more useful feedback than "you didn't do Y".
   */
-  severity?: number;
+   severity?: number;
   /** Exact transcript spans supporting the count, when the transcript exposes them. */
   evidenceSpans?: EvidenceSpan[];
+  /**
+   * The evaluator's own confidence in this score, 0–1: how much material the
+   * transcript actually provided relative to what the behaviour needs.
+   * Deterministic, and deliberately separate from `reliable` — a score can
+   * cross the reliability floor while remaining thin. Consumed by confidence
+   * calibration when human comparisons exist.
+   */
+  confidence?: number;
 }
 
 export interface SimulationEvaluation {

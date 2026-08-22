@@ -68,6 +68,30 @@ const TRANSITION_MARKERS = [
 const ASSERTIVE_MARKERS = ["i think", "i'd like", "id like", "i want", "i can't", "i cant", "i won't", "i wont", "i'd prefer", "i disagree", "i'm not able", "im not able", "no,"];
 const HEDGE_MARKERS = ["sorry", "maybe", "sort of", "kind of", "i guess", "possibly", "i mean", "just wondering", "if that's ok", "if thats ok", "no worries if"];
 const FILLERS = ["um", "uh", "erm", "like", "you know", "basically", "literally", "sort of", "kind of"];
+/**
+ * Repair attempts: the user notices their own muddle and puts it right.
+ * Owning a miscommunication is a skill distinct from avoiding one.
+ */
+const REPAIR_MARKERS = [
+  "what i meant", "what i'm trying to say", "let me put that differently", "to rephrase",
+  "sorry, that came out wrong", "that came out wrong", "scratch that", "i misspoke",
+  "let me clarify", "to put it differently", "i didn't explain that well", "i didnt explain that well",
+];
+/** Character-side signals that something was misheard, misread or unclear. */
+const CONFUSION_CUES = [
+  "i'm confused", "im confused", "what do you mean", "i don't follow", "i dont follow",
+  "that's not what", "thats not what", "wait, who", "hold on,", "i thought you said",
+  "i'm not sure i follow", "you've lost me", "youve lost me",
+];
+/**
+ * Aggression markers: blame framings and absolutes about the other person.
+ * Distinct from assertiveness, which owns the speaker's own position — these
+ * sentences put the problem on the other person's character.
+ */
+const AGGRESSION_MARKERS = [
+  "you always", "you never", "you're so", "your fault", "obviously you", "typical of you",
+  "shut up", "ridiculous", "pathetic", "stupid", "whatever,", "get over it", "calm down",
+];
 /** Marks a turn as being about the speaker's own experience. */
 const FIRST_PERSON = /\b(i|i'm|im|i've|ive|i'd|id|my|mine|mine's|me|we|we've|our|ours|us)\b/i;
 
@@ -202,6 +226,23 @@ export interface TranscriptFeatures {
   assertiveStatements: number;
   hedges: number;
   fillers: number;
+  /**
+   * Repair attempts by the user — rephrasing, clarifying, owning a muddle.
+   * Counted whether or not anything needed repairing.
+   */
+  repairs: number;
+  /** Character turns that signalled confusion or a misread. */
+  repairOpportunities: number;
+  /** Repair attempts that directly followed such a signal. The trainable half. */
+  matchedRepairs: number;
+  /**
+   * User turns carrying aggression markers — blame framings, absolutes about
+   * the other person, contempt. Assertiveness without these is the skill;
+   * with them it is the failure mode.
+   */
+  aggressiveTurns: number;
+  /** Consecutive user turns whose content words nearly duplicate each other. */
+  nearDuplicateTurns: number;
   averageReplyWords: number;
   longestReplyWords: number;
   // --- Group only. Zero and meaningless in a one-to-one transcript. ---
@@ -252,6 +293,12 @@ export function extractFeatures(simulation: Simulation): TranscriptFeatures {
   let consecutiveQuestions = 0;
   const emotionalCues = characterTurns.filter((turn) => containsAny(turn.text, EMOTIONAL_CUE_MARKERS)).length;
   const interruptionSummary = summariseInterruptions(simulation);
+  const repairOpportunities = characterTurns.filter((turn) => containsAny(turn.text, CONFUSION_CUES)).length;
+  let repairs = 0;
+  let matchedRepairs = 0;
+  let aggressiveTurns = 0;
+  let nearDuplicateTurns = 0;
+  let lastUserWords: Set<string> | null = null;
 
   for (let i = 0; i < turns.length; i += 1) {
     const turn = turns[i];
@@ -295,6 +342,27 @@ export function extractFeatures(simulation: Simulation): TranscriptFeatures {
     if (containsAny(text, ASSERTIVE_MARKERS)) assertiveStatements += 1;
     hedges += countAny(text, HEDGE_MARKERS);
     fillers += countAny(text, FILLERS);
+
+    // Repair: an attempt counts on its own; it only counts as *matched* when
+    // the character had just signalled confusion, because that pairing is the
+    // trainable skill — noticing a misread and putting it right.
+    if (containsAny(text, REPAIR_MARKERS)) {
+      repairs += 1;
+      if (previous && containsAny(previous.text, CONFUSION_CUES)) matchedRepairs += 1;
+    }
+
+    if (containsAny(text, AGGRESSION_MARKERS)) aggressiveTurns += 1;
+
+    // Near-duplicate consecutive turns: the same point restated almost
+    // verbatim. One repeat is emphasis; a habit of them is dead air.
+    const currentWords = new Set(contentWords(text));
+    if (lastUserWords && currentWords.size >= 4) {
+      let shared = 0;
+      for (const word of currentWords) if (lastUserWords.has(word)) shared += 1;
+      const smaller = Math.min(currentWords.size, lastUserWords.size);
+      if (shared / smaller >= 0.7) nearDuplicateTurns += 1;
+    }
+    lastUserWords = currentWords;
 
     const questions = questionCount(text);
     if (questions > 0) {
@@ -342,6 +410,11 @@ export function extractFeatures(simulation: Simulation): TranscriptFeatures {
     assertiveStatements,
     hedges,
     fillers,
+    repairs,
+    matchedRepairs,
+    repairOpportunities,
+    aggressiveTurns,
+    nearDuplicateTurns,
     averageReplyWords: replyLengths.length ? replyLengths.reduce((a, b) => a + b, 0) / replyLengths.length : 0,
     longestReplyWords: replyLengths.length ? Math.max(...replyLengths) : 0,
     interruptionEvents: interruptionSummary.events,
@@ -438,6 +511,15 @@ function findPrevious(turns: SimulationTurn[], index: number, speaker: "user" | 
   return null;
 }
 
+/** The first user turn after the given index, or null. */
+function nextUserTurnAfter(turns: SimulationTurn[], index: number): SimulationTurn | null {
+  for (let i = index + 1; i < turns.length; i += 1) {
+    const turn = turns[i];
+    if (turn && turn.speaker === "user") return turn;
+  }
+  return null;
+}
+
 /** Minimum user turns before a behaviour can be judged at all. */
 const RELIABILITY_MIN_TURNS: Record<BehaviourKey, number> = {
   relevance: 2,
@@ -451,6 +533,7 @@ const RELIABILITY_MIN_TURNS: Record<BehaviourKey, number> = {
   questionQuality: 2,
   contribution: 2,
   interruptionHandling: 2,
+  conversationalRepair: 3,
   inclusion: 3,
   floorEntry: 3,
 };
@@ -615,6 +698,10 @@ function gamingPenaltyFor(key: BehaviourKey, f: TranscriptFeatures, simulation: 
 /** Score one behaviour from the features, with the counts that justify it and gaming resistance. */
 function scoreBehaviour(key: BehaviourKey, f: TranscriptFeatures, simulation?: Simulation): BehaviourScore {
   const score = scoreBehaviourBase(key, f);
+  // Behaviour-specific confidence: how much judgeable material this transcript
+  // actually provided. Attached here so every path — penalised or not —
+  // carries it.
+  const confidence = evaluatorConfidence(key, f, score.reliable);
   // Apply gaming penalty where a simulation is available to derive pattern context
   let penalty = 0;
   if (simulation) {
@@ -622,10 +709,10 @@ function scoreBehaviour(key: BehaviourKey, f: TranscriptFeatures, simulation?: S
     if (penalty > 0) {
       const penalised = clamp01(score.score - penalty);
       const evidence = penalty > 0.15 ? `${score.evidence} — pattern flagged as score-gaming, penalised` : score.evidence;
-      return { ...score, score: Number(penalised.toFixed(3)), evidence, evidenceSpans: evidenceSpansFor(key, f, score) };
+      return { ...score, score: Number(penalised.toFixed(3)), evidence, evidenceSpans: evidenceSpansFor(key, f, score), confidence };
     }
   }
-  return { ...score, evidenceSpans: evidenceSpansFor(key, f, score) };
+  return { ...score, evidenceSpans: evidenceSpansFor(key, f, score), confidence };
 }
 
 function scoreBehaviourBase(key: BehaviourKey, f: TranscriptFeatures): BehaviourScore {
@@ -690,23 +777,46 @@ function scoreBehaviourBase(key: BehaviourKey, f: TranscriptFeatures): Behaviour
       const rambling = f.longestReplyWords > 110 ? 0.15 : 0;
       // Consistently long turns are an active habit, not an absence.
       const overlong = f.averageReplyWords > 60 || rambling > 0;
+      const repetitionPenalty = clamp01(f.nearDuplicateTurns * 0.25);
       return build(
         key,
-        clamp01(lengthFit - fillerPenalty * 0.4 - rambling),
-        `Replies averaged ${Math.round(f.averageReplyWords)} words; ${f.fillers} filler${f.fillers === 1 ? "" : "s"} across the conversation`,
+        clamp01(lengthFit - fillerPenalty * 0.4 - rambling - repetitionPenalty),
+        `Replies averaged ${Math.round(f.averageReplyWords)} words; ${f.fillers} filler${f.fillers === 1 ? "" : "s"} across the conversation${f.nearDuplicateTurns > 0 ? `, ${f.nearDuplicateTurns} near-identical repeat${f.nearDuplicateTurns === 1 ? "" : "s"}` : ""}`,
         reliable,
-        overlong ? 0.6 : 0,
+        overlong ? 0.6 : f.nearDuplicateTurns >= 2 ? Math.min(1, f.nearDuplicateTurns * 0.5) : 0,
       );
     }
     case "assertiveness": {
       const rate = f.assertiveStatements / denom;
       const hedgeRate = f.hedges / denom;
+      // Aggression is the failure mode of this behaviour: the same number of
+      // clear statements counts for far less when they arrive as blame or
+      // contempt. The distinction is the point — "assertive" that reads as
+      // aggressive trains the wrong reflex.
+      const aggressionRate = f.aggressiveTurns / denom;
       return build(
         key,
-        clamp01(rate / 0.5 - clamp01(hedgeRate / 2.2) * 0.5),
-        `${f.assertiveStatements} clear statement${f.assertiveStatements === 1 ? "" : "s"} of your own position, ${f.hedges} hedge${f.hedges === 1 ? "" : "s"}`,
+        clamp01(rate / 0.5 - clamp01(hedgeRate / 2.2) * 0.5 - clamp01(aggressionRate / 0.4) * 0.7),
+        `${f.assertiveStatements} clear statement${f.assertiveStatements === 1 ? "" : "s"} of your own position, ${f.hedges} hedge${f.hedges === 1 ? "" : "s"}${f.aggressiveTurns > 0 ? `, ${f.aggressiveTurns} of them landing as blame rather than position` : ""}`,
         reliable,
-        hedgeRate >= 2 ? 1 : 0,
+        f.aggressiveTurns >= 2 ? Math.min(1, f.aggressiveTurns * 0.4) : hedgeRate >= 2 ? 1 : 0,
+      );
+    }
+    case "conversationalRepair": {
+      if (f.repairOpportunities === 0 && f.repairs === 0) {
+        return build(key, 0.5, `0 misreads across ${turns} repl${turns === 1 ? "y" : "ies"} — nothing needed repairing`, false);
+      }
+      if (f.repairOpportunities === 0) {
+        return build(key, 0.6, `${f.repairs} unprompted clarification${f.repairs === 1 ? "" : "s"}, though nothing had gone astray`, false);
+      }
+      const repaired = Math.min(f.matchedRepairs, f.repairOpportunities);
+      const missed = f.repairOpportunities - repaired;
+      return build(
+        key,
+        clamp01(repaired / f.repairOpportunities),
+        `${repaired} of ${f.repairOpportunities} misread${f.repairOpportunities === 1 ? "" : "s"} repaired by rephrasing${missed > 0 ? `, ${missed} left hanging` : ""}`,
+        reliable,
+        missed > 0 ? Math.min(1, missed * 0.5) : 0,
       );
     }
     case "empathy": {
@@ -968,6 +1078,20 @@ function evidenceSpansFor(key: BehaviourKey, f: TranscriptFeatures, score: Behav
         add(positive ? support : missed, turn, positive ? "support" : "missed-opportunity");
       }
       break;
+    case "conversationalRepair": {
+      // Support = a repair attempt by the user; missed-opportunity = a
+      // confusion signal from the character that no repair followed.
+      users.forEach((turn) => {
+        if (!containsAny(turn.text, REPAIR_MARKERS)) return;
+        add(support, turn, "support");
+      });
+      for (const turn of f.characterTurns) {
+        if (!containsAny(turn.text, CONFUSION_CUES)) continue;
+        const nextUser = nextUserTurnAfter(f.turns, turn.index);
+        if (!nextUser || !containsAny(nextUser.text, REPAIR_MARKERS)) add(missed, turn, "missed-opportunity");
+      }
+      break;
+    }
     case "inclusion":
       users.forEach((turn) => add(f.addressedTurnIds.includes(turn.id) ? support : missed, turn, f.addressedTurnIds.includes(turn.id) ? "support" : "missed-opportunity"));
       break;
@@ -986,6 +1110,21 @@ function evidenceSpansFor(key: BehaviourKey, f: TranscriptFeatures, score: Behav
   if (selected.length > 0 || !score.reliable) return selected;
   const fallback = users[0] ?? f.characterTurns[0];
   return fallback ? [span(fallback, score.score >= 0.55 ? "support" : "missed-opportunity")] : [];
+}
+
+/**
+ * The evaluator's own confidence in a behaviour score, 0–1: how much judgeable
+ * material the transcript actually provided relative to what the behaviour
+ * needs. Deterministic and deliberately separate from `reliable` — crossing
+ * the reliability floor is not the same as being well-evidenced. Capped below
+ * 1 because a single conversation can never make a behaviour certain.
+ */
+function evaluatorConfidence(key: BehaviourKey, f: TranscriptFeatures, reliable: boolean): number {
+  const needed = RELIABILITY_MIN_TURNS[key];
+  const volume = Math.min(1, f.userTurns.length / Math.max(1, needed * 1.5));
+  const quality = f.judgeableReplies > 0 ? Math.min(1, f.judgeableReplies / Math.max(1, f.userTurns.length)) : 0.5;
+  const raw = 0.15 + 0.55 * volume + 0.2 * quality;
+  return Number(clamp01(reliable ? raw : raw * 0.6).toFixed(3));
 }
 
 function build(key: BehaviourKey, score: number, evidence: string, reliable: boolean, severity = 0): BehaviourScore {
@@ -1114,6 +1253,13 @@ const PRINCIPLES: Record<BehaviourKey, { principle: string; example: string; exe
     prompt: "Someone cuts you off just before your main point. Write one calm line that reclaims the floor without attacking them or apologising.",
     criteria: ["Returns to the unfinished point", "Keeps the tone level", "Does not label the other person"],
   },
+  conversationalRepair: {
+    principle: "When something you said lands wrong, the repair is: notice it, own your part in one clause, restate the point plainly. No self-flagellation, no blaming the listener.",
+    example: "That came out badly — what I meant was that the timeline worries me, not that the work is late.",
+    exerciseKind: "rewrite",
+    prompt: "You said \"so basically this whole section is a mess\" and your colleague went quiet. Write one or two sentences that repair it: own the wording, say what you actually meant.",
+    criteria: ["Owns the wording without over-apologising", "Restates the actual point clearly", "Does not blame the listener for mishearing"],
+  },
 };
 
 /**
@@ -1157,6 +1303,8 @@ function describeStrength(score: BehaviourScore, f: TranscriptFeatures): string 
       return `You handled the floor rather than treating every overlap as a failure — ${score.evidence.toLowerCase()}.`;
     case "assertiveness":
       return `You stated your position clearly: ${score.evidence.toLowerCase()}.`;
+    case "conversationalRepair":
+      return `You put a miscommunication right instead of letting it sit: ${score.evidence.toLowerCase()}.`;
     case "empathy":
       return `You acknowledged how they felt before moving on — ${score.evidence.toLowerCase()}.`;
     case "clarity":
@@ -1245,6 +1393,7 @@ const REPLAY_STRATEGIES: Record<BehaviourKey, string> = {
   questionQuality: "Use one open question at a time rather than stacking yes/no questions.",
   contribution: "Build on what is already being discussed, then hand the floor back.",
   interruptionHandling: "If cut off, return to the unfinished point once without apologising for taking a turn.",
+  conversationalRepair: "Notice the misread, own your wording in one clause, then restate the point plainly.",
   inclusion: "Invite a quieter participant by name with a specific, easy-to-answer question.",
   floorEntry: "Come in on the end of a point with a connected contribution instead of waiting indefinitely.",
 };

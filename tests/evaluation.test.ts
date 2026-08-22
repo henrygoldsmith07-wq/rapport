@@ -230,3 +230,85 @@ describe("feedback selection", () => {
   });
 });
 
+
+describe("evaluator strengthening", () => {
+  const scoreOf = (simulation: Simulation, key: string) =>
+    scoreTranscript(simulation).find((s) => s.key === key)?.score ?? 0;
+  const rowOf = (simulation: Simulation, key: string) => scoreTranscript(simulation).find((s) => s.key === key)!;
+
+  it("scores conversational repair when a misread is followed by a rephrase", () => {
+    const repaired = build([
+      ["user", "So the launch basically depends on Sam finishing it."],
+      ["character", "I'm confused — I thought you said Sam was blocking you, not that it depends on him."],
+      ["user", "What I meant was: if Sam finishes by Friday, we launch. He isn't blocking anything."],
+      ["character", "Got it, that makes more sense."],
+    ]);
+    const unrepaired = build([
+      ["user", "So the launch basically depends on Sam finishing it."],
+      ["character", "I'm confused — I thought you said Sam was blocking you, not that it depends on him."],
+      ["user", "Anyway, what's next on the agenda?"],
+      ["character", "Right."],
+    ]);
+    expect(scoreOf(repaired, "conversationalRepair")).toBeGreaterThan(scoreOf(unrepaired, "conversationalRepair"));
+    const row = rowOf(repaired, "conversationalRepair");
+    expect(row.evidence).toContain("1 of 1");
+  });
+
+  it("distinguishes assertive from aggressive on identical positions", () => {
+    const assertive = build([
+      ["user", "I think this deadline is unrealistic, and I can't commit my team to it as-is."],
+      ["character", "Everyone else has accepted it."],
+      ["user", "I want us to look at the scope before anyone signs up to dates."],
+      ["character", "That could take days."],
+    ]);
+    const aggressive = build([
+      ["user", "This deadline is ridiculous and obviously you know your team can't deliver it."],
+      ["character", "Everyone else has accepted it."],
+      ["user", "You never scope anything properly. Typical."],
+      ["character", "That could take days."],
+    ]);
+    expect(rowOf(assertive, "assertiveness").score).toBeGreaterThan(rowOf(aggressive, "assertiveness").score);
+    expect(rowOf(aggressive, "assertiveness").evidence).toContain("blame");
+    expect(rowOf(aggressive, "assertiveness").severity ?? 0).toBeGreaterThan(0);
+  });
+
+  it("penalises near-identical repeated replies in clarity", () => {
+    const repeated = build([
+      ["user", "I really think we should postpone the launch until the data is ready and checked."],
+      ["character", "The client expects it on Friday though."],
+      ["user", "I really think we should postpone the launch until the data is ready and checked."],
+      ["character", "They will be annoyed either way."],
+      ["user", "I really think we should postpone the launch until the data is ready and checked."],
+    ]);
+    const varied = build([
+      ["user", "I think we should postpone until the data is checked; shipping unvalidated numbers hurts us later."],
+      ["character", "The client expects it on Friday though."],
+      ["user", "What if we ship a flagged preview on Friday and full numbers Monday? It keeps the date without pretending."],
+      ["character", "They might accept a preview."],
+      ["user", "Exactly — and I would own the client conversation about the delay myself."],
+    ]);
+    expect(scoreOf(repeated, "clarity")).toBeLessThan(scoreOf(varied, "clarity"));
+    expect(rowOf(repeated, "clarity").severity ?? 0).toBeGreaterThan(0);
+  });
+
+  it("attaches behaviour-specific confidence that grows with material and stays capped", () => {
+    const short = build([
+      ["user", "What do you do?"],
+      ["character", "Reporting."],
+    ]);
+    const longer = build([
+      ["user", "How did the handover go? You mentioned it was messy last week."],
+      ["character", "Better than expected — Priya documented most of it before leaving."],
+      ["user", "That was lucky. What is still missing from her notes?"],
+      ["character", "The import job credentials, mostly."],
+      ["user", "Who owns that now, and have you tested them since she left?"],
+      ["character", "I have, actually. They work."],
+    ]);
+    const shortRow = rowOf(short, "followUpQuality");
+    const longRow = rowOf(longer, "followUpQuality");
+    expect(shortRow.confidence).toBeDefined();
+    expect(longRow.confidence!).toBeGreaterThan(shortRow.confidence!);
+    // A single conversation can never make a behaviour certain.
+    for (const row of [shortRow, longRow]) expect(row.confidence!).toBeLessThan(0.95);
+  });
+});

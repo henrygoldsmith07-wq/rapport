@@ -65,6 +65,7 @@ const EXPLANATIONS: Record<BehaviourKey, string> = {
   questionQuality: "One open how/what/which question at a time gives room; stacked yes/no questions close it down.",
   contribution: "Roughly even share of talking across the whole exchange, not necessarily turn-by-turn.",
   interruptionHandling: "Distinguishing supportive overlap from cutting off, and reclaiming the floor calmly when interrupted.",
+  conversationalRepair: "Noticing a misread, owning the wording in one clause, and restating the point — instead of letting it sit or blaming the listener.",
   inclusion: "In a group, inviting a quieter person by name with a specific question creates a usable opening.",
   floorEntry: "In a group nobody hands you the floor — coming in on the end of a point keeps continuity and avoids waiting indefinitely.",
 };
@@ -112,6 +113,7 @@ function improvementFor(behaviour: BehaviourKey): string {
     reciprocity: "After a question, offer one relevant piece of your own before asking again.",
     clarity: "Trim the build-up, remove filler and land the point in one or two sentences.",
     assertiveness: "State your position in the first sentence and keep to one reason.",
+    conversationalRepair: "Own your wording in one clause, then restate what you actually meant.",
     empathy: "Name that the reaction makes sense before offering advice or a solution.",
     topicTransitions: "Bridge the new subject to the current one and signal the change.",
     questionQuality: "Use one open question at a time rather than stacking yes/no questions.",
