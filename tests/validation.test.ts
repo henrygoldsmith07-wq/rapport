@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateAgainstHuman } from "@/domain/validation";
+import { validateAgainstHuman, type SystemBehaviourScore } from "@/domain/validation";
 import {
   CORPUS_BEHAVIOURS,
   CORPUS_RUBRIC_VERSION,
@@ -81,11 +81,12 @@ describe("rapport vs human validation", () => {
       ["item-2", [{ key: "questionQuality", score: 0.25, evidence: "0 of 2 questions were open" }]],
     ]);
     const report = validateAgainstHuman(corpus, systemScores);
-    expect(report.compared).toBe(3);
-    expect(report.perBehaviour).toHaveLength(1);
-    expect(report.perBehaviour[0]?.behaviour).toBe(behaviour);
-    expect(report.perBehaviour[0]?.meanAbsoluteError).not.toBeNull();
-    expect(report.perBehaviour[0]?.pearsonR).not.toBeNull();
+    // Every corpus behaviour gets a row; only curiosity has comparable data.
+    expect(report.perBehaviour).toHaveLength(CORPUS_BEHAVIOURS.length);
+    const row = report.perBehaviour.find((b) => b.behaviour === behaviour)!;
+    expect(row.compared).toBe(3);
+    expect(row.meanAbsoluteError).not.toBeNull();
+    expect(row.pearsonR).not.toBeNull();
   });
 
   it("breaks results down by behaviour so a weak one cannot hide behind the overall MAE", () => {
@@ -113,7 +114,7 @@ describe("rapport vs human validation", () => {
     ]);
 
     const report = validateAgainstHuman(corpus, systemScores);
-    expect(report.perBehaviour.length).toBe(2);
+    expect(report.perBehaviour.filter((b) => b.compared > 0)).toHaveLength(2);
     const empathy = report.perBehaviour.find((b) => b.behaviour === "observable-empathy")!;
     const curiosity = report.perBehaviour.find((b) => b.behaviour === "curiosity")!;
     expect(empathy.meanAbsoluteError!).toBeGreaterThan(curiosity.meanAbsoluteError!);
@@ -158,6 +159,142 @@ describe("rapport vs human validation", () => {
     for (const behaviour of CORPUS_BEHAVIOURS) {
       const corpus = corpusWith(behaviour, [0.7]);
       expect(corpus.consensus.length, behaviour).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("per-behaviour validation metric suite", () => {
+  const SPAN = (itemId: Id): { turnId: string; turnIndex: number; speaker: "character"; quote: string; role: "support" } => ({
+    turnId: `${itemId}-t1`,
+    turnIndex: 1,
+    speaker: "character",
+    quote: "Good thanks, went walking.",
+    role: "support",
+  });
+
+  it("computes MAE, rank correlation, calibration, spans and confidence together", () => {
+    const corpus = corpusWith("follow-up-quality", [0.2, 0.6, 0.9]);
+    const systemScores = new Map<Id, SystemBehaviourScore[]>([
+      ["item-0", [{ key: "followUpQuality", score: 0.25, evidence: "one follow-up", confidence: 0.9, spans: [SPAN("item-0")] }]],
+      ["item-1", [{ key: "followUpQuality", score: 0.55, evidence: "two follow-ups", confidence: 0.85, spans: [SPAN("item-1")] }]],
+      ["item-2", [{ key: "followUpQuality", score: 0.9, evidence: "three follow-ups", confidence: 0.3, spans: [SPAN("item-2")] }]],
+    ]);
+
+    const report = validateAgainstHuman(corpus, systemScores);
+    const row = report.perBehaviour.find((b) => b.behaviour === "follow-up-quality")!;
+
+    expect(row.compared).toBe(3);
+    // |0.25−0.2|, |0.55−0.6|, |0.9−0.9| → mean 0.033.
+    expect(row.meanAbsoluteError).toBeCloseTo(0.033, 2);
+    // Both rankings rise together → perfect rank correlation.
+    expect(row.spearmanR).toBeCloseTo(1, 5);
+
+    // Calibration: one record per occupied bin; ECE is the n-weighted mean gap.
+    expect(row.calibration).not.toBeNull();
+    const bins = row.calibration!.bins.filter((b) => b.n > 0);
+    expect(bins).toHaveLength(3);
+    expect(row.calibration!.bins.reduce((sum, b) => sum + b.n, 0)).toBe(3);
+    expect(row.calibration!.expectedCalibrationError).toBeCloseTo(0.033, 2);
+
+    // No strong-side errors on these items.
+    expect(row.falsePositives).toBe(0);
+    expect(row.falseNegatives).toBe(0);
+
+    // Human consensus quotes ("went walking") sit inside the cited turn text.
+    expect(row.spanMatch).not.toBeNull();
+    expect(row.spanMatch!.humanSpans).toBe(3);
+    expect(row.spanMatch!.systemSpans).toBe(3);
+    expect(row.spanMatch!.matched).toBe(3);
+    expect(row.spanMatch!.f1).toBeCloseTo(1, 3);
+
+    // Confidence bands: two high, one low; high-confidence items were within tolerance.
+    const cc = row.confidenceCalibration!;
+    expect(cc.bands.find((b) => b.band === "high")?.n).toBe(2);
+    expect(cc.bands.find((b) => b.band === "low")?.n).toBe(1);
+    expect(cc.expectedCalibrationError).toBeGreaterThan(0);
+    expect(row.verdict).toContain("confidence");
+  });
+
+  it("returns −1 rank correlation when the system ranking is exactly inverted", () => {
+    const corpus = corpusWith("curiosity", [0.2, 0.6, 0.9]);
+    const systemScores = new Map<Id, SystemBehaviourScore[]>([
+      ["item-0", [{ key: "questionQuality", score: 0.9, evidence: "e" }]],
+      ["item-1", [{ key: "questionQuality", score: 0.55, evidence: "e" }]],
+      ["item-2", [{ key: "questionQuality", score: 0.25, evidence: "e" }]],
+    ]);
+    const report = validateAgainstHuman(corpus, systemScores);
+    expect(report.perBehaviour.find((b) => b.behaviour === "curiosity")!.spearmanR).toBe(-1);
+  });
+
+  it("measures one-sided spans honestly when only humans cite evidence", () => {
+    const corpus = corpusWith("topic-continuity", [0.7]);
+    const systemScores = new Map<Id, SystemBehaviourScore[]>([
+      ["item-0", [{ key: "topicTransitions", score: 0.65, evidence: "bridged the topic" }]],
+    ]);
+    const report = validateAgainstHuman(corpus, systemScores);
+    const row = report.perBehaviour.find((b) => b.behaviour === "topic-continuity")!;
+    expect(row.compared).toBe(1);
+    // Humans cited a supporting turn; the system cited nothing. That is real
+    // signal — full human coverage, zero system coverage — not an absence.
+    expect(row.spanMatch!.humanSpans).toBeGreaterThan(0);
+    expect(row.spanMatch!.systemSpans).toBe(0);
+    expect(row.spanMatch!.matched).toBe(0);
+    expect(row.spanMatch!.precision).toBeNull();
+    expect(row.spanMatch!.recall).toBe(0);
+    expect(row.confidenceCalibration).toBeNull();
+    expect(row.spearmanR).toBeNull();
+    // Unrated behaviours still appear — as gaps, not passes.
+    expect(report.perBehaviour).toHaveLength(CORPUS_BEHAVIOURS.length);
+    expect(report.perBehaviour.find((b) => b.behaviour === "domination")!.compared).toBe(0);
+    expect(report.perBehaviour.find((b) => b.behaviour === "domination")!.verdict).toContain("no comparisons");
+  });
+
+  it("counts span misses and extras separately in precision and recall", () => {
+    // One item where humans cite an extra missed-opportunity turn the system never flagged.
+    const corpus = emptyCorpus(NOW);
+    const entry = corpusItem("item-0");
+    corpus.items.push(entry);
+    const withExtraEvidence = (raterId: string): CorpusRating => ({
+      ...rating(entry.id, raterId, "missed-opportunities", 0.7),
+      labels: [
+        {
+          behaviour: "missed-opportunities" as never,
+          decision: "present" as const,
+          score: 0.7,
+          confidence: 4 as const,
+          evidence: [
+            { turnId: `${entry.id}-t1`, turnIndex: 1, speaker: "character" as const, quote: "went walking", role: "support" as const },
+            { turnId: `${entry.id}-t0`, turnIndex: 0, speaker: "user" as const, quote: "How was your weekend?", role: "missed-opportunity" as const },
+          ],
+        },
+      ],
+    });
+    corpus.ratings.push(withExtraEvidence("r1"), withExtraEvidence("r2"));
+    for (const item of corpus.items) corpus.consensus.push(...deriveConsensus(item, corpus.ratings, 0.25, undefined, NOW));
+
+    const systemScores = new Map<Id, SystemBehaviourScore[]>([
+      // System cites the support turn plus an extra turn humans did not flag at all.
+      ["item-0", [{ key: "listening", score: 0.7, evidence: "picked up the walk", confidence: 0.8, spans: [SPAN(entry.id), { ...SPAN(entry.id), turnId: `${entry.id}-t0`, turnIndex: 0, quote: "How was your weekend?" }] }]],
+    ]);
+    const report = validateAgainstHuman(corpus, systemScores);
+    const row = report.perBehaviour.find((b) => b.behaviour === "missed-opportunities")!;
+    expect(row.spanMatch!.humanSpans).toBeGreaterThanOrEqual(2);
+    expect(row.spanMatch!.systemSpans).toBe(2);
+    expect(row.spanMatch!.precision!).toBeLessThan(1);
+    expect(row.spanMatch!.recall!).toBeLessThan(1);
+    expect(row.spanMatch!.f1!).toBeGreaterThan(0);
+  });
+
+  it("reports every metric as a gap when there is no comparable data at all", () => {
+    const report = validateAgainstHuman(emptyCorpus(NOW), new Map());
+    expect(report.perBehaviour).toHaveLength(CORPUS_BEHAVIOURS.length);
+    for (const behaviour of CORPUS_BEHAVIOURS) {
+      const row = report.perBehaviour.find((b) => b.behaviour === behaviour)!;
+      expect(row.compared).toBe(0);
+      expect(row.meanAbsoluteError).toBeNull();
+      expect(row.calibration).toBeNull();
+      expect(row.spanMatch).toBeNull();
+      expect(row.confidenceCalibration).toBeNull();
     }
   });
 });

@@ -333,7 +333,10 @@ describe("the composed human-validation report", () => {
     expect(report.consensus.consensus.some((c) => c.behaviour === "observable-empathy" && c.method === "adjudicated")).toBe(true);
     // ...but it is named unrateable and kept out of the system comparison.
     expect(report.unrateable.map((r) => r.behaviour)).toEqual(["observable-empathy"]);
-    expect(report.validation?.perBehaviour.some((b) => b.behaviour === "observable-empathy")).toBe(false);
+    const empathyRow = report.validation?.perBehaviour.find((b) => b.behaviour === "observable-empathy");
+    expect(empathyRow).toBeDefined();
+    expect(empathyRow!.compared).toBe(0);
+    expect(report.validation?.perBehaviour.some((b) => b.behaviour === "observable-empathy" && b.compared > 0)).toBe(false);
 
     const validated = report.validation?.perBehaviour.find((b) => b.behaviour === "follow-up-quality");
     expect(validated).toBeDefined();
@@ -367,6 +370,10 @@ describe("the composed human-validation report", () => {
     });
     expect(report.rubric.removed).toContain("observable-empathy");
     expect(report.consensus.consensus.some((c) => c.behaviour === "observable-empathy")).toBe(true);
-    expect(report.validation?.perBehaviour.some((b) => b.behaviour === "observable-empathy")).toBe(false);
+    // Removed from the rubric ⇒ present as a gap row, never compared against.
+    const removedRow = report.validation?.perBehaviour.find((b) => b.behaviour === "observable-empathy");
+    expect(removedRow).toBeDefined();
+    expect(removedRow!.compared).toBe(0);
+    expect(report.validation?.perBehaviour.filter((b) => b.behaviour === "observable-empathy" && b.compared > 0)).toHaveLength(0);
   });
 });

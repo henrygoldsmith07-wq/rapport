@@ -11,26 +11,38 @@
 // Human ratings are never fabricated: a missing human rating is a gap. A
 // behaviour where inter-rater agreement is weak is reported as weak rather than
 // smoothed into the overall.
+//
+// Per behaviour this module reports seven things:
+//
+//   1. mean absolute error          (system vs human consensus score)
+//   2. rank correlation             (Spearman ρ — monotonicity of the ranking)
+//   3. score calibration            (binned predicted vs observed, with ECE)
+//   4. false positives              (system strong where humans say absent)
+//   5. false negatives              (system weak where humans say present)
+//   6. evidence-span match          (do system and humans cite the same turns?)
+//   7. confidence calibration       (does high confidence coincide with low error?)
+//
+// All eleven corpus behaviours always appear in the report. A behaviour with no
+// comparable data yet renders as an explicit gap, never as a pass.
 // ---------------------------------------------------------------------------
 
 import type { BehaviourKey, Id } from "./types";
-import type { CorpusBenchmark, CorpusBehaviour, CorpusConsensus } from "./corpus";
-import { CORPUS_BEHAVIOUR_MAP } from "./corpus";
-import { pearsonCorrelation } from "./agreement";
+import type { CorpusBenchmark, CorpusBehaviour, CorpusEvidenceSpan } from "./corpus";
+import { CORPUS_BEHAVIOURS, CORPUS_BEHAVIOUR_MAP } from "./corpus";
+import { pearsonCorrelation, spearmanCorrelation } from "./agreement";
 
-export interface BehaviourValidation {
-  behaviour: CorpusBehaviour;
-  internalKeys: BehaviourKey[];
-  compared: number;
-  meanAbsoluteError: number | null;
-  pearsonR: number | null;
-  exactAgreementRate: number | null; // within tolerance
-  falsePositives: number;
-  falseNegatives: number;
-  uncertain: number;
-  worstExamples: ComparisonRecord[];
-  verdict: string;
+/** What a caller supplies per item: the evaluator's own output, verbatim. */
+export interface SystemBehaviourScore {
+  key: BehaviourKey;
+  score: number;
+  evidence: string;
+  /** Turn-level evidence spans for this behaviour, when span validation is wanted. */
+  spans?: CorpusEvidenceSpan[];
+  /** The system's own confidence for this score, 0–1, when confidence calibration is wanted. */
+  confidence?: number;
 }
+
+export type SystemScoresByItem = Map<Id, SystemBehaviourScore[]>;
 
 export interface ComparisonRecord {
   itemId: Id;
@@ -45,12 +57,90 @@ export interface ComparisonRecord {
   classification: "aligned" | "false-positive" | "false-negative" | "uncertain";
   consensusMethod: string;
   rubricVersion: string;
+  /** Turn-level evidence carried by each side for this comparison. */
+  systemSpans: CorpusEvidenceSpan[];
+  humanSpans: CorpusEvidenceSpan[];
+  /** System's stated confidence for this score, when supplied. */
+  systemConfidence?: number;
+}
+
+// ---------------------------------------------------------------------------
+// Metric shapes
+// ---------------------------------------------------------------------------
+
+/** A pair of scores within this tolerance counts as aligned for confidence accuracy. */
+export const CONFIDENCE_ACCURACY_TOLERANCE = 0.15;
+
+export interface CalibrationBin {
+  /** Half-open range [lo, hi) of system scores; the last bin is closed. */
+  range: [number, number];
+  n: number;
+  meanSystem: number | null;
+  meanHuman: number | null;
+  /** |meanSystem − meanHuman| within the bin. */
+  absoluteGap: number | null;
+}
+
+export interface ScoreCalibration {
+  bins: CalibrationBin[];
+  /** Expected calibration error: Σ (n_bin/N)·|meanSystem − meanHuman|. Null without records. */
+  expectedCalibrationError: number | null;
+}
+
+export interface SpanMatchMetrics {
+  /** Human-cited evidence turns for this behaviour across all items. */
+  humanSpans: number;
+  /** System-cited evidence turns for this behaviour across all items. */
+  systemSpans: number;
+  /** Turns cited by both sides with the same role. */
+  matched: number;
+  precision: number | null;
+  recall: number | null;
+  f1: number | null;
+}
+
+export interface ConfidenceBand {
+  band: "low" | "moderate" | "high";
+  n: number;
+  meanConfidence: number | null;
+  /** Share of the band's comparisons within CONFIDENCE_ACCURACY_TOLERANCE of the human score. */
+  observedAccuracy: number | null;
+}
+
+export interface ConfidenceCalibration {
+  bands: ConfidenceBand[];
+  /** Σ (n_band/N)·|meanConfidence − observedAccuracy|. Null when no confidences supplied. */
+  expectedCalibrationError: number | null;
+  /**
+   * Spearman ρ between stated confidence and absolute error. A calibrated
+   * system scores negative here: more confident, less wrong.
+   */
+  confidenceErrorCorrelation: number | null;
+}
+
+export interface BehaviourValidation {
+  behaviour: CorpusBehaviour;
+  internalKeys: BehaviourKey[];
+  compared: number;
+  meanAbsoluteError: number | null;
+  pearsonR: number | null;
+  spearmanR: number | null;
+  exactAgreementRate: number | null; // within tolerance
+  calibration: ScoreCalibration | null;
+  falsePositives: number;
+  falseNegatives: number;
+  uncertain: number;
+  spanMatch: SpanMatchMetrics | null;
+  confidenceCalibration: ConfidenceCalibration | null;
+  worstExamples: ComparisonRecord[];
+  verdict: string;
 }
 
 export interface ValidationReport {
   compared: number;
   meanAbsoluteError: number | null;
   overallPearsonR: number | null;
+  overallSpearmanR: number | null;
   perBehaviour: BehaviourValidation[];
   note: string;
 }
@@ -62,19 +152,156 @@ function classificationFor(system: number, humanScore: number, humanDecision: st
   return Math.abs(system - humanScore) <= 0.2 ? "aligned" : "uncertain";
 }
 
+const CALIBRATION_BIN_EDGES = [0, 0.2, 0.4, 0.6, 0.8, 1] as const;
+
+function binIndexFor(score: number): number {
+  // Scores exactly at 1 land in the final (closed) bin.
+  for (let i = CALIBRATION_BIN_EDGES.length - 2; i >= 0; i -= 1) {
+    if (score >= CALIBRATION_BIN_EDGES[i]!) return i;
+  }
+  return 0;
+}
+
+function scoreCalibration(group: ComparisonRecord[]): ScoreCalibration {
+  const bins: CalibrationBin[] = [];
+  for (let i = 0; i < CALIBRATION_BIN_EDGES.length - 1; i += 1) {
+    bins.push({ range: [CALIBRATION_BIN_EDGES[i]!, CALIBRATION_BIN_EDGES[i + 1]!], n: 0, meanSystem: null, meanHuman: null, absoluteGap: null });
+  }
+  const sums = bins.map(() => ({ sys: 0, hum: 0 }));
+  for (const r of group) {
+    const index = binIndexFor(r.systemScore);
+    const bin = bins[index]!;
+    const sum = sums[index]!;
+    bin.n += 1;
+    sum.sys += r.systemScore;
+    sum.hum += r.humanScore;
+  }
+  let eceSum = 0;
+  let total = 0;
+  bins.forEach((bin, i) => {
+    const sum = sums[i]!;
+    total += bin.n;
+    if (bin.n > 0) {
+      bin.meanSystem = Number((sum.sys / bin.n).toFixed(4));
+      bin.meanHuman = Number((sum.hum / bin.n).toFixed(4));
+      bin.absoluteGap = Number(Math.abs(bin.meanSystem - bin.meanHuman).toFixed(4));
+      eceSum += bin.n * bin.absoluteGap;
+    }
+  });
+  return {
+    bins,
+    expectedCalibrationError: total === 0 ? null : Number((eceSum / total).toFixed(4)),
+  };
+}
+
+/** Consensus-derived spans carry this sentinel instead of a real transcript turn id. */
+const CONSENSUS_TURN_SENTINEL = "consensus";
+
+function normaliseQuote(text: string): string {
+  return text.toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+function quotesOverlap(a: string, b: string): boolean {
+  const na = normaliseQuote(a);
+  const nb = normaliseQuote(b);
+  if (na.length === 0 || nb.length === 0) return false;
+  return na.includes(nb) || nb.includes(na);
+}
+
+function spansReferToSameEvidence(system: CorpusEvidenceSpan, human: CorpusEvidenceSpan): boolean {
+  if (system.role !== human.role) return false;
+  const bothReal = system.turnId !== CONSENSUS_TURN_SENTINEL && human.turnId !== CONSENSUS_TURN_SENTINEL;
+  // Adjudicated corpora cite real turns: identity of turn + role is decisive.
+  if (bothReal) return system.turnId === human.turnId;
+  // Consensus spans quote text rather than pointing at turns, so the fallback
+  // is textual: the shorter citation must appear inside the longer one.
+  return quotesOverlap(system.quote, human.quote);
+}
+
+function spanMetricsFor(system: CorpusEvidenceSpan[], human: CorpusEvidenceSpan[]): SpanMatchMetrics {
+  const unmatchedSystem = [...system];
+  let matched = 0;
+  for (const humanSpan of human) {
+    const index = unmatchedSystem.findIndex((systemSpan) => spansReferToSameEvidence(systemSpan, humanSpan));
+    if (index >= 0) {
+      unmatchedSystem.splice(index, 1);
+      matched += 1;
+    }
+  }
+  const precision = system.length === 0 ? null : matched / system.length;
+  const recall = human.length === 0 ? null : matched / human.length;
+  const f1 = precision !== null && recall !== null && precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : null;
+  return {
+    humanSpans: human.length,
+    systemSpans: system.length,
+    matched,
+    precision: precision === null ? null : Number(precision.toFixed(3)),
+    recall: recall === null ? null : Number(recall.toFixed(3)),
+    f1: f1 === null ? null : Number(f1.toFixed(3)),
+  };
+}
+
+function pooledSpanMatch(groups: ComparisonRecord[]): SpanMatchMetrics | null {
+  const hasAny = groups.some((r) => r.systemSpans.length > 0 || r.humanSpans.length > 0);
+  if (!hasAny) return null;
+  const system: CorpusEvidenceSpan[] = groups.flatMap((r) => r.systemSpans);
+  const human: CorpusEvidenceSpan[] = groups.flatMap((r) => r.humanSpans);
+  return spanMetricsFor(system, human);
+}
+
+function confidenceCalibrationFor(group: ComparisonRecord[]): ConfidenceCalibration | null {
+  const withConfidence = group.filter((r) => typeof r.systemConfidence === "number");
+  if (withConfidence.length === 0) return null;
+
+  const bands: ConfidenceBand[] = [
+    { band: "low", n: 0, meanConfidence: null, observedAccuracy: null },
+    { band: "moderate", n: 0, meanConfidence: null, observedAccuracy: null },
+    { band: "high", n: 0, meanConfidence: null, observedAccuracy: null },
+  ];
+  const bandOf = (c: number): 0 | 1 | 2 => (c < 0.45 ? 0 : c < 0.65 ? 1 : 2);
+  const sums = bands.map(() => ({ conf: 0, accurate: 0 }));
+
+  for (const r of withConfidence) {
+    const index = bandOf(r.systemConfidence!);
+    const band = bands[index]!;
+    const sum = sums[index]!;
+    band.n += 1;
+    sum.conf += r.systemConfidence!;
+    if (r.absoluteError <= CONFIDENCE_ACCURACY_TOLERANCE) sum.accurate += 1;
+  }
+
+  let eceSum = 0;
+  bands.forEach((band, i) => {
+    const sum = sums[i]!;
+    if (band.n > 0) {
+      band.meanConfidence = Number((sum.conf / band.n).toFixed(3));
+      band.observedAccuracy = Number((sum.accurate / band.n).toFixed(3));
+      eceSum += band.n * Math.abs(band.meanConfidence - band.observedAccuracy);
+    }
+  });
+
+  const rho =
+    withConfidence.length >= 3
+      ? spearmanCorrelation(withConfidence.map((r) => r.systemConfidence!), withConfidence.map((r) => r.absoluteError))
+      : null;
+
+  return {
+    bands,
+    expectedCalibrationError: Number((eceSum / withConfidence.length).toFixed(3)),
+    confidenceErrorCorrelation: rho === null ? null : Number(rho.toFixed(3)),
+  };
+}
+
 /**
  * Compare system scores against corpus consensus.
  *
  * @param corpus       The human-rated corpus (consensus already derived).
- * @param systemScores Map from itemId → {key, score, evidence}[] as produced by scoreTranscript.
+ * @param systemScores Map from itemId → the evaluator's scores for that transcript.
  */
 export function validateAgainstHuman(
   corpus: CorpusBenchmark,
-  systemScores: Map<Id, { key: BehaviourKey; score: number; evidence: string }[]>,
+  systemScores: SystemScoresByItem,
 ): ValidationReport {
-  const consensusByKey = new Map<string, CorpusConsensus>();
-  for (const c of corpus.consensus) consensusByKey.set(`${c.itemId}:${c.behaviour}`, c);
-
   // For human scores we need to collect per-item per-behaviour human score from consensus
   // For system, we map internal keys to corpus behaviours via CORPUS_BEHAVIOUR_MAP reverse.
 
@@ -89,7 +316,7 @@ export function validateAgainstHuman(
       // Find system score(s) that correspond to this corpus behaviour
       const internalKeys = CORPUS_BEHAVIOUR_MAP[consensus.behaviour] ?? [];
       // Take the best-matching internal key that exists in system scores
-      let matched: { key: BehaviourKey; score: number; evidence: string } | undefined;
+      let matched: SystemBehaviourScore | undefined;
       for (const key of internalKeys) {
         const candidate = sys.find((s) => s.key === key);
         if (candidate) {
@@ -118,6 +345,9 @@ export function validateAgainstHuman(
         classification: classificationFor(matched.score, consensus.consensusScore, consensus.consensusDecision),
         consensusMethod: consensus.method,
         rubricVersion: consensus.rubricVersion,
+        systemSpans: matched.spans ?? [],
+        humanSpans: consensus.evidence,
+        ...(typeof matched.confidence === "number" ? { systemConfidence: matched.confidence } : {}),
       });
     }
   }
@@ -127,7 +357,9 @@ export function validateAgainstHuman(
       compared: 0,
       meanAbsoluteError: null,
       overallPearsonR: null,
-      perBehaviour: [],
+      overallSpearmanR: null,
+      // Every behaviour still appears — as an honest gap, not a passing grade.
+      perBehaviour: CORPUS_BEHAVIOURS.map((behaviour) => emptyBehaviourRow(behaviour)),
       note: "No items with both human consensus and system score — validation not possible. No ratings have been fabricated to fill the gap.",
     };
   }
@@ -136,6 +368,7 @@ export function validateAgainstHuman(
   const sysArr = records.map((r) => r.systemScore);
   const humArr = records.map((r) => r.humanScore);
   const overallPearson = sysArr.length >= 2 ? pearsonCorrelation(sysArr, humArr) : null;
+  const overallSpearman = sysArr.length >= 2 ? spearmanCorrelation(sysArr, humArr) : null;
 
   // Per-behaviour breakdown
   const byBehaviour = new Map<CorpusBehaviour, ComparisonRecord[]>();
@@ -145,44 +378,65 @@ export function validateAgainstHuman(
     byBehaviour.set(r.behaviour, list);
   }
 
-  const perBehaviour: BehaviourValidation[] = [];
-  for (const [behaviour, group] of byBehaviour) {
+  const perBehaviour: BehaviourValidation[] = CORPUS_BEHAVIOURS.map((behaviour) => {
+    const group = byBehaviour.get(behaviour);
+    if (!group || group.length === 0) return emptyBehaviourRow(behaviour);
+
     const mae = group.reduce((sum, r) => sum + r.absoluteError, 0) / group.length;
     const a = group.map((r) => r.systemScore);
     const b = group.map((r) => r.humanScore);
     const pr = group.length >= 2 ? pearsonCorrelation(a, b) : null;
+    const sr = group.length >= 2 ? spearmanCorrelation(a, b) : null;
     const aligned = group.filter((r) => r.classification === "aligned").length;
     const exactRate = group.length ? aligned / group.length : null;
     const falsePos = group.filter((r) => r.classification === "false-positive").length;
     const falseNeg = group.filter((r) => r.classification === "false-negative").length;
     const uncertain = group.filter((r) => r.classification === "uncertain").length;
     const worstExamples = [...group].sort((x, y) => y.absoluteError - x.absoluteError).slice(0, 3);
-    const verdict =
+    const calibration = scoreCalibration(group);
+    const spanMatch = pooledSpanMatch(group);
+    const confidenceCalibration = confidenceCalibrationFor(group);
+
+    let verdict =
       mae <= 0.12 && (pr === null || pr >= 0.6)
         ? "good agreement — behaviour is reliably measured"
         : mae <= 0.2 && (pr === null || pr >= 0.4)
           ? "moderate agreement — borderline cases will disagree"
           : "poor agreement — do not rely on this behaviour score";
+    if (spanMatch?.f1 !== null && spanMatch?.f1 !== undefined) {
+      verdict += ` Evidence-span F1 ${spanMatch.f1.toFixed(2)} — ${spanMatch.f1 >= 0.6 ? "the same turns are being cited" : "system and humans cite different evidence"}.`;
+    }
+    if (confidenceCalibration !== null && confidenceCalibration.expectedCalibrationError !== null) {
+      verdict +=
+        confidenceCalibration.expectedCalibrationError <= 0.15
+          ? " Stated confidence tracks correctness."
+          : " Stated confidence does not track correctness.";
+    }
 
-    perBehaviour.push({
+    return {
       behaviour,
       internalKeys: CORPUS_BEHAVIOUR_MAP[behaviour] ?? [],
       compared: group.length,
       meanAbsoluteError: Number(mae.toFixed(3)),
       pearsonR: pr === null ? null : Number(pr.toFixed(3)),
+      spearmanR: sr === null ? null : Number(sr.toFixed(3)),
       exactAgreementRate: exactRate === null ? null : Number(exactRate.toFixed(3)),
+      calibration,
       falsePositives: falsePos,
       falseNegatives: falseNeg,
       uncertain,
+      spanMatch,
+      confidenceCalibration,
       worstExamples,
       verdict,
-    });
-  }
+    };
+  });
 
-  // Sort worst behaviours first — do not hide poor validity
-  perBehaviour.sort((a, b) => (a.meanAbsoluteError ?? 1) - (b.meanAbsoluteError ?? 1));
-  // Actually worst first for surfacing:
-  perBehaviour.sort((a, b) => (b.meanAbsoluteError ?? 0) - (a.meanAbsoluteError ?? 0));
+  // Sort worst behaviours first — do not hide poor validity. Unrated rows sink below rated ones.
+  perBehaviour.sort((a, b) => {
+    const rankOf = (row: BehaviourValidation) => (row.compared === 0 ? -1 : row.meanAbsoluteError ?? 0);
+    return rankOf(b) - rankOf(a);
+  });
 
   const note =
     records.length < 20
@@ -193,7 +447,28 @@ export function validateAgainstHuman(
     compared: records.length,
     meanAbsoluteError: Number(meanAbs.toFixed(3)),
     overallPearsonR: overallPearson === null ? null : Number(overallPearson.toFixed(3)),
+    overallSpearmanR: overallSpearman === null ? null : Number(overallSpearman.toFixed(3)),
     perBehaviour,
     note,
+  };
+}
+
+function emptyBehaviourRow(behaviour: CorpusBehaviour): BehaviourValidation {
+  return {
+    behaviour,
+    internalKeys: CORPUS_BEHAVIOUR_MAP[behaviour] ?? [],
+    compared: 0,
+    meanAbsoluteError: null,
+    pearsonR: null,
+    spearmanR: null,
+    exactAgreementRate: null,
+    calibration: null,
+    falsePositives: 0,
+    falseNegatives: 0,
+    uncertain: 0,
+    spanMatch: null,
+    confidenceCalibration: null,
+    worstExamples: [],
+    verdict: "no comparisons yet — a gap to fill, not a result",
   };
 }

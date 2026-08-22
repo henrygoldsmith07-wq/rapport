@@ -385,9 +385,20 @@ export function deriveConsensus(
     if (scores.length < 2) continue;
     const spread = Math.max(...scores) - Math.min(...scores);
     const consensusScore = mean(scores);
-    const evidence = [...new Set(group.flatMap((r) => r.labels.filter((l) => l.behaviour === behaviour).flatMap((l) => l.evidence.map((e) => e.quote.trim())).filter(Boolean)))].map(
-      (quote) => ({ turnId: "consensus", turnIndex: -1, speaker: "user" as const, quote, role: "support" as const }),
-    );
+    // Preserve the raters' actual evidence spans — turn ids, offsets and roles
+    // survive consensus, because downstream span matching compares what each
+    // side cited, not just that they cited something. Deduplicated on
+    // turn + role + normalised quote so two raters agreeing yield one span.
+    const seenSpanKeys = new Set<string>();
+    const evidence = group
+      .flatMap((r) => r.labels.filter((l) => l.behaviour === behaviour))
+      .flatMap((l) => l.evidence)
+      .filter((span) => {
+        const key = `${span.turnId}:${span.role}:${span.quote.toLowerCase().replace(/\s+/g, " ").trim()}`;
+        if (seenSpanKeys.has(key)) return false;
+        seenSpanKeys.add(key);
+        return true;
+      });
     const raterIds = [...new Set(group.map((r) => r.raterId))];
     const ratingIds = group.map((r) => r.id);
 

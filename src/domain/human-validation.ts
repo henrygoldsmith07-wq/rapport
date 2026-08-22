@@ -23,7 +23,7 @@
 // Pure TypeScript. No I/O, no model calls — same as every domain module here.
 // ---------------------------------------------------------------------------
 
-import type { BehaviourKey, Id, IsoInstant } from "./types";
+import type { Id, IsoInstant } from "./types";
 import {
   CORPUS_BEHAVIOURS,
   CORPUS_RUBRIC_VERSION,
@@ -44,7 +44,7 @@ import {
   type BehaviourRaterItem,
   type BehaviourReliability,
 } from "./agreement";
-import { validateAgainstHuman, type ValidationReport } from "./validation";
+import { validateAgainstHuman, type SystemBehaviourScore, type ValidationReport } from "./validation";
 
 export const MIN_INDEPENDENT_RATERS = 2;
 export const DEFAULT_MIN_ITEMS_PER_BEHAVIOUR = 20;
@@ -585,7 +585,7 @@ export function isBehaviourInRubric(ledger: RubricLedger, behaviour: CorpusBehav
 export interface HumanValidationInput {
   corpus: CorpusBenchmark;
   ledger?: RubricLedger;
-  systemScores?: Map<Id, { key: BehaviourKey; score: number; evidence: string }[]>;
+  systemScores?: Map<Id, SystemBehaviourScore[]>;
   consensusThreshold?: number;
   adjudicatorId?: Id;
   minItemsPerBehaviour?: number;
