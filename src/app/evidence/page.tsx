@@ -24,7 +24,8 @@ import {
   type HumanRating,
   type RaterConfidence,
   type RealWorldChallengeOutcome,
-} from "@/domain/human-evidence";
+  } from "@/domain/human-evidence";
+import { validationFromWorkspace } from "@/domain/human-validation";
 import { buildRapportPulseHistory } from "@/data/pulse-history";
 import * as repo from "@/data/repository";
 import { useStore } from "@/state/store";
@@ -103,6 +104,9 @@ export default function EvidencePage() {
   const confidence = useMemo(() => raterConfidenceSummary(evidence), [evidence]);
   const systemAgreement = useMemo(() => humanVsSystemAgreement({ ...evidence, items }), [evidence, items]);
   const calibration = useMemo(() => scoreCalibration({ ...evidence, items }), [evidence, items]);
+  // Seven-metric per-behaviour suite over the same workspace. Span matching is
+  // skipped there by design: workspace labels record observations, not turns.
+  const behaviourValidation = useMemo(() => validationFromWorkspace(evidence), [evidence]);
   const transfers = useMemo(() => transferReports(evidence), [evidence]);
   const ledger = useMemo(() => buildEvidenceLedger({
     evaluations: store.evaluations,
@@ -404,6 +408,7 @@ export default function EvidencePage() {
           agreement={agreement}
           confidence={confidence}
           systemAgreement={systemAgreement}
+          validation={behaviourValidation}
           calibration={calibration}
           drafts={adjudicationDrafts}
           updateDraft={updateDraft}

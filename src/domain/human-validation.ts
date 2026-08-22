@@ -34,9 +34,11 @@ import {
   type CorpusBehaviour,
   type CorpusBenchmark,
   type CorpusConsensus,
+  type CorpusDecision,
   type CorpusItem,
   type CorpusRating,
 } from "./corpus";
+import type { HumanEvidenceState } from "./human-evidence";
 import {
   agreementReport,
   reliabilityByBehaviour,
@@ -666,4 +668,158 @@ export function humanValidationReport(input: HumanValidationInput): HumanValidat
     },
     note: notes.join(" "),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Workspace bridge — run the metric suite on local evidence-workspace data.
+//
+// The evidence workspace (HumanEvidenceState) is what the app actually
+// collects: per-item system scores and rater labels keyed by internal
+// behaviour keys, with prose observations rather than turn-level spans.
+// This adapter lifts it into the corpus shape so the seven-metric suite runs
+// over it. Two honest limitations, both visible in the output rather than
+// papered over:
+//   * span matching is skipped — workspace labels carry prose, not turns;
+//   * a behaviour needs two independent raters, or an explicit adjudication,
+//     before it is compared; unresolved spreads stay out unaveraged.
+// ---------------------------------------------------------------------------
+
+export function validationFromWorkspace(
+  evidence: HumanEvidenceState,
+  opts: { consensusThreshold?: number } = {},
+): ValidationReport | null {
+  const threshold = opts.consensusThreshold ?? 0.25;
+  const now = new Date().toISOString();
+
+  const items: CorpusItem[] = evidence.items.map((item) => ({
+    id: item.id,
+    title: item.title,
+    transcript: [], // transcripts are not stored in the evidence workspace
+    provenance: { kind: "researcher-entered", enteredAt: item.occurredAt },
+    rubricVersion: CORPUS_RUBRIC_VERSION,
+    createdAt: item.occurredAt,
+  }));
+
+  const ratings: CorpusRating[] = evidence.ratings.map((rating) => ({
+    id: rating.id,
+    itemId: rating.itemId,
+    raterId: rating.raterId,
+    ratedAt: rating.ratedAt,
+    rubricVersion: CORPUS_RUBRIC_VERSION,
+    status: rating.status === "excluded" ? "excluded" : "independent",
+    labels: rating.labels.map((label) => ({
+      // Internal behaviour keys ride through unchanged:
+      // validateAgainstHuman's direct-match fallback resolves them against
+      // the system's own keys.
+      behaviour: label.key as unknown as CorpusBehaviour,
+      decision: label.decision as CorpusDecision,
+      score: label.score,
+      confidence: label.confidence,
+      // Prose observations are not spans. Left empty so span matching is
+      // skipped instead of being fed fabricated rows.
+      evidence: [],
+    })),
+  }));
+
+  // Group independent ratings per item and internal key. One label per rater:
+  // a rater labelling twice contributes once, and duplicates surface through
+  // auditRaterIndependence rather than being quietly merged here.
+  const groups = new Map<string, CorpusRating[]>();
+  for (const rating of ratings) {
+    if (rating.status !== "independent") continue;
+    for (const label of rating.labels) {
+      const key = `${rating.itemId}:${label.behaviour}`;
+      const list = groups.get(key) ?? [];
+      if (!list.some((r) => r.raterId === rating.raterId)) list.push(rating);
+      groups.set(key, list);
+    }
+  }
+
+  const decisionFor = (score: number): CorpusDecision =>
+    score >= 0.6 ? "present" : score <= 0.35 ? "absent" : "uncertain";
+
+  const consensus: CorpusConsensus[] = [];
+  for (const [key, group] of groups) {
+    if (group.length < MIN_INDEPENDENT_RATERS) continue;
+    const separator = key.indexOf(":");
+    const itemId = key.slice(0, separator);
+    const behaviour = key.slice(separator + 1) as CorpusBehaviour;
+    const scores = group.map((r) => r.labels.find((l) => l.behaviour === behaviour)?.score ?? 0);
+    const spread = Math.max(...scores) - Math.min(...scores);
+    const meanScore = scores.reduce((a, b) => a + b, 0) / Math.max(1, scores.length);
+
+    let method: CorpusConsensus["method"] = "agreement";
+    let resolvedScore = meanScore;
+    let resolvedDecision = decisionFor(meanScore);
+    let adjudicatorId: Id | undefined;
+
+    if (spread > threshold) {
+      const adjudication = evidence.adjudications.find(
+        (a) => a.itemId === itemId && a.behaviourKey === (behaviour as unknown as typeof a.behaviourKey),
+      );
+      if (!adjudication) continue; // unresolved — never averaged silently
+      method = "adjudicated";
+      resolvedScore = adjudication.selectedScore;
+      resolvedDecision = adjudication.selectedDecision;
+      adjudicatorId = adjudication.adjudicatorId;
+    }
+
+    const confidences = group.flatMap((r) =>
+      r.labels.filter((l) => l.behaviour === behaviour).map((l) => Number(l.confidence)),
+    );
+    consensus.push({
+      id: `workspace-consensus:${itemId}:${behaviour}`,
+      itemId,
+      behaviour,
+      method,
+      consensusDecision: resolvedDecision,
+      consensusScore: resolvedScore,
+      meanConfidence: confidences.length ? confidences.reduce((a, b) => a + b, 0) / confidences.length : 0,
+      evidence: [],
+      raterIds: group.map((r) => r.raterId),
+      ratingIds: group.map((r) => r.id),
+      residualSpread: spread,
+      rubricVersion: CORPUS_RUBRIC_VERSION,
+      resolvedAt: now,
+      ...(adjudicatorId ? { adjudicatorId } : {}),
+    });
+  }
+
+  const corpus: CorpusBenchmark = {
+    version: "workspace-live",
+    rubricVersion: CORPUS_RUBRIC_VERSION,
+    createdAt: now,
+    items,
+    ratings,
+    consensus,
+    raters: evidence.raters.map((rater) => ({ id: rater.id, displayName: rater.displayName })),
+    methodology:
+      "Derived live from the local evidence workspace. Score-level metrics only: workspace labels record observations, not turn-level spans.",
+  };
+
+  // Report on the corpus rubric *plus* every internal key the workspace
+  // actually labelled, so no labelled behaviour disappears between taxonomies.
+  const labelledKeys = new Set<string>();
+  for (const rating of evidence.ratings) {
+    for (const label of rating.labels) labelledKeys.add(label.key);
+  }
+
+  const systemScores = new Map<Id, SystemBehaviourScore[]>();
+  for (const item of evidence.items) {
+    if (item.systemScores.length === 0) continue;
+    systemScores.set(
+      item.id,
+      item.systemScores.map((s) => ({
+        key: s.key,
+        score: s.score,
+        evidence: s.evidence,
+        ...(s.evidenceSpans ? { spans: s.evidenceSpans } : {}),
+      })),
+    );
+  }
+
+  return validateAgainstHuman(corpus, systemScores, {
+    skipSpanMatch: true,
+    behaviours: [...new Set([...CORPUS_BEHAVIOURS, ...labelledKeys])],
+  });
 }

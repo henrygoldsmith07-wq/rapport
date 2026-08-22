@@ -15,6 +15,7 @@ import {
   recommendRubricChanges,
   resolveConsensus,
   unrateableBehaviours,
+  validationFromWorkspace,
   type RubricLedger,
 } from "@/domain/human-validation";
 import {
@@ -25,6 +26,7 @@ import {
   type CorpusItem,
   type CorpusRating,
 } from "@/domain/corpus";
+import { emptyHumanEvidence, type HumanEvidenceState } from "@/domain/human-evidence";
 import type { BehaviourKey, Id } from "@/domain/types";
 
 const NOW = "2026-08-21T10:00:00.000Z";
@@ -375,5 +377,110 @@ describe("the composed human-validation report", () => {
     expect(removedRow).toBeDefined();
     expect(removedRow!.compared).toBe(0);
     expect(report.validation?.perBehaviour.filter((b) => b.behaviour === "observable-empathy" && b.compared > 0)).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Workspace validation bridge
+// ---------------------------------------------------------------------------
+
+describe("workspace validation bridge", () => {
+  function workspace(): HumanEvidenceState {
+    return emptyHumanEvidence();
+  }
+
+  function addItem(state: HumanEvidenceState, id: Id): void {
+    state.items.push({
+      id,
+      title: `Item ${id}`,
+      kind: "simulation-evaluation",
+      source: "local-evaluation",
+      occurredAt: NOW,
+      skillIds: [],
+      systemScores: [
+        { key: "followUpQuality", score: 0.65, evidence: "2 of 4 replies followed a detail", reliable: true },
+        { key: "interruptionHandling", score: 0.8, evidence: "0 overlaps", reliable: true },
+      ],
+    });
+  }
+
+  function addRating(state: HumanEvidenceState, raterId: string, key: BehaviourKey, score: number, status: "independent" | "excluded" = "independent"): void {
+    state.ratings.push({
+      id: `rating-${raterId}-${key}`,
+      itemId: "it1",
+      raterId,
+      ratedAt: NOW,
+      labels: [{
+        key,
+        decision: score >= 0.6 ? "present" : score <= 0.35 ? "absent" : "uncertain",
+        score,
+        confidence: 4,
+        evidence: ["asked about the walk"],
+      }],
+      status,
+    });
+  }
+
+  it("runs the suite over workspace data and reports every behaviour as a gap or a result", () => {
+    const state = workspace();
+    addItem(state, "it1");
+    // Two independent raters agree on follow-up quality (spread 0.10).
+    addRating(state, "rater-a", "followUpQuality", 0.75);
+    addRating(state, "rater-b", "followUpQuality", 0.65);
+    // A single opinion is a gap, not a reference.
+    addRating(state, "rater-c", "empathy", 0.9);
+    // Excluded ratings never count toward independence.
+    addRating(state, "rater-d", "interruptionHandling", 0.8, "excluded");
+
+    const report = validationFromWorkspace(state)!;
+    expect(report.perBehaviour.length).toBeGreaterThanOrEqual(CORPUS_BEHAVIOURS.length);
+
+    const row = report.perBehaviour.find((b) => b.behaviour === "followUpQuality")!;
+    expect(row.compared).toBe(1);
+    // Consensus mean is 0.7; system said 0.65.
+    expect(row.meanAbsoluteError).toBeCloseTo(0.05, 2);
+    expect(row.falsePositives).toBe(0);
+    expect(row.falseNegatives).toBe(0);
+    // Workspace labels carry prose, not spans — span matching is skipped rather than fabricated.
+    expect(row.spanMatch).toBeNull();
+    expect(row.confidenceCalibration).toBeNull();
+
+    const empathy = report.perBehaviour.find((b) => b.behaviour === "empathy")!;
+    expect(empathy.compared).toBe(0);
+    expect(empathy.verdict).toContain("no comparisons");
+
+    // The excluded rating does not turn interruption into a comparable behaviour.
+    const interruption = report.perBehaviour.find((b) => b.behaviour === "interruptionHandling")!;
+    expect(interruption.compared).toBe(0);
+  });
+
+  it("keeps unresolved spreads out until an adjudication resolves them", () => {
+    const state = workspace();
+    addItem(state, "it1");
+    addRating(state, "rater-a", "interruptionHandling", 0.9);
+    addRating(state, "rater-b", "interruptionHandling", 0.1);
+
+    const unresolved = validationFromWorkspace(state)!;
+    expect(unresolved.perBehaviour.find((b) => b.behaviour === "interruptionHandling")!.compared).toBe(0);
+
+    state.adjudications.push({
+      id: "adj-1",
+      disagreementId: "dis-1",
+      itemId: "it1",
+      behaviourKey: "interruptionHandling",
+      selectedDecision: "present",
+      selectedScore: 0.55,
+      adjudicatorId: "adj",
+      exactEvidence: ["returned to the unfinished point"],
+      rationale: "The reclaim was calm.",
+      createdAt: NOW,
+    });
+
+    const resolved = validationFromWorkspace(state)!;
+    const row = resolved.perBehaviour.find((b) => b.behaviour === "interruptionHandling")!;
+    expect(row.compared).toBe(1);
+    expect(row.worstExamples[0]?.consensusMethod).toBe("adjudicated");
+    // |0.8 − 0.55|
+    expect(row.meanAbsoluteError).toBeCloseTo(0.25, 2);
   });
 });

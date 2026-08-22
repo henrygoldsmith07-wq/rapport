@@ -11,6 +11,7 @@ import {
   type HumanEvidenceItem,
   type HumanEvidenceState,
 } from "@/domain/human-evidence";
+import type { ValidationReport } from "@/domain/validation";
 import {
   CONTROL_CLASS,
   Metric,
@@ -22,7 +23,7 @@ import {
   type AdjudicationDraft,
 } from "./shared";
 
-export function AdjudicateTab({ evidence, items, agreement, confidence, systemAgreement, calibration, drafts, updateDraft, adjudicate }: AdjudicateProps) {
+export function AdjudicateTab({ evidence, items, agreement, confidence, systemAgreement, calibration, validation, drafts, updateDraft, adjudicate }: AdjudicateProps) {
   const disagreements = detectRaterDisagreements(evidence, 0.25);
   const open = disagreements.filter((item) => item.status === "open");
   const falsePositives = systemAgreement?.comparisons.filter((item) => item.classification === "false-positive") ?? [];
@@ -97,6 +98,56 @@ export function AdjudicateTab({ evidence, items, agreement, confidence, systemAg
       </Card>
 
       <Card>
+        <h2 className="text-base font-semibold">Behaviour Validation — seven checks per behaviour</h2>
+        <p className="mt-1 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+          Every corpus behaviour is validated on its own against the local evidence workspace. A behaviour with no
+          comparable data yet shows as a gap, never as a pass.
+        </p>
+        {validation ? (
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr style={{ color: "var(--text-faint)" }}>
+                  <th className="border-b px-2 py-1.5 font-medium" scope="col">Behaviour</th>
+                  <th className="border-b px-2 py-1.5 font-medium" scope="col">n</th>
+                  <th className="border-b px-2 py-1.5 font-medium" scope="col" title="Mean absolute error vs human consensus">MAE</th>
+                  <th className="border-b px-2 py-1.5 font-medium" scope="col" title="Spearman rank correlation">ρ rank</th>
+                  <th className="border-b px-2 py-1.5 font-medium" scope="col" title="Expected calibration error of binned scores">ECE</th>
+                  <th className="border-b px-2 py-1.5 font-medium" scope="col">FP</th>
+                  <th className="border-b px-2 py-1.5 font-medium" scope="col">FN</th>
+                  <th className="border-b px-2 py-1.5 font-medium" scope="col" title="Evidence-span F1 (corpus imports only)">Span F1</th>
+                  <th className="border-b px-2 py-1.5 font-medium" scope="col" title="Confidence calibration error">Conf ECE</th>
+                  <th className="border-b px-2 py-1.5 font-medium" scope="col">Verdict</th>
+                </tr>
+              </thead>
+              <tbody>
+                {validation.perBehaviour.map((row) => (
+                  <tr key={row.behaviour} className="align-top">
+                    <td className="border-b px-2 py-1.5 font-medium" style={{ borderColor: "var(--border)" }}>{row.behaviour}</td>
+                    <td className="border-b px-2 py-1.5 tabular-nums" style={{ borderColor: "var(--border)" }}>{row.compared}</td>
+                    <td className="border-b px-2 py-1.5 tabular-nums" style={{ borderColor: "var(--border)" }}>{metricNumber(row.meanAbsoluteError)}</td>
+                    <td className="border-b px-2 py-1.5 tabular-nums" style={{ borderColor: "var(--border)" }}>{metricNumber(row.spearmanR)}</td>
+                    <td className="border-b px-2 py-1.5 tabular-nums" style={{ borderColor: "var(--border)" }}>{metricNumber(row.calibration?.expectedCalibrationError ?? null)}</td>
+                    <td className="border-b px-2 py-1.5 tabular-nums" style={{ borderColor: "var(--border)" }}>{row.falsePositives}</td>
+                    <td className="border-b px-2 py-1.5 tabular-nums" style={{ borderColor: "var(--border)" }}>{row.falseNegatives}</td>
+                    <td className="border-b px-2 py-1.5 tabular-nums" style={{ borderColor: "var(--border)", color: row.spanMatch ? undefined : "var(--text-faint)" }} title={row.spanMatch ? undefined : "Needs a corpus import with turn-level spans"}>
+                      {row.spanMatch?.f1 != null ? row.spanMatch.f1.toFixed(2) : "—"}
+                    </td>
+                    <td className="border-b px-2 py-1.5 tabular-nums" style={{ borderColor: "var(--border)", color: row.confidenceCalibration ? undefined : "var(--text-faint)" }} title={row.confidenceCalibration ? undefined : "Needs system confidences supplied per comparison"}>
+                      {row.confidenceCalibration?.expectedCalibrationError != null ? row.confidenceCalibration.expectedCalibrationError.toFixed(2) : "—"}
+                    </td>
+                    <td className="border-b px-2 py-1.5" style={{ borderColor: "var(--border)", color: "var(--text-muted)" }}>{row.verdict}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <EmptyState title="No validation run yet" body="Add items and double-marked ratings in the corpus; the suite runs over whatever the workspace actually holds." />
+        )}
+      </Card>
+
+      <Card>
         <h2 className="text-base font-semibold">Human-vs-System Agreement</h2>
         <div className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-4">
           <Metric label="Compared" value={systemAgreement?.compared ?? 0} />
@@ -154,6 +205,8 @@ export interface AdjudicateProps {
   confidence: ReturnType<typeof raterConfidenceSummary> | null;
   systemAgreement: ReturnType<typeof humanVsSystemAgreement> | null;
   calibration: ReturnType<typeof scoreCalibration>;
+  /** Seven-metric suite over the same workspace; null when nothing comparable exists. */
+  validation: ValidationReport | null;
   drafts: Record<string, AdjudicationDraft>;
   updateDraft: (id: string, patch: Partial<AdjudicationDraft>) => void;
   adjudicate: (id: string) => Promise<void>;

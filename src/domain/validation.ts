@@ -119,7 +119,12 @@ export interface ConfidenceCalibration {
 }
 
 export interface BehaviourValidation {
-  behaviour: CorpusBehaviour;
+  /**
+   * The behaviour's own name: a corpus rubric slug for imported corpora, or
+   * whatever internal key the caller's taxonomy used (the workspace bridge
+   * passes evaluator keys straight through).
+   */
+  behaviour: string;
   internalKeys: BehaviourKey[];
   compared: number;
   meanAbsoluteError: number | null;
@@ -297,10 +302,19 @@ function confidenceCalibrationFor(group: ComparisonRecord[]): ConfidenceCalibrat
  *
  * @param corpus       The human-rated corpus (consensus already derived).
  * @param systemScores Map from itemId → the evaluator's scores for that transcript.
+ * @param opts         `skipSpanMatch` — set when the corpus carries no real
+ *                     turn-level spans on the human side (e.g. the evidence
+ *                     workspace stores prose observations), so a one-sided
+ *                     span comparison would manufacture a number out of
+ *                     missing data. `behaviours` — the taxonomy to report on;
+ *                     defaults to the corpus rubric, and callers whose labels
+ *                     use other keys (the workspace bridge) pass their own so
+ *                     every labelled behaviour gets a row.
  */
 export function validateAgainstHuman(
   corpus: CorpusBenchmark,
   systemScores: SystemScoresByItem,
+  opts: { skipSpanMatch?: boolean; behaviours?: readonly string[] } = {},
 ): ValidationReport {
   // For human scores we need to collect per-item per-behaviour human score from consensus
   // For system, we map internal keys to corpus behaviours via CORPUS_BEHAVIOUR_MAP reverse.
@@ -353,13 +367,14 @@ export function validateAgainstHuman(
   }
 
   if (records.length === 0) {
+    const taxonomy = opts.behaviours ?? CORPUS_BEHAVIOURS;
     return {
       compared: 0,
       meanAbsoluteError: null,
       overallPearsonR: null,
       overallSpearmanR: null,
       // Every behaviour still appears — as an honest gap, not a passing grade.
-      perBehaviour: CORPUS_BEHAVIOURS.map((behaviour) => emptyBehaviourRow(behaviour)),
+      perBehaviour: taxonomy.map((behaviour) => emptyBehaviourRow(behaviour)),
       note: "No items with both human consensus and system score — validation not possible. No ratings have been fabricated to fill the gap.",
     };
   }
@@ -370,15 +385,19 @@ export function validateAgainstHuman(
   const overallPearson = sysArr.length >= 2 ? pearsonCorrelation(sysArr, humArr) : null;
   const overallSpearman = sysArr.length >= 2 ? spearmanCorrelation(sysArr, humArr) : null;
 
-  // Per-behaviour breakdown
-  const byBehaviour = new Map<CorpusBehaviour, ComparisonRecord[]>();
+  // Per-behaviour breakdown. The taxonomy is caller-declared: corpus rubric
+  // slugs by default, or the caller's own keys (the workspace bridge passes
+  // its internal keys through), so records are never dropped for using a
+  // different name.
+  const taxonomy = opts.behaviours ?? CORPUS_BEHAVIOURS;
+  const byBehaviour = new Map<string, ComparisonRecord[]>();
   for (const r of records) {
     const list = byBehaviour.get(r.behaviour) ?? [];
     list.push(r);
     byBehaviour.set(r.behaviour, list);
   }
 
-  const perBehaviour: BehaviourValidation[] = CORPUS_BEHAVIOURS.map((behaviour) => {
+  const perBehaviour: BehaviourValidation[] = taxonomy.map((behaviour) => {
     const group = byBehaviour.get(behaviour);
     if (!group || group.length === 0) return emptyBehaviourRow(behaviour);
 
@@ -394,7 +413,7 @@ export function validateAgainstHuman(
     const uncertain = group.filter((r) => r.classification === "uncertain").length;
     const worstExamples = [...group].sort((x, y) => y.absoluteError - x.absoluteError).slice(0, 3);
     const calibration = scoreCalibration(group);
-    const spanMatch = pooledSpanMatch(group);
+    const spanMatch = opts.skipSpanMatch ? null : pooledSpanMatch(group);
     const confidenceCalibration = confidenceCalibrationFor(group);
 
     let verdict =
@@ -415,7 +434,7 @@ export function validateAgainstHuman(
 
     return {
       behaviour,
-      internalKeys: CORPUS_BEHAVIOUR_MAP[behaviour] ?? [],
+      internalKeys: CORPUS_BEHAVIOUR_MAP[behaviour as CorpusBehaviour] ?? [],
       compared: group.length,
       meanAbsoluteError: Number(mae.toFixed(3)),
       pearsonR: pr === null ? null : Number(pr.toFixed(3)),
@@ -453,10 +472,10 @@ export function validateAgainstHuman(
   };
 }
 
-function emptyBehaviourRow(behaviour: CorpusBehaviour): BehaviourValidation {
+function emptyBehaviourRow(behaviour: string): BehaviourValidation {
   return {
     behaviour,
-    internalKeys: CORPUS_BEHAVIOUR_MAP[behaviour] ?? [],
+    internalKeys: CORPUS_BEHAVIOUR_MAP[behaviour as CorpusBehaviour] ?? [],
     compared: 0,
     meanAbsoluteError: null,
     pearsonR: null,
