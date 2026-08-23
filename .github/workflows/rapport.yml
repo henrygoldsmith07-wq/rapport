@@ -17,9 +17,6 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: .
     env:
       # The product must work with no model configured, and CI proves it.
       AI_PROVIDER: none
@@ -30,14 +27,37 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: package-lock.json
-      - run: npm ci
-      - run: npm run verify
-      - name: Enforce performance budget
-        run: node ../../scripts/check-performance-budgets.mjs --require-builds --only=.
-      - name: Playwright E2E (Chromium + mobile)
-        run: |
-          npx playwright install --with-deps chromium
-          npm run test:e2e -- --reporter=github,html
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint:check --silent
+
+      - name: Typecheck
+        run: npm run type-check
+
+      - name: Content validation
+        run: npm run validate:content
+
+      - name: Unit tests
+        run: npm test -- --run
+
+      - name: Production build
+        run: npm run build
+
+      - name: Enforce performance budgets
+        run: node scripts/check-performance-budgets.mjs --require-builds
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Playwright E2E (desktop)
+        run: npm run test:e2e -- --project=chromium --reporter=github,html
+
+      - name: Playwright E2E (mobile)
+        run: npm run test:e2e -- --project=mobile --reporter=github,html
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

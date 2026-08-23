@@ -1,0 +1,5 @@
+{
+  "budgets": [
+    { "name": "Rapport browser assets", "path": ".next/static", "maxBytes": 16000000 }
+  ]
+}
