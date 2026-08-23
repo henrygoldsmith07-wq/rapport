@@ -121,43 +121,64 @@ function anthropicProvider(): AiProvider | null {
 /** Any OpenAI-compatible endpoint: OpenRouter, Groq, Together, or a local server. */
 function openAiCompatibleProvider(): AiProvider | null {
   const baseUrl = process.env.OPENAI_COMPATIBLE_BASE_URL;
-  const key = process.env.OPENAI_COMPATIBLE_API_KEY;
-  const model = process.env.OPENAI_COMPATIBLE_MODEL;
-  if (!baseUrl || !model) return null;
+  const apiKey = process.env.OPENAI_COMPATIBLE_API_KEY;
+  const primary = process.env.OPENAI_COMPATIBLE_MODEL;
+  if (!baseUrl || !primary) return null;
+  // Free-tier models rate-limit hard and occasionally vanish. A fallback chain
+  // keeps the AI path alive by moving down the list on failure instead of
+  // dropping straight to the deterministic floor on the first 429/404.
+  const fallbacks = (process.env.OPENAI_COMPATIBLE_FALLBACK_MODELS ?? "")
+    .split(",")
+    .map((model) => model.trim())
+    .filter(Boolean);
+  const models = [primary, ...fallbacks];
+
+  async function completeOn(model: string, request: CompletionRequest): Promise<CompletionResult> {
+    const res = await postJson(
+      `${baseUrl!.replace(/\/$/, "")}/chat/completions`,
+      apiKey ? { authorization: `Bearer ${apiKey}` } : {},
+      {
+        model,
+        max_tokens: request.maxTokens ?? 900,
+        temperature: request.temperature ?? 0.6,
+        ...(request.jsonHint ? { response_format: { type: "json_object" } } : {}),
+        messages: [
+          {
+            role: "system",
+            content: request.jsonHint
+              ? `${request.system}\n\nReply with JSON only, matching: ${request.jsonHint}`
+              : request.system,
+          },
+          ...request.messages,
+        ],
+      },
+    );
+    if (!res.ok) throw new Error(`openai-compatible ${res.status} (${model}): ${res.text.slice(0, 200)}`);
+    const json = res.json() as {
+      choices?: { message?: { content?: string } }[];
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+    };
+    return {
+      text: (json.choices?.[0]?.message?.content ?? "").trim(),
+      usage: json.usage
+        ? { inputTokens: json.usage.prompt_tokens ?? 0, outputTokens: json.usage.completion_tokens ?? 0 }
+        : undefined,
+    };
+  }
+
   return {
     name: "openai-compatible",
-    model,
+    model: primary,
     async complete(request) {
-      const res = await postJson(
-        `${baseUrl.replace(/\/$/, "")}/chat/completions`,
-        key ? { authorization: `Bearer ${key}` } : {},
-        {
-          model,
-          max_tokens: request.maxTokens ?? 900,
-          temperature: request.temperature ?? 0.6,
-          ...(request.jsonHint ? { response_format: { type: "json_object" } } : {}),
-          messages: [
-            {
-              role: "system",
-              content: request.jsonHint
-                ? `${request.system}\n\nReply with JSON only, matching: ${request.jsonHint}`
-                : request.system,
-            },
-            ...request.messages,
-          ],
-        },
-      );
-      if (!res.ok) throw new Error(`openai-compatible ${res.status}: ${res.text.slice(0, 200)}`);
-      const json = res.json() as {
-        choices?: { message?: { content?: string } }[];
-        usage?: { prompt_tokens?: number; completion_tokens?: number };
-      };
-      return {
-        text: (json.choices?.[0]?.message?.content ?? "").trim(),
-        usage: json.usage
-          ? { inputTokens: json.usage.prompt_tokens ?? 0, outputTokens: json.usage.completion_tokens ?? 0 }
-          : undefined,
-      };
+      let lastError: unknown;
+      for (const model of models) {
+        try {
+          return await completeOn(model, request);
+        } catch (error) {
+          lastError = error;
+        }
+      }
+      throw lastError instanceof Error ? lastError : new Error(String(lastError));
     },
   };
 }
