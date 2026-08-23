@@ -91,7 +91,12 @@ test.describe("core training loop", () => {
   test("the evidence workspace exposes source-separated behaviour evidence", async ({ page }) => {
     await completeOnboarding(page);
     await page.goto("/evidence");
-    await page.getByRole("tab", { name: "Ledger" }).click();
+    // Deliberately a toggle group, not an ARIA tablist — see the comment in
+    // src/app/evidence/page.tsx. Query it the way a screen reader sees it.
+    await page
+      .getByRole("group", { name: "Evidence sections" })
+      .getByRole("button", { name: "Ledger" })
+      .click();
     await expect(page.getByRole("heading", { name: "Source-separated evidence ledger" })).toBeVisible();
     await expect(page.getByText(/These channels stay separate/)).toBeVisible();
   });
