@@ -116,8 +116,13 @@ export function checkRateLimit(key: string, limitPerHour = defaultLimit()): Rate
 }
 
 function defaultLimit(): number {
-  const configured = Number(process.env.AI_RATE_LIMIT_PER_HOUR);
-  return Number.isFinite(configured) && configured > 0 ? configured : 60;
+  const configured = process.env.AI_RATE_LIMIT_PER_HOUR;
+  // "0" (or a negative value) disables the app-side ceiling entirely — the
+  // intended posture when every configured model is free and the only limits
+  // that remain are the provider's own.
+  if (configured !== undefined && Number(configured) <= 0) return Number.POSITIVE_INFINITY;
+  const parsed = Number(configured);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 60;
 }
 
 export function clearRateLimits(): void {

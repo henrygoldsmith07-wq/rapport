@@ -174,7 +174,7 @@ Copy `.env.example` to `.env.local`. Everything is optional.
 | `OPENAI_COMPATIBLE_BASE_URL` / `_API_KEY` / `_MODEL` | Any OpenAI-compatible endpoint. |
 | `OPENAI_COMPATIBLE_FALLBACK_MODELS` | Comma-separated model ids tried in order when the primary fails (free-tier rate limits). |
 | `AI_PROVIDER` | Force `anthropic`, `openai-compatible`, or `none`. |
-| `AI_RATE_LIMIT_PER_HOUR` | Per-caller ceiling (default 60). |
+| `AI_RATE_LIMIT_PER_HOUR` | Per-caller ceiling (default 60). Set `0` to disable the app-side limit entirely. |
 | `AI_LOG=1` | Structured, content-free call logging. |
 | `NEXT_PUBLIC_SUPABASE_URL` / `_ANON_KEY` | Enables optional encrypted sync. |
 

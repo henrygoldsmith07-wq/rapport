@@ -132,6 +132,8 @@ function openAiCompatibleProvider(): AiProvider | null {
     .map((model) => model.trim())
     .filter(Boolean);
   const models = [primary, ...fallbacks];
+  // Module-level so the rotation persists across requests on a warm server.
+  let rotationCursor = 0;
 
   async function completeOn(model: string, request: CompletionRequest): Promise<CompletionResult> {
     // Reasoning-style models (GLM, Nemotron Ultra…) can spend the token budget
@@ -179,14 +181,22 @@ function openAiCompatibleProvider(): AiProvider | null {
     name: "openai-compatible",
     model: primary,
     async complete(request) {
+      // Round-robin start position: consecutive requests begin on different
+      // models, spreading load across the whole pool instead of hammering the
+      // primary until its rate limit trips. Within a single request the chain
+      // still falls through in order, so preference is preserved.
       let lastError: unknown;
-      for (const model of models) {
+      for (let attempt = 0; attempt < models.length; attempt += 1) {
+        const model = models[(rotationCursor + attempt) % models.length]!;
         try {
-          return await completeOn(model, request);
+          const result = await completeOn(model, request);
+          rotationCursor = (rotationCursor + attempt + 1) % models.length;
+          return result;
         } catch (error) {
           lastError = error;
         }
       }
+      rotationCursor = (rotationCursor + 1) % models.length;
       throw lastError instanceof Error ? lastError : new Error(String(lastError));
     },
   };
