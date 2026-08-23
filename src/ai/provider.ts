@@ -194,6 +194,10 @@ function openAiCompatibleProvider(): AiProvider | null {
           return result;
         } catch (error) {
           lastError = error;
+          // Walking the full pool back-to-back is itself a burst and can keep
+          // a provider-wide rate limit alive. A short pause between fallbacks
+          // trades a little latency for actually landing on a live model.
+          if (attempt < models.length - 1) await new Promise((resolve) => setTimeout(resolve, 400));
         }
       }
       rotationCursor = (rotationCursor + 1) % models.length;
