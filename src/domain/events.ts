@@ -125,7 +125,7 @@ export type DomainEvent =
     };
 
 /** Events that carry evidence, in the order the mastery model should see them. */
-function evidenceFrom(event: DomainEvent): Evidence[] {
+export function evidenceFrom(event: DomainEvent): Evidence[] {
   switch (event.kind) {
     case "simulation-evaluated":
       return (event.skillEvidence?.length
@@ -175,7 +175,17 @@ function evidenceFrom(event: DomainEvent): Evidence[] {
  * always produces the same states, which is what makes the recompute safe to
  * run on every load.
  */
-export function recomputeStates(userId: Id, events: DomainEvent[], now: IsoInstant): UserSkillState[] {
+export interface RecomputeOptions {
+  /** Per-skill half-lives learned from realised performance (calibration-study). */
+  halfLives?: Record<Id, number>;
+}
+
+export function recomputeStates(
+  userId: Id,
+  events: DomainEvent[],
+  now: IsoInstant,
+  opts: RecomputeOptions = {},
+): UserSkillState[] {
   const createdAt = events[0]?.at ?? now;
   const states = new Map<Id, UserSkillState>(
     SKILLS.map((skill) => [skill.id, initialSkillState(userId, skill.id, createdAt)]),
@@ -213,7 +223,7 @@ export function recomputeStates(userId: Id, events: DomainEvent[], now: IsoInsta
     for (const evidence of evidenceFrom(event)) {
       const state = states.get(evidence.skillId);
       if (!state) continue;
-      states.set(evidence.skillId, applyEvidence(state, evidence));
+      states.set(evidence.skillId, applyEvidence(state, evidence, opts.halfLives));
     }
   }
 
@@ -254,5 +264,5 @@ export function eventsBetween(events: DomainEvent[], fromIso: IsoInstant, toIso:
 // is recomputed rather than left to mix two scales in one history.
 // 5: added interruption handling, turn-level replay evidence, and per-skill
 // evidence projection so historical mastery is recomputed from traceable data.
-export const SCORING_MODEL_VERSION = 5;
+export const SCORING_MODEL_VERSION = 6;
 

@@ -187,6 +187,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const redacted = await repo.applyRetention(loadedPreference.retentionDays, now);
         if (redacted > 0) setReflections(await repo.all("reflections"));
       }
+      // Fit per-skill retention half-lives from realised performance so decay
+      // projections track observed forgetting, not the assumed curve. Runs
+      // before getSkillStates on cold start; failures are silent because the
+      // built-in curve remains a valid fallback.
+      try {
+        await repo.getSkillStates(now); // ensures projection + learned cache load
+        await repo.refreshLearnedRetention(now);
+        const refreshed = await repo.getSkillStates(now).catch(() => null);
+        if (refreshed) setStates(refreshed);
+      } catch {
+        /* calibration is best-effort */
+      }
       // Automatic transcript deletion runs on load, so a chosen window is
       // honoured even when the app is opened infrequently.
       if (loadedPreference.transcriptRetentionDays > 0) {

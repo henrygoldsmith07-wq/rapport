@@ -125,11 +125,15 @@ function evidenceTarget(performance: number, difficulty: number): number {
  * Apply one observation. Returns a new state; the caller decides whether to
  * persist it, which keeps recomputation from the event log pure.
  */
-export function applyEvidence(state: UserSkillState, evidence: Evidence): UserSkillState {
+export function applyEvidence(
+  state: UserSkillState,
+  evidence: Evidence,
+  learnedHalfLives?: Record<Id, number>,
+): UserSkillState {
   const weight = KIND_WEIGHT[evidence.kind] * clamp01(evidence.reliability);
   if (weight <= 0) return state;
 
-  const decayed = decay(state, evidence.at);
+  const decayed = decay(state, evidence.at, learnedHalfLives);
 
   // A comfort-only observation (a logged non-attempt) is information about
   // confidence, and none about competence — so it must not move mastery,
@@ -205,12 +209,12 @@ export function applyEvidence(state: UserSkillState, evidence: Evidence): UserSk
  * left alone — the estimate of what someone *can* do is not what decays; the
  * estimate of whether they would do it *today* is.
  */
-export function decay(state: UserSkillState, now: IsoInstant): UserSkillState {
+export function decay(state: UserSkillState, now: IsoInstant, learnedHalfLives?: Record<Id, number>): UserSkillState {
   if (!state.lastPractisedAt) return state;
   const days = daysBetween(state.lastPractisedAt, now);
   if (days <= 0) return state;
 
-  const halfLife = retentionHalfLifeDays(state);
+  const halfLife = retentionHalfLifeDays(state, learnedHalfLives);
   const retentionEstimate = clamp01(Math.pow(0.5, days / halfLife));
   const regrowth = Math.min(1, days / UNCERTAINTY_REGROWTH_DAYS);
   const masteryUncertainty = Math.min(
@@ -228,7 +232,12 @@ export function decay(state: UserSkillState, now: IsoInstant): UserSkillState {
  * How long a skill stays fresh. Grows with corroborated evidence and with
  * mastery — a well-practised behaviour survives a gap that a new one does not.
  */
-export function retentionHalfLifeDays(state: UserSkillState): number {
+export function retentionHalfLifeDays(state: UserSkillState, learnedHalfLives?: Record<Id, number>): number {
+  // Learned values replace the assumed curve when calibration has fitted one
+  // for this skill from realised performance. They are measurements; the
+  // formula below remains the fallback for skills without enough evidence.
+  const learned = learnedHalfLives?.[state.skillId];
+  if (typeof learned === "number" && Number.isFinite(learned) && learned > 0) return learned;
   const evidenceBoost = 1 + Math.min(3, state.successEvidence * 0.35);
   const masteryBoost = 0.6 + state.mastery * 1.6;
   return BASE_RETENTION_HALF_LIFE_DAYS * evidenceBoost * masteryBoost;

@@ -46,6 +46,42 @@ export const HUMAN_EVIDENCE_META_KEY = "humanEvidence";
 export const CORPUS_BENCHMARK_META_KEY = "corpusBenchmark";
 export const BENCHMARK_CONSENT_KEY = "benchmarkConsent";
 const DB_NAME = "rapport";
+const LEARNED_RETENTION_KEY = "learnedRetention.v1";
+
+/** In-process cache of fitted per-skill half-lives (see calibration-study). */
+let learnedHalfLivesCache: Record<string, number> | null = null;
+
+function getLearnedHalfLivesCache(): Record<string, number> {
+  return learnedHalfLivesCache ?? {};
+}
+
+/**
+ * Fit per-skill retention half-lives from realised performance and persist
+ * them. The stored table feeds every subsequent projection until a refit
+ * replaces it.
+ */
+export async function refreshLearnedRetention(now: string): Promise<Record<string, number>> {
+  const { buildCalibrationPairs, learnRetentionHalflives } = await import("@/domain/calibration-study");
+  const pairs = buildCalibrationPairs(await allEvents());
+  const learned = learnRetentionHalflives(pairs);
+  learnedHalfLivesCache = learned.halfLives;
+  if (Object.keys(learned.halfLives).length > 0) {
+    const database = await db();
+    await database.put("meta", { halfLives: learned.halfLives, pooled: learned.pooledHalfLife, fittedAt: now }, LEARNED_RETENTION_KEY);
+  }
+  return learned.halfLives;
+}
+
+async function loadLearnedRetention(): Promise<void> {
+  if (learnedHalfLivesCache) return;
+  try {
+    const database = await db();
+    const stored = (await database.get("meta", LEARNED_RETENTION_KEY)) as { halfLives?: Record<string, number> } | undefined;
+    learnedHalfLivesCache = stored?.halfLives ?? {};
+  } catch {
+    learnedHalfLivesCache = {};
+  }
+}
 const DB_VERSION = 1;
 
 interface RapportSchema extends DBSchema {
@@ -269,7 +305,7 @@ export async function allEvents(): Promise<DomainEvent[]> {
 export async function refreshStates(now: string): Promise<UserSkillState[]> {
   const database = await db();
   const events = await allEvents();
-  const states = recomputeStates(LOCAL_USER_ID, events, now);
+  const states = recomputeStates(LOCAL_USER_ID, events, now, { halfLives: getLearnedHalfLivesCache() });
   const tx = database.transaction("skillStates", "readwrite");
   await Promise.all(states.map((state) => tx.store.put(state)));
   await tx.done;
@@ -278,6 +314,7 @@ export async function refreshStates(now: string): Promise<UserSkillState[]> {
 }
 
 export async function getSkillStates(now: string): Promise<UserSkillState[]> {
+  await loadLearnedRetention();
   const database = await db();
   const storedVersion = (await database.get("meta", "scoringVersion")) as number | undefined;
   if (storedVersion !== SCORING_MODEL_VERSION) return refreshStates(now);
