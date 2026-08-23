@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest";
+import {
+  analyseCohort,
+  drillDependencySlope,
+  MIN_PARTICIPANTS_FOR_CLAIM,
+  type ParticipantStudyRecord,
+  type ScenarioAttempt,
+  type Timepoint,
+} from "../src/domain/study";
+
+const BEHAVIOUR = "tb-listening";
+
+function ratings(score: number) {
+  return [
+    { raterId: "rater-1", targetBehaviourId: BEHAVIOUR, score },
+    { raterId: "rater-2", targetBehaviourId: BEHAVIOUR, score },
+  ];
+}
+
+function attempts(opts: { unseen?: boolean; hints: number; success: boolean; difficulty: number }): ScenarioAttempt[] {
+  return [{ scenarioId: `s-${Math.random().toString(36).slice(2, 7)}`, unseen: opts.unseen ?? false, hintsUsed: opts.hints, difficultyLevel: opts.difficulty, secondsSpent: 300, success: opts.success }];
+}
+
+/** Synthetic participant engineered so external-rated behaviour goes
+ *  50 → 59 (+18%) at post and retains at 57.5 (83% of gain) at week 12. */
+function studyParticipant(id: number): ParticipantStudyRecord {
+  return {
+    participantId: `p${id}`,
+    enrolledAt: "2026-01-05",
+    targetBehaviourIds: [BEHAVIOUR],
+    assessments: {
+      baseline: {
+        simulated: attempts({ hints: 3, success: true, difficulty: 2 }),
+        unseen: attempts({ unseen: true, hints: 3, success: false, difficulty: 2 }),
+        externalRatings: ratings(50),
+        confidence: 40,
+        realWorldChallenges: [{ week: 0, challengeId: "base", attempted: true, succeeded: false }],
+      },
+      week8: {
+        simulated: attempts({ hints: 1, success: true, difficulty: 5 }),
+        unseen: attempts({ unseen: true, hints: 1, success: true, difficulty: 5 }),
+        externalRatings: ratings(59), // +18% vs baseline 50
+        confidence: 58, // +18 pts
+        realWorldChallenges: [{ week: 8, challengeId: "post", attempted: true, succeeded: true }],
+      },
+      week12: {
+        simulated: [],
+        unseen: [],
+        externalRatings: ratings(57.5), // retained (57.5−50)/(59−50) = 83.3%
+        confidence: 55,
+        realWorldChallenges: [],
+      },
+    } as ParticipantStudyRecord["assessments"],
+    practice: [
+      { week: 1, minutesPractised: 90, drillsStarted: 10, drillsNeedingHints: 9 },
+      { week: 2, minutesPractised: 80, drillsStarted: 10, drillsNeedingHints: 7 },
+      { week: 3, minutesPractised: 70, drillsStarted: 10, drillsNeedingHints: 5 },
+      { week: 4, minutesPractised: 60, drillsStarted: 10, drillsNeedingHints: 3 },
+    ],
+  };
+}
+
+describe("prospective cohort analysis", () => {
+  it("produces the headline claim once ≥MIN participants reach retention", () => {
+    const records = Array.from({ length: MIN_PARTICIPANTS_FOR_CLAIM }, (_, i) => studyParticipant(i));
+    const report = analyseCohort(records);
+    expect(report.status).toBe("complete");
+    expect(report.targetBehaviourImprovementPct).not.toBeNull();
+    expect(report.targetBehaviourImprovementPct!).toBeCloseTo(18, 0);
+    expect(report.retentionPct!).toBeCloseTo(83.3, 0);
+    expect(report.headlineClaim).toMatch(/independently-rated target communication behaviours improved by 18%/);
+    expect(report.headlineClaim).toMatch(/retained four weeks after training stopped/);
+    // transfer on unseen scenarios: 0% → 100% success
+    expect(report.transferGainPct!).toBeGreaterThan(90);
+    // independence grows: hint slope negative
+    expect(report.hintsTrendPerWeek!).toBeLessThan(0);
+    expect(report.confidenceGainPts!).toBe(18);
+  });
+
+  it("refuses a claim below the participant floor and says why", () => {
+    const report = analyseCohort([studyParticipant(1)]);
+    expect(report.status).toBe("insufficient-enrolment");
+    expect(report.headlineClaim).toBeNull();
+    expect(report.note).toMatch(/recommended participants enrolled/);
+    expect(report.note).toMatch(/week-12 assessments/);
+  });
+
+  it("marks an in-progress cohort that has post but no retention yet", () => {
+    const partial = Array.from({ length: MIN_PARTICIPANTS_FOR_CLAIM }, (_, i) => {
+      const p = studyParticipant(i);
+      delete p.assessments.week12;
+      return p;
+    });
+    const report = analyseCohort(partial);
+    expect(report.status).toBe("in-progress");
+    expect(report.participantsCompleted).toBe(MIN_PARTICIPANTS_FOR_CLAIM);
+    expect(report.headlineClaim).toBeNull();
+  });
+
+  it("computes drill-dependency slope as decreasing (negative)", () => {
+    const slope = drillDependencySlope([
+      { week: 1, minutesPractised: 10, drillsStarted: 10, drillsNeedingHints: 9 },
+      { week: 4, minutesPractised: 10, drillsStarted: 10, drillsNeedingHints: 3 },
+    ]);
+    expect(slope).toBeLessThan(0);
+  });
+
+  it("aggregates adherence across active weeks only", () => {
+    const dropped = { ...studyParticipant(99), withdrewAtWeek: 2 };
+    delete dropped.assessments.week8;
+    delete dropped.assessments.week12; // withdrew long before post/retention
+    const report = analyseCohort([dropped]);
+    expect(report.challengeAdherencePct).toBe(1); // practised in weeks 1–2
+    expect(report.participantsCompleted).toBe(0);
+    expect(report.participantsRetained).toBe(0);
+  });
+});
+
