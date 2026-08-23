@@ -134,6 +134,14 @@ function openAiCompatibleProvider(): AiProvider | null {
   const models = [primary, ...fallbacks];
 
   async function completeOn(model: string, request: CompletionRequest): Promise<CompletionResult> {
+    // Reasoning-style models (GLM, Nemotron Ultra…) can spend the token budget
+    // on hidden thinking and return empty content. Ask OpenRouter to suppress
+    // it; unknown params are ignored by plain-completion providers, and this
+    // header is only added where it is known to be accepted.
+    const extraBody: Record<string, unknown> =
+      /openrouter\.ai/i.test(baseUrl!)
+        ? { reasoning: { exclude: true } }
+        : {};
     const res = await postJson(
       `${baseUrl!.replace(/\/$/, "")}/chat/completions`,
       apiKey ? { authorization: `Bearer ${apiKey}` } : {},
@@ -142,6 +150,7 @@ function openAiCompatibleProvider(): AiProvider | null {
         max_tokens: request.maxTokens ?? 900,
         temperature: request.temperature ?? 0.6,
         ...(request.jsonHint ? { response_format: { type: "json_object" } } : {}),
+        ...extraBody,
         messages: [
           {
             role: "system",
