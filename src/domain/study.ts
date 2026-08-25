@@ -51,16 +51,30 @@ export interface WeeklyPractice {
   drillsNeedingHints: number;
 }
 
+export type StudyGroup = "rapport" | "active-control";
+
+/** Deterministic 1:1 randomisation — same participantId always maps to same arm. */
+export function randomiseGroup(participantId: string): StudyGroup {
+  let hash = 2166136261;
+  for (let i = 0; i < participantId.length; i += 1) {
+    hash ^= participantId.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return Math.abs(hash) % 2 === 0 ? "rapport" : "active-control";
+}
+
 export interface ParticipantStudyRecord {
   participantId: string;
   enrolledAt: string;
+  /** Randomised arm. Absent on legacy single-arm records (treated as rapport). */
+  group?: StudyGroup;
   targetBehaviourIds: string[];
   assessments: Partial<Record<Timepoint, TimepointAssessment>>;
   practice: WeeklyPractice[];
   withdrewAtWeek?: number;
 }
 
-// ── per-participant derivation ─────────────────────────────────────────
+// ── per-participant derivation ─────────────────────────────────────────'
 
 function mean(xs: number[]): number | null {
   return xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null;
