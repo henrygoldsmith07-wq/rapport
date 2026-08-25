@@ -84,10 +84,10 @@ const [assigning, setAssigning] = useState(false);
         subtitle={`${estimatedMinutes(todayPlan.session)} min practice · ${todayPlan.challenge ? "1 real-world mission" : "no mission today"}${streak.currentStreak > 0 ? ` · ${streak.currentStreak}-day streak` : ""}`}
       />
 
-      {/* 1. What am I practising · 2. Why · 3. What next */}
+      {/* Stage 1 — LEARN */}
       <Card className="rise">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="accent">Today&apos;s focus</Badge>
+          <Badge tone="accent">1 · Learn</Badge>
           {todayPlan.trainingStage ? <Badge>{todayPlan.trainingStage.label}</Badge> : null}
           {state && state.attemptCount > 0 ? <Badge>{stateFor(state.mastery)}</Badge> : <Badge>New</Badge>}
         </div>
@@ -107,7 +107,7 @@ const [assigning, setAssigning] = useState(false);
           ) : todayPlan.scenario ? (
             <Link href={`/practise/${encodeURIComponent(todayPlan.scenario.id)}`}>
               <Button>
-                Start the practice conversation <ArrowRight size={16} aria-hidden="true" />
+                Start practising <ArrowRight size={16} aria-hidden="true" />
               </Button>
             </Link>
           ) : null}
@@ -129,12 +129,16 @@ const [assigning, setAssigning] = useState(false);
         </div>
       ) : null}
 
-      {/* Practise */}
+      {/* Stage 2 — SIMULATE: preparation for the real thing */}
       {todayPlan.scenario ? (
         <Card className="mt-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <h3 className="text-base font-semibold">Practise · {todayPlan.scenario.title}</h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge>2 · Simulate</Badge>
+                <span className="text-xs" style={{ color: "var(--text-faint)" }}>preparation for the real thing</span>
+              </div>
+              <h3 className="mt-1.5 text-base font-semibold">{todayPlan.scenario.title}</h3>
               <p className="mt-1.5 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
                 {todayPlan.scenario.context}
               </p>
@@ -152,13 +156,13 @@ const [assigning, setAssigning] = useState(false);
         </Card>
       ) : null}
 
-      {/* Real-world mission — co-equal with practice, not a separate section */}
+      {/* Stage 3 — USE IT FOR REAL */}
       {todayPlan.challenge ? (
         <Card className="mt-4">
-          <h3 className="text-base font-semibold">Real-world mission</h3>
-          <div className="mt-2 flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="accent">3 · Use it for real</Badge>
             {todayPlan.challenge.challenge.behaviour ? (
-              <Badge tone="accent">Target: {behaviourLabel(todayPlan.challenge.challenge.behaviour)}</Badge>
+              <Badge>{behaviourLabel(todayPlan.challenge.challenge.behaviour)}</Badge>
             ) : null}
             <Badge>1 mission today</Badge>
           </div>
