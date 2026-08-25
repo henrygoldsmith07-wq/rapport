@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Badge, PageHeader, Skeleton } from "@/components/ui";
 import { SKILLS } from "@/domain/skills";
-import type { BehaviourKey, ChallengeOutcome } from "@/domain/types";
+import type { BehaviourKey, ChallengeOutcome, Simulation, SimulationTurn } from "@/domain/types";
 import { buildEvidenceLedger } from "@/domain/evidence";
 import {
   clampEvidenceScore,
@@ -26,6 +26,9 @@ import {
   type RealWorldChallengeOutcome,
   } from "@/domain/human-evidence";
 import { validationFromWorkspace } from "@/domain/human-validation";
+import { decideCapabilities, setEvaluatorCapabilities } from "@/domain/evaluator-capabilities";
+import { CORPUS_BEHAVIOUR_MAP, type CorpusBehaviour, type CorpusBenchmark } from "@/domain/corpus";
+import { scoreWithCapabilities } from "@/domain/evaluation";
 import { buildRapportPulseHistory } from "@/data/pulse-history";
 import * as repo from "@/data/repository";
 import { useStore } from "@/state/store";
@@ -42,6 +45,7 @@ type Tab = (typeof TABS)[number];
 export default function EvidencePage() {
   const store = useStore();
   const [evidence, setEvidence] = useState<HumanEvidenceState>(emptyHumanEvidence());
+  const [corpus, setCorpus] = useState<CorpusBenchmark | null>(null);
   const [tab, setTab] = useState<Tab>("Corpus");
   const [notice, setNotice] = useState<string | null>(null);
   const [selectedItemId, setSelectedItemId] = useState("");
@@ -82,6 +86,12 @@ export default function EvidencePage() {
     void repo.getHumanEvidence().then((loaded) => {
       if (!cancelled) setEvidence(loaded);
     });
+    void repo.getCorpusBenchmark().then((loaded) => {
+      if (!cancelled) setCorpus(loaded);
+    });
+    void repo.getEvaluatorCapabilityConfig().then((config) => {
+      if (!cancelled && Object.keys(config).length > 0) setEvaluatorCapabilities(config);
+    });
     return () => {
       cancelled = true;
     };
@@ -116,6 +126,45 @@ export default function EvidencePage() {
     humanEvidence: evidence,
   }), [evidence, store.attempts, store.evaluations, store.simulations, store.states]);
   const pulseHistory = useMemo(() => buildRapportPulseHistory(store.events, store.simulations), [store.events, store.simulations]);
+
+  // Capability ablation over the persisted corpus: every configuration scores
+  // each consensus-labelled transcript and the harness picks what earned
+  // activation. Null until a corpus with consensus exists.
+  const capabilityDecision = useMemo(() => {
+    if (!corpus || corpus.consensus.length === 0) return null;
+    const itemById = new Map(corpus.items.map((item) => [item.id, item]));
+    const conversations = corpus.consensus
+      .filter((row) => !itemById.get(row.itemId)?.withdrawnAt && itemById.has(row.itemId))
+      .map((row) => ({
+        row,
+        conversation: {
+          id: `${row.itemId}:${row.behaviour}`,
+          behaviour: row.behaviour as string,
+          turns: (itemById.get(row.itemId)!.transcript ?? []).map((turn) => ({ speaker: turn.speaker, text: turn.text })),
+          humanScore: row.consensusScore,
+        },
+      }));
+    if (conversations.length === 0) return null;
+    try {
+      return decideCapabilities(
+        conversations.map((entry) => entry.conversation),
+        (conversation, caps) => {
+          const separator = conversation.id.indexOf(":");
+          const itemId = conversation.id.slice(0, separator);
+          const item = itemById.get(itemId);
+          if (!item) return null;
+          const sim = toCapabilitySimulation(conversation.id, item.transcript);
+          const slug = conversation.behaviour as CorpusBehaviour;
+          const primary = CORPUS_BEHAVIOUR_MAP[slug]?.[0];
+          const scores = scoreWithCapabilities(sim, caps);
+          const target = primary ?? (conversation.behaviour as BehaviourKey);
+          return scores.find((s) => s.key === target)?.score ?? null;
+        },
+      );
+    } catch {
+      return null;
+    }
+  }, [corpus]);
 
   if (!store.ready) {
     return (
@@ -409,6 +458,7 @@ export default function EvidencePage() {
           confidence={confidence}
           systemAgreement={systemAgreement}
           validation={behaviourValidation}
+          capabilityDecision={capabilityDecision}
           calibration={calibration}
           drafts={adjudicationDrafts}
           updateDraft={updateDraft}
@@ -450,4 +500,37 @@ export default function EvidencePage() {
       {tab === "Event history" ? <EventHistoryTab events={store.events} pulseHistory={pulseHistory} /> : null}
     </>
   );
+}
+
+function toCapabilitySimulation(id: string, transcript: { turnId: string; index: number; speaker: "user" | "character"; text: string }[]): Simulation {
+  const turns: SimulationTurn[] = transcript.map((turn, index) => ({
+    id: turn.turnId,
+    simulationId: id,
+    index,
+    speaker: turn.speaker,
+    characterId: turn.speaker === "character" ? `char-${index}` : undefined,
+    text: turn.text,
+    createdAt: new Date(Date.UTC(2026, 0, 1, 10, index)).toISOString(),
+  }));
+  return {
+    id,
+    userId: "corpus",
+    scenarioId: "capability-check",
+    scenario: {
+      id: "capability-check",
+      title: "Capability ablation",
+      context: "",
+      skillIds: [],
+      objective: "",
+      difficulty: 3,
+      characters: [],
+      branches: [],
+      evaluationCriteria: [],
+    },
+    mode: "text",
+    startedAt: turns[0]?.createdAt ?? new Date(0).toISOString(),
+    deliveredDifficulty: 3,
+    assistLevel: "none",
+    turns,
+  };
 }

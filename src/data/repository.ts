@@ -47,6 +47,7 @@ export const CORPUS_BENCHMARK_META_KEY = "corpusBenchmark";
 export const BENCHMARK_CONSENT_KEY = "benchmarkConsent";
 const DB_NAME = "rapport";
 const LEARNED_RETENTION_KEY = "learnedRetention.v1";
+const EVALUATOR_CAPABILITIES_KEY = "evaluatorCapabilities.v1";
 
 /** In-process cache of fitted per-skill half-lives (see calibration-study). */
 let learnedHalfLivesCache: Record<string, number> | null = null;
@@ -70,6 +71,21 @@ export async function refreshLearnedRetention(now: string): Promise<Record<strin
     await database.put("meta", { halfLives: learned.halfLives, pooled: learned.pooledHalfLife, fittedAt: now }, LEARNED_RETENTION_KEY);
   }
   return learned.halfLives;
+}
+
+export async function getEvaluatorCapabilityConfig(): Promise<Record<string, boolean>> {
+  try {
+    const database = await db();
+    const stored = (await database.get("meta", EVALUATOR_CAPABILITIES_KEY)) as Record<string, boolean> | undefined;
+    return stored ?? {};
+  } catch {
+    return {};
+  }
+}
+
+export async function saveEvaluatorCapabilityConfig(config: Record<string, boolean>): Promise<void> {
+  const database = await db();
+  await database.put("meta", config, EVALUATOR_CAPABILITIES_KEY);
 }
 
 async function loadLearnedRetention(): Promise<void> {

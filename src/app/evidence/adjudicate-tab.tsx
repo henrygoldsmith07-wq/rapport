@@ -11,6 +11,7 @@ import {
   type HumanEvidenceItem,
   type HumanEvidenceState,
 } from "@/domain/human-evidence";
+import type { CapabilityDecision } from "@/domain/evaluator-capabilities";
 import type { ValidationReport } from "@/domain/validation";
 import {
   CONTROL_CLASS,
@@ -23,7 +24,7 @@ import {
   type AdjudicationDraft,
 } from "./shared";
 
-export function AdjudicateTab({ evidence, items, agreement, confidence, systemAgreement, calibration, validation, drafts, updateDraft, adjudicate }: AdjudicateProps) {
+export function AdjudicateTab({ evidence, items, agreement, confidence, systemAgreement, calibration, validation, capabilityDecision, drafts, updateDraft, adjudicate }: AdjudicateProps) {
   const disagreements = detectRaterDisagreements(evidence, 0.25);
   const open = disagreements.filter((item) => item.status === "open");
   const falsePositives = systemAgreement?.comparisons.filter((item) => item.classification === "false-positive") ?? [];
@@ -176,6 +177,45 @@ export function AdjudicateTab({ evidence, items, agreement, confidence, systemAg
       </Card>
 
       <Card>
+        <h2 className="text-base font-semibold">Evaluator Capabilities — earned, not assumed</h2>
+        <p className="mt-1 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+          Candidate scoring capabilities run as an ablation over this corpus: every configuration is scored against
+          human consensus, and a capability activates only when it beats lexical-only by the pre-registered margin.
+        </p>
+        {capabilityDecision ? (
+          <div className="mt-3 space-y-2">
+            {capabilityDecision.trials.map((trial) => (
+              <div
+                key={JSON.stringify(trial.capabilities)}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border p-3"
+                style={{ borderColor: "var(--border)", background: "var(--bg)" }}
+              >
+                <span className="text-sm font-medium">
+                  {Object.keys(trial.capabilities)
+                    .filter((k) => trial.capabilities[k as keyof typeof trial.capabilities])
+                    .join(" + ") || "lexical-only (v4)"}
+                </span>
+                <span className="text-xs" style={{ color: "var(--text-muted)" }}>
+                  MAE {trial.meanAbsoluteError ?? "—"} · {trial.scored} items
+                </span>
+              </div>
+            ))}
+            <p
+              className="text-xs leading-relaxed"
+              style={{ color: capabilityDecision.chosen ? "var(--accent)" : "var(--text-faint)" }}
+            >
+              {capabilityDecision.reasons.join(" ")}
+            </p>
+          </div>
+        ) : (
+          <EmptyState
+            title="No corpus consensus yet"
+            body="Import or double-mark corpus transcripts with consensus scores; the ablation runs automatically over whatever exists."
+          />
+        )}
+      </Card>
+
+      <Card>
         <h2 className="text-base font-semibold">Score Calibration</h2>
         <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>System scores are grouped by their predicted band and compared with the stored human reference.</p>
         <div className="mt-4 space-y-3">
@@ -207,6 +247,8 @@ export interface AdjudicateProps {
   calibration: ReturnType<typeof scoreCalibration>;
   /** Seven-metric suite over the same workspace; null when nothing comparable exists. */
   validation: ValidationReport | null;
+  /** Ablation verdict over the persisted corpus; null until consensus exists. */
+  capabilityDecision: CapabilityDecision | null;
   drafts: Record<string, AdjudicationDraft>;
   updateDraft: (id: string, patch: Partial<AdjudicationDraft>) => void;
   adjudicate: (id: string) => Promise<void>;

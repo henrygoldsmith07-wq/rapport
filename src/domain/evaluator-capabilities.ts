@@ -64,7 +64,11 @@ export function withEvaluatorCapabilities<T>(caps: Readonly<EvaluatorCapabilitie
 
 export interface ScoredConversation {
   id: Id;
-  behaviour: Extract<BehaviourKey, "relevance" | "listening">;
+  /**
+   * Corpus rubric slug or internal evaluator key — whatever taxonomy the
+   * caller's labels use. The injected score callback resolves it.
+   */
+  behaviour: string;
   /** Alternating turns, first one from the character. */
   turns: { speaker: "user" | "character"; text: string }[];
   /** Human consensus score for `behaviour`, 0–1. */
@@ -109,12 +113,13 @@ export function decideCapabilities(
   conversations: ScoredConversation[],
   score: (conversation: ScoredConversation, caps: EvaluatorCapabilities) => number | null,
 ): CapabilityDecision {
-  const scorable = conversations.filter((c) => c.behaviour === "relevance" || c.behaviour === "listening");
+  // Taxonomy-agnostic: every labelled conversation participates, and the
+  // caller's score callback decides how its behaviour name maps to outputs.
 
   const trialFor = (caps: EvaluatorCapabilities): CapabilityTrialRow => {
     let errorSum = 0;
     let scoredCount = 0;
-    for (const conversation of scorable) {
+    for (const conversation of conversations) {
       const predicted = score(conversation, caps);
       if (predicted === null || !Number.isFinite(predicted)) continue;
       errorSum += Math.abs(predicted - conversation.humanScore);
