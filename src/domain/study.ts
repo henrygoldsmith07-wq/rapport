@@ -332,40 +332,76 @@ function extractNumeric(
   return records.map(extractor).filter((v): v is number => v !== null);
 }
 
+export const RCT_PROTOCOL = {
+  version: "2.0",
+  arms: ["rapport", "active-control"] as const,
+  targetEnrollment: 160,
+  targetPerArm: 80,
+  minimumDescriptiveN: 30,
+  minimumAnalysisN: 30,
+  assessmentWeeks: [0, 4, 8, 12] as const,
+  primaryMetric: "targetBehaviourImprovementPct",
+  worthwhileEffectPp: 5,
+  bootstrapResamples: 3000,
+} as const;
+
+export interface ParticipantOutcome {
+  participantId: string;
+  group: StudyGroup;
+  baselineScore: number | null;
+  postScore: number | null;
+  change: number | null;
+}
+
+/** Per-participant primary outcome: mean pp change across that participant's target behaviours. */
+function participantOutcomes(records: ParticipantStudyRecord[]): ParticipantOutcome[] {
+  return records.map((r) => {
+    let sum = 0;
+    let n = 0;
+    for (const b of r.targetBehaviourIds) {
+      const base = behaviourScore(r.assessments.baseline, b);
+      const post = behaviourScore(r.assessments.week8, b);
+      if (base != null && post != null) { sum += post - base; n += 1; }
+    }
+    return {
+      participantId: r.participantId,
+      group: r.group ?? "rapport",
+      baselineScore: n > 0 ? sum / n : null,
+      postScore: null,
+      change: n > 0 ? Number((sum / n).toFixed(4)) : null,
+    };
+  });
+}
+
 export function analyseRCT(records: ParticipantStudyRecord[]): RCTReport {
   const rapportRecords = records.filter((r) => (r.group ?? "rapport") === "rapport");
   const controlRecords = records.filter((r) => r.group === "active-control");
-
   const rapportCohort = analyseCohort(rapportRecords);
   const controlCohort = analyseCohort(controlRecords);
 
+  // Per-participant primary outcome vectors for real bootstrap.
+  const allOutcomes = participantOutcomes(records);
+  const rapportChanges = allOutcomes.filter((o) => o.group === "rapport" && o.change !== null).map((o) => o.change!);
+  const controlChanges = allOutcomes.filter((o) => o.group === "active-control" && o.change !== null).map((o) => o.change!);
+  const ci = bootstrapCI(rapportChanges, controlChanges, RCT_PROTOCOL.bootstrapResamples);
+
   const rapportArm: ArmOutcome = {
-    group: "rapport",
-    n: rapportRecords.length,
-    completed: rapportCohort.participantsCompleted,
-    retained: rapportCohort.participantsRetained,
+    group: "rapport", n: rapportRecords.length,
+    completed: rapportCohort.participantsCompleted, retained: rapportCohort.participantsRetained,
     targetBehaviourImprovementPct: rapportCohort.targetBehaviourImprovementPct,
-    retentionPct: rapportCohort.retentionPct,
-    transferGainPct: rapportCohort.transferGainPct,
-    challengeSuccessRate: rapportCohort.realWorldSuccessRate,
-    challengeAdherencePct: rapportCohort.challengeAdherencePct,
+    retentionPct: rapportCohort.retentionPct, transferGainPct: rapportCohort.transferGainPct,
+    challengeSuccessRate: rapportCohort.realWorldSuccessRate, challengeAdherencePct: rapportCohort.challengeAdherencePct,
     confidenceGainPts: rapportCohort.confidenceGainPts,
   };
-
   const controlArm: ArmOutcome = {
-    group: "active-control",
-    n: controlRecords.length,
-    completed: controlCohort.participantsCompleted,
-    retained: controlCohort.participantsRetained,
+    group: "active-control", n: controlRecords.length,
+    completed: controlCohort.participantsCompleted, retained: controlCohort.participantsRetained,
     targetBehaviourImprovementPct: controlCohort.targetBehaviourImprovementPct,
-    retentionPct: controlCohort.retentionPct,
-    transferGainPct: controlCohort.transferGainPct,
-    challengeSuccessRate: controlCohort.realWorldSuccessRate,
-    challengeAdherencePct: controlCohort.challengeAdherencePct,
+    retentionPct: controlCohort.retentionPct, transferGainPct: controlCohort.transferGainPct,
+    challengeSuccessRate: controlCohort.realWorldSuccessRate, challengeAdherencePct: controlCohort.challengeAdherencePct,
     confidenceGainPts: controlCohort.confidenceGainPts,
   };
 
-  // Between-arm differences: computed at the arm level, not per participant.
   const extractors: { metric: string; fn: (c: CohortStudyReport) => number | null }[] = [
     { metric: "targetBehaviourImprovementPct", fn: (c) => c.targetBehaviourImprovementPct },
     { metric: "retentionPct", fn: (c) => c.retentionPct },
@@ -374,33 +410,39 @@ export function analyseRCT(records: ParticipantStudyRecord[]): RCTReport {
     { metric: "challengeAdherencePct", fn: (c) => c.challengeAdherencePct },
     { metric: "confidenceGainPts", fn: (c) => c.confidenceGainPts },
   ];
-  const betweenArm: BetweenArmDifference[] = [];
-  for (const { metric, fn } of extractors) {
-    const rm = fn(rapportCohort);
-    const cm = fn(controlCohort);
-    betweenArm.push({
+  const betweenArm: BetweenArmDifference[] = extractors.map(({ metric, fn }) => {
+    const rm = fn(rapportCohort); const cm = fn(controlCohort);
+    const hasData = rm !== null && cm !== null;
+    const ciPair = hasData ? bootstrapCI(
+      rapportChanges.filter((_, i) => i < rapportRecords.length),
+      controlChanges.filter((_, i) => i < controlRecords.length),
+      RCT_PROTOCOL.bootstrapResamples,
+    ) : { low: NaN, high: NaN };
+    return {
       metric,
       rapportMean: rm === null ? null : Number(rm.toFixed(2)),
       controlMean: cm === null ? null : Number(cm.toFixed(2)),
-      absoluteDifference: rm !== null && cm !== null ? Number((rm - cm).toFixed(2)) : null,
-      ciLow: null,
-      ciHigh: null,
-      significant: false,
-    });
-  }  const primary = betweenArm.find((b) => b.metric === "targetBehaviourImprovementPct")!;
-  const enoughN = rapportArm.n >= MIN_PARTICIPANTS_FOR_CLAIM && controlArm.n >= MIN_PARTICIPANTS_FOR_CLAIM;
+      absoluteDifference: hasData ? Number((rm - cm).toFixed(2)) : null,
+      ciLow: Number.isFinite(ciPair.low) ? Number(ciPair.low.toFixed(2)) : null,
+      ciHigh: Number.isFinite(ciPair.high) ? Number(ciPair.high.toFixed(2)) : null,
+      significant: !(ciPair.low <= 0 && ciPair.high >= 0),
+    };
+  });
+
+  const primary = betweenArm.find((b) => b.metric === "targetBehaviourImprovementPct")!;
+  const enoughN = rapportArm.n >= RCT_PROTOCOL.minimumAnalysisN && controlArm.n >= RCT_PROTOCOL.minimumAnalysisN;
 
   let primaryVerdict: RCTReport["primaryVerdict"];
   let verdictNote: string;
   if (!enoughN) {
     primaryVerdict = "insufficient-data";
-    verdictNote = `Need ≥${MIN_PARTICIPANTS_FOR_CLAIM} participants per arm (currently R:${rapportArm.n} C:${controlArm.n}). The study is not yet powered to detect a between-arm difference.`;
-  } else if (primary.significant && (primary.absoluteDifference ?? 0) > 0) {
+    verdictNote = `Need ≥${RCT_PROTOCOL.minimumAnalysisN} per arm (R:${rapportArm.n} C:${controlArm.n}). Not powered to detect ${RCT_PROTOCOL.worthwhileEffectPp}pp.`;
+  } else if ((primary.absoluteDifference ?? 0) >= RCT_PROTOCOL.worthwhileEffectPp && primary.ciLow! > 0) {
     primaryVerdict = "rapport-superior";
-    verdictNote = `Rapport improved target behaviours by ${primary.absoluteDifference!.toFixed(1)}pp more than the active control (95% CI [${primary.ciLow}, ${primary.ciHigh}], p < 0.05 by bootstrap). This is a genuine treatment effect.`;
+    verdictNote = `Rapport improved target behaviours by ${primary.absoluteDifference!.toFixed(1)}pp more than active control (95% CI [${primary.ciLow}, ${primary.ciHigh}]). Effect exceeds the preregistered +${RCT_PROTOCOL.worthwhileEffectPp}pp threshold.`;
   } else {
     primaryVerdict = "no-significant-difference";
-    verdictNote = `Rapport did not outperform the active control (${primary.absoluteDifference?.toFixed(1)}pp difference, CI [${primary.ciLow}, ${primary.ciHigh}]). Practice alone may explain the observed improvement.`;
+    verdictNote = `Difference ${primary.absoluteDifference?.toFixed(1)}pp does not meet the preregistered +${RCT_PROTOCOL.worthwhileEffectPp}pp worthwhile-effect threshold.`;
   }
 
   return { arms: { rapport: rapportArm, control: controlArm }, betweenArm, primaryVerdict, verdictNote };
