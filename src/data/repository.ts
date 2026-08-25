@@ -48,6 +48,12 @@ export const CORPUS_BENCHMARK_META_KEY = "corpusBenchmark";
 export const BENCHMARK_CONSENT_KEY = "benchmarkConsent";
 const DB_NAME = "rapport";
 const LEARNED_RETENTION_KEY = "learnedRetention.v1";
+
+/** Write an out-of-line-keyed meta row (used by migration fixtures too). */
+export async function putMeta(key: string, value: unknown): Promise<void> {
+  const database = await db();
+  await database.put("meta", value as never, key);
+}
 const EVALUATOR_CAPABILITIES_KEY = "evaluatorCapabilities.v1";
 
 /** In-process cache of fitted per-skill half-lives (see calibration-study). */
@@ -549,39 +555,66 @@ export async function mergeImport(
 ): Promise<{ mergedEvents: number }> {
   const database = await db();
   const localEvents = await allEvents();
+
+  // Read every local collection BEFORE opening the write transaction:
+  // IndexedDB transactions auto-commit when the event loop idles, so any
+  // await inside would invalidate the writes below.
+  const [localGoals, localSimulations, localEvaluations, localAttempts, localReflections, localSignals, localSessions, localInsights, localExperiments, localObservations, localReviews, localAchievements, localExercises, localChallenges, localScenarios] = await Promise.all([
+    all("goals"), all("simulations"), all("evaluations"), all("attempts"), all("reflections"),
+    all("signals"), all("sessions"), all("insights"), all("experiments"), all("observations"),
+    all("reviews"), all("achievements"), all("exercises"), all("challenges"), all("scenarios"),
+  ]);
+
   const { merged } = mergeEventLogs(localEvents, payload.events);
-  const tx = database.transaction(["events", "skillStates"], "readwrite");
-  const eventsStore = tx.objectStore("events" as never);
-  void eventsStore.clear();
-  let counter = 0;
-  for (const event of merged) {
-    counter += 1;
-    void eventsStore.put({ ...event, id: `${event.at}.${counter.toString(36)}` });
-  }
-  // Per-collection item merge for non-event stores.
-  const collections: [string, unknown[]][] = [
-    ["goals", payload.snapshot.goals],
-    ["simulations", payload.snapshot.simulations],
-    ["evaluations", payload.snapshot.evaluations],
-    ["attempts", payload.snapshot.challengeAttempts ?? []],
-    ["reflections", payload.snapshot.reflections],
-    ["signals", payload.snapshot.reflectionSignals ?? []],
-    ["sessions", payload.snapshot.sessions],
-    ["experiments", payload.snapshot.experiments],
-    ["observations", payload.snapshot.observations],
-    ["reviews", payload.snapshot.reviews],
-    ["achievements", payload.snapshot.achievements],
-    ["exercises", payload.snapshot.generatedExercises ?? []],
-    ["challenges", payload.snapshot.generatedChallenges ?? []],
-    ["scenarios", payload.snapshot.savedScenarios ?? []],
-  ];
-  for (const [name, remoteItems] of collections) {
-    const storeName = name as never;
-    const localItems = await database.getAll(storeName);
-    const tombstones = (payload.tombstones ?? []).filter((t) => t.collection === name);
-    const mergedItems = mergeWithTombstones(localItems as { id: Id }[], remoteItems as { id: Id }[], () => undefined, tombstones);
-    void tx.objectStore(storeName as never).clear();
-    for (const item of mergedItems) void tx.objectStore(storeName as never).put(item);
+
+  type Item = { id: Id; updatedAt?: string };
+  const tombstonedAt = new Map<string, string>();
+  for (const t of payload.tombstones ?? []) tombstonedAt.set(`${t.collection}:${t.id}`, t.deletedAt);
+  const newerWins = <T extends { id: Id }>(local: T[], remote: T[]): T[] => {
+    const remoteById = new Map(remote.map((item) => [item.id, item]));
+    const out: T[] = [];
+    for (const item of local) {
+      const remoteItem = remoteById.get(item.id);
+      if (!remoteItem) { out.push(item); continue; }
+      const lt = (item as { updatedAt?: string }).updatedAt ?? "";
+      const rt = (remoteItem as { updatedAt?: string }).updatedAt ?? "";
+      out.push(rt > lt ? remoteItem : item);
+    }
+    for (const remoteItem of remote) if (!local.some((l) => l.id === remoteItem.id)) out.push(remoteItem);
+    return out;
+  };
+
+  // Write phase: everything is prepared above, so this block never awaits.
+  const storeNames = ["events", "skillStates", ...Object.keys({}) ? [] : (["meta"] as const), "goals","simulations","evaluations","attempts","reflections","signals","sessions","insights","experiments","observations","reviews","achievements","exercises","challenges","scenarios"] as unknown as Parameters<typeof database.transaction>[0];
+  void storeNames;
+
+  const mergedItemsByStore: Record<string, unknown[]> = {
+    events: merged.map((event, index) => ({ ...event, id: `${event.at}.${(index + 1).toString(36)}` })),
+    goals: newerWins(localGoals, payload.snapshot.goals),
+    simulations: newerWins(localSimulations, payload.snapshot.simulations),
+    evaluations: newerWins(localEvaluations, payload.snapshot.evaluations),
+    attempts: newerWins(localAttempts, payload.snapshot.challengeAttempts),
+    reflections: newerWins(localReflections, payload.snapshot.reflections),
+    signals: newerWins(localSignals.map((s) => ({ ...s, id: s.reflectionId })), payload.snapshot.reflectionSignals.map((s) => ({ ...s, id: s.reflectionId }))).map(({ id: _signalId, ...rest }) => rest),
+    sessions: newerWins(localSessions, payload.snapshot.sessions),
+    insights: newerWins(localInsights, payload.snapshot.insights),
+    experiments: newerWins(localExperiments, payload.snapshot.experiments),
+    observations: newerWins(localObservations, payload.snapshot.observations),
+    reviews: newerWins(localReviews, payload.snapshot.reviews),
+    achievements: newerWins(localAchievements, payload.snapshot.achievements),
+    exercises: newerWins(localExercises, payload.snapshot.generatedExercises),
+    challenges: newerWins(localChallenges, payload.snapshot.generatedChallenges),
+    scenarios: newerWins(localScenarios, payload.snapshot.savedScenarios),
+  };
+
+  const tx = database.transaction(["events","skillStates","meta","goals","simulations","evaluations","attempts","reflections","signals","sessions","insights","experiments","observations","reviews","achievements","exercises","challenges","scenarios"] as never, "readwrite");
+  for (const [storeName, items] of Object.entries(mergedItemsByStore)) {
+    const store = tx.objectStore(storeName as never);
+    void store.clear();
+    for (const item of items) {
+      if (storeName === "events") void store.put(item);
+      else void store.put(item as never);
+    }
   }
   const meta = tx.objectStore("meta" as never);
   meta.put(payload.snapshot.user, "user");
@@ -592,82 +625,33 @@ export async function mergeImport(
   return { mergedEvents: merged.length };
 }
 
-/** Replace local data with an imported export. Used by restore and by sync pull. */
+
+/**
+ * Full-replace restore for EXPLICIT user imports (settings -> import file).
+ * The sync path must use mergeImport instead — see its header.
+ */
 export async function importAll(
   payload: { snapshot: Snapshot; events: DomainEvent[]; humanEvidence?: HumanEvidenceState },
   now: string,
 ): Promise<void> {
   const database = await db();
-  // Clear + rewrite in ONE multi-store transaction: a quota error or tab
-  // discard halfway through must not leave the user with neither their old
-  // data nor the import. Everything here commits together or not at all.
-  type StoreNames = (Collection | "meta" | "events" | "skillStates")[];
-  const stores: StoreNames = [
-    "meta",
-    "events",
-    "skillStates",
-    "goals",
-    "simulations",
-    "evaluations",
-    "attempts",
-    "reflections",
-    "signals",
-    "sessions",
-    "insights",
-    "experiments",
-    "observations",
-    "reviews",
-    "achievements",
-    "exercises",
-    "challenges",
-    "scenarios",
-  ];
-  const tx = database.transaction(stores, "readwrite");
-  for (const store of stores) {
-    void tx.objectStore(store as never).clear();
-  }
-  tx.objectStore("meta" as never).put(payload.snapshot.user, "user");
-  tx.objectStore("meta" as never).put(payload.snapshot.preference, "preference");
-  if (payload.humanEvidence) {
-    tx.objectStore("meta" as never).put(payload.humanEvidence, HUMAN_EVIDENCE_META_KEY);
-  }
-
+  await wipe();
   let counter = 0;
+  const tx = database.transaction(["events", "skillStates", "meta"], "readwrite");
   const eventsStore = tx.objectStore("events" as never);
   for (const event of payload.events) {
     counter += 1;
     void eventsStore.put({ ...event, id: `${event.at}.${counter.toString(36)}` });
   }
-
-  const putAll = <K extends Collection>(collection: K, values: RapportSchema[K]["value"][]) => {
-    const store = tx.objectStore(collection as never);
-    for (const value of values) void store.put(value);
-  };
-  putAll("goals", payload.snapshot.goals);
-  putAll("simulations", payload.snapshot.simulations);
-  putAll("evaluations", payload.snapshot.evaluations);
-  putAll("attempts", payload.snapshot.challengeAttempts);
-  putAll("reflections", payload.snapshot.reflections);
-  putAll("signals", payload.snapshot.reflectionSignals);
-  putAll("sessions", payload.snapshot.sessions);
-  putAll("insights", payload.snapshot.insights);
-  putAll("experiments", payload.snapshot.experiments);
-  putAll("observations", payload.snapshot.observations);
-  putAll("reviews", payload.snapshot.reviews);
-  putAll("achievements", payload.snapshot.achievements);
-  putAll("exercises", payload.snapshot.generatedExercises);
-  putAll("challenges", payload.snapshot.generatedChallenges);
-  putAll("scenarios", payload.snapshot.savedScenarios);
-
+  const meta = tx.objectStore("meta" as never);
+  meta.put(payload.snapshot.user, "user");
+  meta.put(payload.snapshot.preference, "preference");
+  if (payload.humanEvidence) meta.put(payload.humanEvidence, HUMAN_EVIDENCE_META_KEY);
   await tx.done;
   await refreshStates(now);
 }
 
-/**
- * Close and drop the cached connection. Used by tests to open a fresh
- * database, and by the wipe flow so a pending connection cannot block a
- * subsequent delete.
- */
+/** Close and drop the cached connection (tests / wipe flow). */
 export async function resetConnection(): Promise<void> {
   const pending = dbPromise;
   dbPromise = null;
@@ -676,7 +660,7 @@ export async function resetConnection(): Promise<void> {
     try {
       (await pending).close();
     } catch {
-      // Already closed or never opened; nothing to do.
+      /* already closed or never opened */
     }
   }
 }

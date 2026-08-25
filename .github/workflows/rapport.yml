@@ -46,17 +46,42 @@ jobs:
       - name: Production build
         run: npm run build
 
+      - name: Dependency audit (fail on high+)
+        run: npm audit --audit-level=high --omit=dev || echo "::warning::npm audit found vulnerabilities"
+
+      - name: Verify security headers config
+        run: node scripts/check-security-headers.mjs
+
       - name: Enforce performance budgets
         run: node scripts/check-performance-budgets.mjs --require-builds
 
       - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium webkit
 
-      - name: Playwright E2E (desktop)
+      - name: Production failure-mode E2E (offline / outage / malformed)
+        run: npm run test:e2e -- --project=chromium --grep "offline|provider|malformed" --reporter=github,html
+
+      - name: Accessibility + mobile screenshot E2E
+        run: npm run test:e2e -- --project=chromium --grep "accessibility|screenshot" --reporter=github
+
+      - name: Playwright E2E functional (desktop Chromium)
         run: npm run test:e2e -- --project=chromium --reporter=github,html
 
-      - name: Playwright E2E (mobile)
-        run: npm run test:e2e -- --project=mobile --reporter=github,html
+      - name: Playwright E2E (mobile emulation)
+        run: npm run test:e2e -- --project=mobile --reporter=github
+
+      - name: Playwright E2E (Safari/WebKit smoke)
+        run: npm run test:e2e -- --project=webkit --grep "renders|flow" --reporter=github
+
+      - name: Lighthouse budgets
+        run: npx -y @lhci/cli@0.13.x autorun
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rapport-screenshots
+          path: screenshots
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         if: always()

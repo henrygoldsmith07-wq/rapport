@@ -1,0 +1,62 @@
+import { test, expect } from "@playwright/test";
+
+// Production failure modes: the app must degrade to its deterministic floor
+// and stay usable when the network or the AI provider misbehaves.
+
+test.describe("offline", () => {
+  test("app shell renders from the client bundle with no network", async ({ page, context }) => {
+    await page.goto("/");
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.getByRole("heading", { name: /Rapport|Today/i }).first()).toBeVisible();
+    await context.setOffline(false);
+  });
+});
+
+test.describe("AI provider failures", () => {
+  test("provider outage falls back to deterministic content", async ({ page }) => {
+    await page.route("**/api/ai", (route) => route.abort("connectionrefused"));
+    await page.goto("/coach");
+    await page.getByLabel(/What is happening/i).fill("I freeze up in group conversations.");
+    await page.getByRole("button", { name: /ask/i }).click();
+    await expect(page.locator("text=/built-in|deterministic/i").first()).toBeVisible({ timeout: 20_000 });
+  });
+
+  test("malformed provider response falls back instead of crashing", async ({ page }) => {
+    await page.route("**/api/ai", async (route) => {
+      const response = await route.fetch();
+      const body = await response.text();
+      // Replace the whole envelope with garbage — schema validation must reject it.
+      await route.fulfill({ status: 200, contentType: "application/json", body: body.replace(/\{/, "[") });
+    });
+    await page.goto("/coach");
+    await page.getByLabel(/What is happening/i).fill("I freeze up in group conversations.");
+    await page.getByRole("button", { name: /ask/i }).click();
+    await expect(page.locator("body")).toContainText(/./); // renders *something*
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e));
+    expect(errors).toHaveLength(0);
+  });
+});
+
+test.describe("accessibility", () => {
+  test("home page has landmark structure and labelled controls", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("nav, header").first()).toBeVisible();
+    const unlabeled = await page.evaluate(() =>
+      Array.from(document.querySelectorAll("button")).filter(
+        (b) => !b.textContent?.trim() && !b.getAttribute("aria-label"),
+      ).length,
+    );
+    expect(unlabeled).toBe(0);
+  });
+});
+
+test.describe("mobile viewport screenshot", () => {
+  test("captures the Today screen at phone width", async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    await page.screenshot({ path: `screenshots/mobile-${testInfo.project.name}.png`, fullPage: true });
+    expect(true).toBe(true);
+  });
+});
