@@ -173,7 +173,7 @@ export function analyseCohort(records: ParticipantStudyRecord[]): CohortStudyRep
   for (const r of completed) {
     const b = successRate(r.assessments.baseline?.unseen);
     const p = successRate(r.assessments.week8?.unseen);
-    if (b != null && p != null) transfers.push(pct((p - b) * 100, b * 100 || 1));
+    if (b != null && p != null) transfers.push((p - b) * 100); // percentage-point change
   }
 
   // Real-world challenges weeks 1–8
@@ -216,7 +216,7 @@ export function analyseCohort(records: ParticipantStudyRecord[]): CohortStudyRep
   // Difficulty tolerated (max level, baseline vs post)
   const diffs: number[] = [];
   for (const r of completed) {
-    const lvl = (tp?: TimepointAssessment) => (tp?.simulated ?? []).reduce((m, a) => Math.max(m, a.difficultyLevel), 0);
+    const lvl = (tp?: TimepointAssessment) => (tp?.simulated ?? []).filter((a) => a.success).reduce((m, a) => Math.max(m, a.difficultyLevel), 0);
     const b = lvl(r.assessments.baseline);
     const p = lvl(r.assessments.week8);
     if (b > 0 && p > 0) diffs.push(p - b);
