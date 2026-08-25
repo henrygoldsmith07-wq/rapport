@@ -81,7 +81,7 @@ const [assigning, setAssigning] = useState(false);
     <>
       <PageHeader
         title="Today"
-        subtitle={`${estimatedMinutes(todayPlan.session)} minutes of app time, plus one thing to try in a real conversation.`}
+        subtitle={`${estimatedMinutes(todayPlan.session)} min practice · ${todayPlan.challenge ? "1 real-world mission" : "no mission today"}${streak.currentStreak > 0 ? ` · ${streak.currentStreak}-day streak` : ""}`}
       />
 
       {/* 1. What am I practising · 2. Why · 3. What next */}
@@ -152,22 +152,17 @@ const [assigning, setAssigning] = useState(false);
         </Card>
       ) : null}
 
-      {/* Apply */}
+      {/* Real-world mission — co-equal with practice, not a separate section */}
       {todayPlan.challenge ? (
         <Card className="mt-4">
-          <h3 className="text-base font-semibold">Apply · a real conversation</h3>
+          <h3 className="text-base font-semibold">Real-world mission</h3>
           <div className="mt-2 flex flex-wrap gap-2">
             {todayPlan.challenge.challenge.behaviour ? (
               <Badge tone="accent">Target: {behaviourLabel(todayPlan.challenge.challenge.behaviour)}</Badge>
             ) : null}
+            <Badge>1 mission today</Badge>
           </div>
-          <p className="mt-2 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
-            Why this mission: {todayPlan.challenge.reason}
-          </p>
           <p className="mt-2 text-[15px] leading-relaxed">{todayPlan.challenge.objectiveText}</p>
-          <p className="mt-2 text-sm" style={{ color: "var(--text-muted)" }}>
-            {todayPlan.challenge.challenge.context}
-          </p>
           <Evidence items={todayPlan.challenge.challenge.completionCriteria} />
 
           <div className="mt-4 flex flex-wrap gap-2">
