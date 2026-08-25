@@ -114,7 +114,7 @@ export function evaluateArmOutcome(
   userId: string,
   events: DomainEvent[],
   states: UserSkillState[],
-  opts: EvaluateOptions = {},
+  opts: EvaluateOptions & { sessions?: { startedAt?: string | null; completedAt?: string | null }[] } = {},
 ): ArmOutcomeMetrics {
   const now = opts.now ?? new Date().toISOString();
   const minutesPerSession = opts.minutesPerSession ?? 10;
@@ -141,24 +141,26 @@ export function evaluateArmOutcome(
   const orderedScored = [...scored].sort((a, b) => a.at.localeCompare(b.at));
 
   // --- Improvement per minute ------------------------------------------------
-  // First-vs-final mastery delta across practised skills, per nominal practice
-  // minute. The live projection is authoritative for the final estimate.
-  const firstBySkill = new Map<Id, number>();
-  for (const p of orderedScored) if (!firstBySkill.has(p.skillId)) firstBySkill.set(p.skillId, p.score);
+  // PRIMARY OUTCOME: the SAME standardised measurement at both timepoints -
+  // the deterministic evaluator's 0-1 performance score - first observation
+  // vs last observation per practised skill, per nominal practice minute.
+  // The mastery projection is NOT part of this outcome: the recommender must
+  // not grade itself with its own model estimate.
+  const practisedSkills = new Set<Id>(orderedScored.map((p) => p.skillId));
   let masteryDeltaSum = 0;
   let deltaSkills = 0;
-  for (const [skillId, start] of firstBySkill) {
-    const finalState = states.find((s) => s.skillId === skillId);
-    if (!finalState) continue;
-    masteryDeltaSum += finalState.mastery - start;
+  for (const skillId of practisedSkills) {
+    const series = orderedScored.filter((p) => p.skillId === skillId);
+    if (series.length < 2) continue;
+    const t1 = series[0]!.score;
+    const t2 = series[series.length - 1]!.score;
+    masteryDeltaSum += t2 - t1;
     deltaSkills += 1;
   }
   const totalMinutes = sessions.length * minutesPerSession;
   const improvementPerMinute =
     deltaSkills === 0 || totalMinutes === 0 ? null : Number((masteryDeltaSum / Math.max(deltaSkills, 1) / totalMinutes).toFixed(6));
-  if (deltaSkills === 0) notes.push("no scored practice");
-
-  // --- Challenge success + transfer ------------------------------------------
+  if (deltaSkills === 0 || totalMinutes === 0) notes.push("insufficient scored practice for improvement-per-minute");  // --- Challenge success + transfer ------------------------------------------
   const completedChallenges = challenges.filter((ch) => ch.outcome !== "no");
   const challengeSuccessRate = challenges.length === 0 ? null : Number((completedChallenges.length / challenges.length).toFixed(4));
 
