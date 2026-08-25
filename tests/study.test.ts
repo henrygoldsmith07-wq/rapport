@@ -24,6 +24,7 @@ function attempts(opts: { unseen?: boolean; hints: number; success: boolean; dif
 
 /** Synthetic participant engineered so external-rated behaviour goes
  *  50 → 59 (+18%) at post and retains at 57.5 (83% of gain) at week 12. */
+const NOW = "2026-08-20T09:00:00.000Z";
 function studyParticipant(id: number): ParticipantStudyRecord {
   return {
     participantId: `p${id}`,
@@ -127,7 +128,7 @@ describe("prospective cohort analysis", () => {
 describe("analyseRCT", () => {
   function makeRCTParticipant(id: number, group: "rapport" | "active-control", improvement: number) {
     const p = studyParticipant(id);
-    return { ...p, group, targetBehaviourIds: ["active-listening"], rct: { studyVersion: "rapport-rct-v2" as const, randomisedAt: NOW, allocationId: `alloc-${id}` } };
+    return { ...p, group, rct: { studyVersion: "rapport-rct-v2" as const, randomisedAt: NOW, allocationId: `alloc-${id}` } };
   }
 
   it("splits participants by group and computes per-arm outcomes", () => {
