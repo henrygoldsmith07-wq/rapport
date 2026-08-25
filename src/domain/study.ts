@@ -182,9 +182,17 @@ export function analyseCohort(records: ParticipantStudyRecord[]): CohortStudyRep
   let adherentWeeks = 0;
   for (const r of records) {
     const lastWeek = r.withdrewAtWeek ?? 8;
+    // Weeks where a real-world challenge was ATTEMPTED, read from the
+    // ChallengeLog records - app practice minutes never qualify.
+    const loggedChallengeWeeks = new Set(
+      [r.assessments.baseline, r.assessments.week4, r.assessments.week8]
+        .flatMap((tp) => tp?.realWorldChallenges ?? [])
+        .filter((ch) => ch.attempted)
+        .map((ch) => ch.week),
+    );
     for (let w = 1; w <= Math.min(lastWeek, 8); w++) {
       activeWeeks++;
-      if (r.practice.some((p) => p.week === w && p.minutesPractised > 0)) adherentWeeks++;
+      if (loggedChallengeWeeks.has(w)) adherentWeeks++;
     }
   }
 

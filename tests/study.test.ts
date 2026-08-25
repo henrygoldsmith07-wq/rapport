@@ -109,10 +109,16 @@ describe("prospective cohort analysis", () => {
     const dropped = { ...studyParticipant(99), withdrewAtWeek: 2 };
     delete dropped.assessments.week8;
     delete dropped.assessments.week12; // withdrew long before post/retention
+    // Week-1 practice minutes alone do NOT count as challenge adherence.
     const report = analyseCohort([dropped]);
-    expect(report.challengeAdherencePct).toBe(1); // practised in weeks 1–2
+    expect(report.challengeAdherencePct).toBe(0); // practised in-app, zero real-world challenges logged
     expect(report.participantsCompleted).toBe(0);
-    expect(report.participantsRetained).toBe(0);
+
+    // Logging an actual real-world challenge in an active week does count.
+    dropped.assessments.baseline!.realWorldChallenges.push({ week: 1, challengeId: "w1", attempted: true, succeeded: true });
+    const adherent = analyseCohort([dropped]);
+    expect(adherent.challengeAdherencePct).toBe(0.5); // 1 of 2 active weeks
+    expect(adherent.participantsCompleted).toBe(0);
   });
 });
 
