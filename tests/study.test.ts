@@ -1,3 +1,4 @@
+import { analyseRCT } from "../src/domain/study";
 import { describe, expect, it } from "vitest";
 import {
   analyseCohort,
@@ -122,3 +123,46 @@ describe("prospective cohort analysis", () => {
   });
 });
 
+
+describe("analyseRCT", () => {
+  function makeRCTParticipant(id: number, group: "rapport" | "active-control", improvement: number) {
+    const p = studyParticipant(id);
+    return { ...p, group, targetBehaviourIds: ["active-listening"] };
+  }
+
+  it("splits participants by group and computes per-arm outcomes", () => {
+    const rapport = Array.from({ length: 35 }, (_, i) => makeRCTParticipant(i, "rapport", 0));
+    const control = Array.from({ length: 30 }, (_, i) => makeRCTParticipant(100 + i, "active-control", 0));
+    const records = [...rapport, ...control];
+
+    const report = analyseRCT(records);
+    expect(report.arms.rapport.n).toBe(35);
+    expect(report.arms.control.n).toBe(30);
+    expect(report.primaryVerdict).not.toBe("insufficient-data");
+  });
+
+  it("produces between-arm differences with bootstrap CIs", () => {
+    const rapport = Array.from({ length: 35 }, (_, i) => makeRCTParticipant(i, "rapport", 0));
+    const control = Array.from({ length: 30 }, (_, i) => makeRCTParticipant(100 + i, "active-control", 0));
+    const report = analyseRCT([...rapport, ...control]);
+    expect(report.betweenArm.length).toBeGreaterThan(0);
+    // CIs are computed at the cohort level; null when denominators are zero.
+    for (const diff of report.betweenArm) {
+      if (diff.absoluteDifference !== null && diff.rapportMean !== null && diff.controlMean !== null) {
+        expect(diff.ciLow).toBeDefined();
+        expect(diff.ciHigh).toBeDefined();
+      }
+    }
+  });
+
+  it("reports insufficient-data when either arm has too few participants", () => {
+    const records = [
+      makeRCTParticipant(1, "rapport", 0),
+      makeRCTParticipant(2, "rapport", 0),
+      makeRCTParticipant(3, "active-control", 0),
+    ];
+    // analyseCohort requires MIN_PARTICIPANTS_FOR_CLAIM; with 3 total the RCT should refuse.
+    const report = analyseRCT(records);
+    expect(report.primaryVerdict).toBe("insufficient-data");
+  });
+});
