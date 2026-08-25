@@ -70,12 +70,20 @@ export function newMission(attempt: ChallengeAttempt, now: string): MissionRecor
  * skill name. Unknown behaviours fall back to the challenge's own objective.
  */
 const MISSION_TEMPLATES: Partial<Record<BehaviourKey, string>> = {
-  inclusion: "During one group conversation, directly invite someone who has spoken less.",
-  floorEntry: "Enter a group conversation that is already talking, without waiting to be invited.",
-  empathy: "In one real conversation, name how the other person seems to feel before giving any view.",
-  followUpQuality: "Ask one follow-up about a detail the other person actually mentioned.",
-  assertiveness: "State one disagreement clearly, once, without over-apologising.",
-  conversationalRepair: "Notice one miscommunication today and repair it out loud.",
+  inclusion: "During one group conversation today, directly invite someone who has spoken less by asking them a specific question.",
+  floorEntry: "In one group conversation today, enter while two people are already talking — on their topic, not a new one.",
+  empathy: "In one conversation today, name how the other person seems to feel before offering any view or advice.",
+  followUpQuality: "In one conversation today, ask one follow-up question about something they said before changing topic.",
+  listening: "In one conversation today, say back what you heard in your own words before responding.",
+  relevance: "In your next conversation, reply to something they just said before adding anything new.",
+  clarity: "In one conversation today, land your point in the first sentence — no build-up, no hedging.",
+  topicTransitions: "In one conversation today, bridge a topic change with 'that reminds me' or similar instead of jumping.",
+  questionQuality: "In one conversation today, ask one open question (how/what/why) instead of a yes/no question.",
+  reciprocity: "After each question you ask today, offer something about yourself before asking another.",
+  contribution: "In one group conversation today, speak up within the first ten minutes rather than waiting to be asked.",
+  assertiveness: "Say one clear no today — state your position once with one reason, without over-apologising.",
+  conversationalRepair: "Notice one miscommunication today and repair it out loud by restating what you meant.",
+  interruptionHandling: "If someone talks over you today, return calmly to your unfinished sentence once.",
 };
 
 export function missionText(behaviour: BehaviourKey, fallbackObjective: string): string {

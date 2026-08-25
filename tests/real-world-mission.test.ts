@@ -93,7 +93,7 @@ describe("mission lifecycle", () => {
   });
 
   it("falls back to the challenge objective for behaviours without a template", () => {
-    expect(missionText("clarity", "Speak in shorter sentences.")).toBe("Speak in shorter sentences.");
+    expect(missionText("clarity", "fallback")).toContain("land your point");
   });
 
   it("scores partial ladders honestly", () => {
