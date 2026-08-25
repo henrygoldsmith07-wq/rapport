@@ -127,7 +127,7 @@ describe("prospective cohort analysis", () => {
 describe("analyseRCT", () => {
   function makeRCTParticipant(id: number, group: "rapport" | "active-control", improvement: number) {
     const p = studyParticipant(id);
-    return { ...p, group, targetBehaviourIds: ["active-listening"] };
+    return { ...p, group, targetBehaviourIds: ["active-listening"], rct: { studyVersion: "rapport-rct-v2" as const, randomisedAt: NOW, allocationId: `alloc-${id}` } };
   }
 
   it("splits participants by group and computes per-arm outcomes", () => {
@@ -136,7 +136,7 @@ describe("analyseRCT", () => {
     const records = [...rapport, ...control];
 
     const report = analyseRCT(records);
-    expect(report.arms.rapport.n).toBe(35);
+    expect(report.arms.rapport.n).toBe(35); // v2-only
     expect(report.arms.control.n).toBe(30);
     expect(report.primaryVerdict).not.toBe("insufficient-data");
   });

@@ -53,6 +53,12 @@ export interface WeeklyPractice {
 
 export type StudyGroup = "rapport" | "active-control";
 
+export interface RCTMembership {
+  studyVersion: "rapport-rct-v2";
+  randomisedAt: string;
+  allocationId: string;
+}
+
 /** Deterministic 1:1 randomisation — same participantId always maps to same arm. */
 export function randomiseGroup(participantId: string): StudyGroup {
   let hash = 2166136261;
@@ -66,8 +72,10 @@ export function randomiseGroup(participantId: string): StudyGroup {
 export interface ParticipantStudyRecord {
   participantId: string;
   enrolledAt: string;
-  /** Randomised arm. Absent on legacy single-arm records (treated as rapport). */
+  /** Randomised arm. Absent on legacy single-arm records (treated as legacy/pilot, excluded from RCT). */
   group?: StudyGroup;
+  /** Explicit v2 RCT membership — required for analyseRCT inclusion. */
+  rct?: RCTMembership;
   targetBehaviourIds: string[];
   assessments: Partial<Record<Timepoint, TimepointAssessment>>;
   practice: WeeklyPractice[];
@@ -426,8 +434,11 @@ function bootstrapArmDiff(treatment: number[], control: number[], resamples = RC
 }
 
 export function analyseRCT(records: ParticipantStudyRecord[]): RCTReport {
-  const rapportRecords = records.filter((r) => (r.group ?? "rapport") === "rapport");
-  const controlRecords = records.filter((r) => r.group === "active-control");
+  // Only v2 RCT participants with explicit group assignment enter this analysis.
+  // Legacy records without rct membership are excluded — they are pilot/development data.
+  const v2 = records.filter((r) => r.rct?.studyVersion === "rapport-rct-v2" && (r.group === "rapport" || r.group === "active-control"));
+  const rapportRecords = v2.filter((r) => r.group === "rapport");
+  const controlRecords = v2.filter((r) => r.group === "active-control");
   const rapportCohort = analyseCohort(rapportRecords);
   const controlCohort = analyseCohort(controlRecords);
 
