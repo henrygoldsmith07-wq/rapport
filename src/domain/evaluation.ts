@@ -3,6 +3,8 @@ import { addressee, namesAddressed } from "./addressing";
 import { participation } from "./floor";
 import { summariseInterruptions } from "./interruption";
 import { behaviourLabel } from "./behaviours";
+import { endsWithQuestion, semanticallyRelated } from "./semantic-relatedness";
+import { getEvaluatorCapabilities, withEvaluatorCapabilities, type EvaluatorCapabilities } from "./evaluator-capabilities";
 import type {
   BehaviourKey,
   BehaviourScore,
@@ -243,6 +245,10 @@ export interface TranscriptFeatures {
   aggressiveTurns: number;
   /** Consecutive user turns whose content words nearly duplicate each other. */
   nearDuplicateTurns: number;
+  /** Replies related by meaning missed by lexical overlap (v5 capability). */
+  semanticOnlyReferences: number;
+  /** Direct character questions the next user turn never engaged. */
+  adjacencyMissed: number;
   averageReplyWords: number;
   longestReplyWords: number;
   // --- Group only. Zero and meaningless in a one-to-one transcript. ---
@@ -268,7 +274,10 @@ export interface TranscriptFeatures {
   overlapUnavailable: boolean;
 }
 
-export function extractFeatures(simulation: Simulation): TranscriptFeatures {
+export function extractFeatures(
+  simulation: Simulation,
+  capabilities: EvaluatorCapabilities = getEvaluatorCapabilities(),
+): TranscriptFeatures {
   const turns = [...simulation.turns].sort((a, b) => a.index - b.index);
   const userTurns = turns.filter((turn) => turn.speaker === "user");
   const characterTurns = turns.filter((turn) => turn.speaker === "character");
@@ -299,6 +308,9 @@ export function extractFeatures(simulation: Simulation): TranscriptFeatures {
   let aggressiveTurns = 0;
   let nearDuplicateTurns = 0;
   let lastUserWords: Set<string> | null = null;
+  // v5 capability counters — stay zero while the capabilities are dark.
+  let semanticOnlyReferences = 0;
+  let adjacencyMissed = 0;
 
   for (let i = 0; i < turns.length; i += 1) {
     const turn = turns[i];
@@ -320,7 +332,13 @@ export function extractFeatures(simulation: Simulation): TranscriptFeatures {
       const shared = overlap(contentWords(text), context);
       const anaphoric = containsAny(text, ANAPHORIC_MARKERS) || isElliptical(text);
       if (context.size >= 2 && (shared >= 0.15 || anaphoric)) referencingReplies += 1;
-      else if (!isQuestion(text) || wordCount(text) > 4) {
+      else if (capabilities.semanticLite && previous && semanticallyRelated(text, previous.text)) {
+        // Related by meaning without shared vocabulary — the documented lexical
+        // blind spot. Counted separately so the capability's contribution is
+        // always auditable against the corpus.
+        semanticOnlyReferences += 1;
+        judgeableReplies += 1;
+      } else if (!isQuestion(text) || wordCount(text) > 4) {
         // A reply with no shared content is a topic move. Signalled ones are a
         // skill; unsignalled ones are what makes people feel unheard.
         //
@@ -352,6 +370,16 @@ export function extractFeatures(simulation: Simulation): TranscriptFeatures {
     }
 
     if (containsAny(text, AGGRESSION_MARKERS)) aggressiveTurns += 1;
+
+    // Discourse adjacency (v5): a direct character question the very next user
+    // turn never engages is a missed adjacency. Only counted when the
+    // capability is active — otherwise the counter stays at zero and the
+    // relevance score behaves exactly as v4.
+    if (capabilities.discourseAdjacency && previous && endsWithQuestion(previous.text)) {
+      if (!semanticallyRelated(text, previous.text) && overlap(contentWords(text), context) < 0.15 && !isQuestion(text)) {
+        adjacencyMissed += 1;
+      }
+    }
 
     // Near-duplicate consecutive turns: the same point restated almost
     // verbatim. One repeat is emphasis; a habit of them is dead air.
@@ -415,6 +443,8 @@ export function extractFeatures(simulation: Simulation): TranscriptFeatures {
     repairOpportunities,
     aggressiveTurns,
     nearDuplicateTurns,
+    semanticOnlyReferences: capabilities.semanticLite ? semanticOnlyReferences : 0,
+    adjacencyMissed: capabilities.discourseAdjacency ? adjacencyMissed : 0,
     averageReplyWords: replyLengths.length ? replyLengths.reduce((a, b) => a + b, 0) / replyLengths.length : 0,
     longestReplyWords: replyLengths.length ? Math.max(...replyLengths) : 0,
     interruptionEvents: interruptionSummary.events,
@@ -723,11 +753,21 @@ function scoreBehaviourBase(key: BehaviourKey, f: TranscriptFeatures): Behaviour
   switch (key) {
     case "relevance": {
       const judgeable = f.judgeableReplies;
-      const ratio = judgeable === 0 ? 0 : f.referencingReplies / judgeable;
+      // v5 semantic-only references join the lexical numerator when the
+      // capability is active (the feature extractor zeroes them otherwise).
+      const semantic = f.semanticOnlyReferences;
+      const ratio = judgeable === 0 ? 0 : (f.referencingReplies + semantic) / judgeable;
+      let score = clamp01(ratio / 0.7);
+      // Discourse adjacency (v5): a direct question left hanging is a real
+      // relevance failure that word-overlap cannot see. Subtracted from the
+      // score itself — severity alone would never reach the calibration math.
+      // Feature extractor zeroes this unless the capability is active.
+      const unanswered = f.adjacencyMissed;
+      if (unanswered > 0) score -= Math.min(0.4, unanswered * 0.2);
       return build(
         key,
-        clamp01(ratio / 0.7),
-        `${f.referencingReplies} of ${judgeable} replies picked up something they had said`,
+        score,
+        `${f.referencingReplies} of ${judgeable} replies picked up something they had said${semantic > 0 ? ` (+${semantic} related by meaning)` : ""}${unanswered > 0 ? `, ${unanswered} direct question${unanswered === 1 ? "" : "s"} left unanswered` : ""}`,
         // Needs at least two replies where the character gave something to work with.
         reliable && judgeable >= 2,
         // Capped: a missing reference is a softer signal than an active move
@@ -737,9 +777,10 @@ function scoreBehaviourBase(key: BehaviourKey, f: TranscriptFeatures): Behaviour
     }
     case "listening": {
       // Uptake, not vocabulary: reflecting, acknowledging, or asking about
-      // something they said. Showing it in half your turns is full marks —
+      // something they said. Showing it in half your turns is full marks -
       // reflecting every turn would be strange rather than excellent.
-      const uptake = f.reflections + f.acknowledgements + f.validations + Math.min(f.referencingReplies, f.openQuestions + f.closedQuestions);
+      const semantic = f.semanticOnlyReferences;
+      const uptake = f.reflections + f.acknowledgements + f.validations + Math.min(f.referencingReplies + semantic, f.openQuestions + f.closedQuestions) + semantic * 0.5;
       return build(
         key,
         clamp01(uptake / (denom * 0.5)),
@@ -1139,6 +1180,14 @@ function gaussianFit(value: number, ideal: number, tolerance: number): number {
 
 export function scoreTranscript(simulation: Simulation): BehaviourScore[] {
   return scoreTranscriptWith(simulation, extractFeatures(simulation));
+}
+
+/**
+ * Score under an explicit capability set (ablation harness / capability
+ * decision). Restores the ambient set afterwards.
+ */
+export function scoreWithCapabilities(simulation: Simulation, caps: EvaluatorCapabilities): BehaviourScore[] {
+  return withEvaluatorCapabilities(caps, () => scoreTranscriptWith(simulation, extractFeatures(simulation, caps)));
 }
 
 function scoreTranscriptWith(simulation: Simulation, features: TranscriptFeatures): BehaviourScore[] {

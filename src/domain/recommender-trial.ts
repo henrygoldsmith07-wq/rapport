@@ -120,8 +120,7 @@ export function evaluateArmOutcome(
   const minutesPerSession = opts.minutesPerSession ?? 10;
   const notes: string[] = [];
 
-  const performanceKinds = new Set(["simulation-evaluated", "challenge-attempted", "exercise-completed"]);
-  const performances = events.filter((e) => performanceKinds.has(e.kind));
+
   const sessions = events.filter((e) => e.kind === "session-completed");
   const challenges = events.filter((e) => e.kind === "challenge-attempted" && e.outcome !== undefined);
 
@@ -144,7 +143,6 @@ export function evaluateArmOutcome(
   // --- Improvement per minute ------------------------------------------------
   // First-vs-final mastery delta across practised skills, per nominal practice
   // minute. The live projection is authoritative for the final estimate.
-  const practisedSkills = new Set<Id>(scored.map((p) => p.skillId));
   const firstBySkill = new Map<Id, number>();
   for (const p of orderedScored) if (!firstBySkill.has(p.skillId)) firstBySkill.set(p.skillId, p.score);
   let masteryDeltaSum = 0;
