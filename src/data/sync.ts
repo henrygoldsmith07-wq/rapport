@@ -50,7 +50,7 @@ export type SyncOutcome =
   | { status: "disabled" }
   | { status: "signed-out" }
   | { status: "pushed"; at: string }
-  | { status: "pulled"; at: string }
+  | { status: "pulled"; at: string; mergedEvents: number }
   | { status: "conflict"; localAt: string; remoteAt: string }
   | { status: "error"; message: string };
 
@@ -103,16 +103,25 @@ export async function pull(passphrase: string, now: string, options: { force?: b
       .eq("user_id", auth.user.id)
       .maybeSingle();
     if (error) return { status: "error", message: error.message };
-    if (!data) return { status: "pulled", at: now };
+    if (!data) return { status: "pulled", at: now, mergedEvents: 0 };
 
     const row = data as Pick<SyncRow, "payload" | "updated_at" | "version">;
     if (!options.force && options.localUpdatedAt && options.localUpdatedAt > row.updated_at) {
       return { status: "conflict", localAt: options.localUpdatedAt, remoteAt: row.updated_at };
     }
 
-    const decrypted = await open<{ snapshot: Snapshot; events: DomainEvent[] }>(row.payload, passphrase);
-    await repo.importAll(decrypted, now);
-    return { status: "pulled", at: now };
+    const decrypted = await open<{
+      snapshot: Snapshot;
+      events: DomainEvent[];
+      tombstones?: { collection: string; id: string; deletedAt: string }[];
+    }>(row.payload, passphrase);
+    // Event-level merge instead of whole-blob LWW: union the logs, dedupe by
+    // content identity, recompute projections. Local-only events survive a pull.
+    const result = await repo.mergeImport(
+      { snapshot: decrypted.snapshot, events: decrypted.events, humanEvidence: undefined, tombstones: decrypted.tombstones ?? [] },
+      now,
+    );
+    return { status: "pulled", at: now, mergedEvents: result.mergedEvents };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     // A decryption failure is almost always a wrong passphrase; say that rather

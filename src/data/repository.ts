@@ -2,6 +2,7 @@ import { openDB } from "idb";
 import type { DBSchema, IDBPDatabase } from "idb";
 import { SCORING_MODEL_VERSION, recomputeStates } from "@/domain/events";
 import type { DomainEvent } from "@/domain/events";
+import { mergeEventLogs, mergeWithTombstones } from "@/domain/event-merge";
 import { emptyHumanEvidence } from "@/domain/human-evidence";
 import type { HumanEvidenceState } from "@/domain/human-evidence";
 import { redact, shouldRedact } from "@/domain/reflection";
@@ -534,6 +535,61 @@ export async function purgeOldTranscripts(retentionDays: number, now: string): P
     await database.delete("simulations", sim.id);
   }
   return stale.length;
+}
+
+/**
+ * Merge a remote export into the local log WITHOUT wiping: event-level union
+ * plus per-item merge with deletion tombstones, then projection recompute.
+ * This is the sync-path counterpart of importAll (which stays full-replace
+ * for explicit user restore).
+ */
+export async function mergeImport(
+  payload: { snapshot: Snapshot; events: DomainEvent[]; humanEvidence?: HumanEvidenceState; tombstones?: { collection: string; id: Id; deletedAt: string }[] },
+  now: string,
+): Promise<{ mergedEvents: number }> {
+  const database = await db();
+  const localEvents = await allEvents();
+  const { merged } = mergeEventLogs(localEvents, payload.events);
+  const tx = database.transaction(["events", "skillStates"], "readwrite");
+  const eventsStore = tx.objectStore("events" as never);
+  void eventsStore.clear();
+  let counter = 0;
+  for (const event of merged) {
+    counter += 1;
+    void eventsStore.put({ ...event, id: `${event.at}.${counter.toString(36)}` });
+  }
+  // Per-collection item merge for non-event stores.
+  const collections: [string, unknown[]][] = [
+    ["goals", payload.snapshot.goals],
+    ["simulations", payload.snapshot.simulations],
+    ["evaluations", payload.snapshot.evaluations],
+    ["attempts", payload.snapshot.challengeAttempts ?? []],
+    ["reflections", payload.snapshot.reflections],
+    ["signals", payload.snapshot.reflectionSignals ?? []],
+    ["sessions", payload.snapshot.sessions],
+    ["experiments", payload.snapshot.experiments],
+    ["observations", payload.snapshot.observations],
+    ["reviews", payload.snapshot.reviews],
+    ["achievements", payload.snapshot.achievements],
+    ["exercises", payload.snapshot.generatedExercises ?? []],
+    ["challenges", payload.snapshot.generatedChallenges ?? []],
+    ["scenarios", payload.snapshot.savedScenarios ?? []],
+  ];
+  for (const [name, remoteItems] of collections) {
+    const storeName = name as never;
+    const localItems = await database.getAll(storeName);
+    const tombstones = (payload.tombstones ?? []).filter((t) => t.collection === name);
+    const mergedItems = mergeWithTombstones(localItems as { id: Id }[], remoteItems as { id: Id }[], () => undefined, tombstones);
+    void tx.objectStore(storeName as never).clear();
+    for (const item of mergedItems) void tx.objectStore(storeName as never).put(item);
+  }
+  const meta = tx.objectStore("meta" as never);
+  meta.put(payload.snapshot.user, "user");
+  meta.put(payload.snapshot.preference, "preference");
+  if (payload.humanEvidence) meta.put(payload.humanEvidence, HUMAN_EVIDENCE_META_KEY);
+  await tx.done;
+  await refreshStates(now);
+  return { mergedEvents: merged.length };
 }
 
 /** Replace local data with an imported export. Used by restore and by sync pull. */
