@@ -1,4 +1,10 @@
 // ---------------------------------------------------------------------------
+// OFFLINE POLICY BENCHMARK — NOT A PRODUCTION EXPERIMENT.
+//
+// This module is a development-time comparison of focus-selection policies.
+// It does NOT enrol participants, assign arms, or gate production training.
+// The authoritative study is the two-arm RCT in study.ts (rapport-rct-v2).
+// ---------------------------------------------------------------------------
 // Recommender trial: prove (or simplify) the ten-factor engine.
 //
 // The offline benchmark measures ranking quality against synthetic profiles.
@@ -75,13 +81,13 @@ export function planFocusForArm(arm: TrialArm, input: RecommendationInput): { sk
       const pick = lowestMasteryDue(input.states, input.now);
       return pick
         ? { skillId: pick.skillId, source: "weakest-due" }
-        : { skillId: selectDailyFocus(input)?.skillId ?? null, source: "fallback-adaptive" };
+        : { skillId: null, source: "no-eligible-skill" };
     }
     case "spaced-simple": {
       const pick = lowestRetention(input.states, input.now);
       return pick
         ? { skillId: pick.skillId, source: "lowest-retention" }
-        : { skillId: selectDailyFocus(input)?.skillId ?? null, source: "fallback-adaptive" };
+        : { skillId: null, source: "no-eligible-skill" };
     }
   }
 }

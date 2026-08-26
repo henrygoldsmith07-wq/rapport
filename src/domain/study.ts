@@ -171,7 +171,15 @@ export function analyseCohort(records: ParticipantStudyRecord[]): CohortStudyRep
       const keep = behaviourScore(r.assessments.week12, b);
       if (base != null && post != null) improvements.push(pct(post - base, base || 1));
       if (base != null && post != null && keep != null && post !== base) {
-        retentions.push(pct(keep - base, post - base) * 100 === 0 ? 0 : ((keep - base) / (post - base)) * 100);
+        // Retention: share of post-gain present at week 12. Explicitly handle
+        // zero/negative/tiny denominators rather than producing huge ratios.
+        const postGain = post - base;
+        if (postGain <= 0.5) {
+          // No meaningful gain to retain — report raw week12 delta instead.
+          retentions.push(keep - base);
+        } else {
+          retentions.push(Math.max(0, Math.min(100, ((keep - base) / postGain) * 100)));
+        }
       }
     }
   }
