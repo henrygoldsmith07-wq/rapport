@@ -6,13 +6,13 @@ import { initialSkillState } from "@/domain/mastery";
 
 const NOW = "2026-07-01T09:00:00.000Z";
 
-const PREFERENCE = {
+const PREFERENCE: RecommendationInput["preference"] = {
   userId: "u", intensity: "steady", sessionMinutes: 10, contexts: ["work"],
   syncEnabled: false, aiMayReadReflections: false, allowModelTraining: false,
   retentionDays: 0, transcriptRetentionDays: 0, theme: "system",
   reducedMotion: false, voiceEnabled: false, assistLevel: "full" as const,
   updatedAt: NOW,
-} as unknown as Record<string, unknown>;
+};
 
 function mkState(skillId: string, mastery: number, retention: number): UserSkillState {
   const base = initialSkillState("u", skillId, "2026-06-01T09:00:00.000Z");
