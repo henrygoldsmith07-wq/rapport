@@ -413,6 +413,19 @@ export interface Challenge {
 
 export type ChallengeOutcome = "yes" | "partly" | "no" | "no-opportunity" | "wrong-situation";
 
+/** The four lightweight signals collected after a Social GPS mission. */
+export type SocialGpsRemembered = "yes" | "partly" | "not-yet" | "no-opportunity";
+export type SocialGpsConversation = "continued" | "brief" | "stalled" | "unclear";
+
+export interface SocialGpsCheckin {
+  /** Whether the user remembered the one behaviour in the moment. */
+  remembered: SocialGpsRemembered;
+  /** What the conversation did after the mission move. */
+  conversation: SocialGpsConversation;
+  /** 1 = much harder than usual, 5 = much easier than usual. */
+  ease: 1 | 2 | 3 | 4 | 5;
+}
+
 export interface ChallengeAttempt {
   id: Id;
   userId: Id;
@@ -431,6 +444,10 @@ export interface ChallengeAttempt {
   outcome?: ChallengeOutcome;
   /** 1-5 as reported by the user. The primary difficulty-trend signal. */
   perceivedDifficulty?: number;
+  /** Present when the challenge came from the Social GPS situation planner. */
+  source?: "daily" | "social-gps";
+  /** Stable situation id used to keep the one-mission loop recognisable. */
+  situationId?: string;
 }
 
 export interface Reflection {
@@ -444,6 +461,8 @@ export interface Reflection {
   wouldChange?: string;
   /** Skills the user says were involved. Optional; the system infers the rest. */
   skillIds: Id[];
+  /** Extra transfer signals collected by the Social GPS debrief. */
+  socialGps?: SocialGpsCheckin;
   createdAt: IsoInstant;
   /** Set once the retention policy has scrubbed the free text but kept the signals. */
   redactedAt?: IsoInstant;

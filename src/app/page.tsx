@@ -2,19 +2,16 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowRight, Check, RefreshCw, X } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { useStore } from "@/state/store";
 import { getSkill } from "@/domain/skills";
 import { estimatedMinutes, homeSummary } from "@/domain/session";
 import { consistency } from "@/domain/progress";
 import { streakMessage } from "@/domain/gamification";
 import { stateFor } from "@/domain/mastery";
-import { challengeReminder } from "@/domain/training";
-import { behaviourLabel } from "@/domain/behaviours";
-import { Badge, Button, Card, Evidence, PageHeader, Skeleton } from "@/components/ui";
+import { Badge, Button, Card, PageHeader, Skeleton } from "@/components/ui";
 import { LessonPanel } from "@/components/lesson-panel";
-import { ReflectionForm } from "@/components/reflection-form";
-import { useNow } from "@/state/clock";
+import { SocialGpsPanel } from "@/components/social-gps-panel";
 
 // ---------------------------------------------------------------------------
 // Today.
@@ -26,12 +23,8 @@ import { useNow } from "@/state/clock";
 
 export default function TodayPage() {
   const store = useStore();
-  const now = useNow();
-  const { todayPlan, ready, states, attempts } = store;
-const [openLesson, setOpenLesson] = useState(false);
-const [reflectingOn, setReflectingOn] = useState<string | null>(null);
-const [challengeAttemptId, setChallengeAttemptId] = useState<string | null>(null);
-const [assigning, setAssigning] = useState(false);
+  const { todayPlan, ready, states } = store;
+  const [openLesson, setOpenLesson] = useState(false);
 
   if (!ready) {
     return (
@@ -60,22 +53,7 @@ const [assigning, setAssigning] = useState(false);
   const state = states.find((item) => item.skillId === todayPlan.session.focusSkillId);
   const summary = homeSummary(todayPlan, state);
   const skill = getSkill(todayPlan.session.focusSkillId);
-  const openAttempt = attempts.find((item) => !item.completedAt && !item.skippedAt);
-  const reminder = openAttempt ? challengeReminder(openAttempt, now) : null;
   const streak = consistency(store.events, new Date().toISOString(), 28, store.user?.timezoneOffsetMinutes ?? 0);
-
-  const startChallenge = async () => {
-    // Double-click guard: `openAttempt` is stale inside the second closure, so
-    // two rapid clicks would assign two challenges.
-    if (assigning) return;
-    setAssigning(true);
-    try {
-      const attempt = openAttempt ?? (await store.assignChallenge(todayPlan.session.focusSkillId));
-      setChallengeAttemptId(attempt.id);
-    } finally {
-      setAssigning(false);
-    }
-  };
 
   return (
     <>
@@ -156,76 +134,7 @@ const [assigning, setAssigning] = useState(false);
         </Card>
       ) : null}
 
-      {/* Stage 3 — USE IT FOR REAL */}
-      {todayPlan.challenge ? (
-        <Card className="mt-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="accent">3 · Use it for real</Badge>
-            {todayPlan.challenge.challenge.behaviour ? (
-              <Badge>{behaviourLabel(todayPlan.challenge.challenge.behaviour)}</Badge>
-            ) : null}
-            <Badge>1 mission today</Badge>
-          </div>
-          <p className="mt-2 text-[15px] leading-relaxed">{todayPlan.challenge.objectiveText}</p>
-          <Evidence items={todayPlan.challenge.challenge.completionCriteria} />
-
-          <div className="mt-4 flex flex-wrap gap-2">
-            {challengeAttemptId || openAttempt ? (
-              <Button onClick={() => setReflectingOn(challengeAttemptId ?? openAttempt?.id ?? null)}>
-                <Check size={16} aria-hidden="true" /> Log how it went
-              </Button>
-            ) : (
-              <Button onClick={() => void startChallenge()} disabled={assigning}>
-                {assigning ? "Assigning…" : "Take this one"}
-              </Button>
-            )}
-            {openAttempt ? (
-              <Button
-                variant="ghost"
-                onClick={async () => {
-                  const next = await store.swapChallenge(openAttempt.id);
-                  setChallengeAttemptId(next?.id ?? null);
-                }}
-              >
-                <RefreshCw size={15} aria-hidden="true" /> Swap
-              </Button>
-            ) : null}
-            {openAttempt ? (
-              <Button variant="ghost" onClick={() => store.skipChallenge(openAttempt.id, "not today")}>
-                <X size={15} aria-hidden="true" /> Not today
-              </Button>
-            ) : null}
-            {openAttempt && reminder ? (
-              <Button
-                variant="ghost"
-                onClick={() => void store.postponeChallenge(openAttempt.id, reminder.due ? 1 : 0)}
-              >
-                {reminder.due ? "Remind me tomorrow" : "Bring it back today"}
-              </Button>
-            ) : null}
-          </div>
-          {reminder ? (
-            <p className="mt-3 text-xs" style={{ color: "var(--text-faint)" }}>
-              {reminder.label}. {reminder.detail}
-            </p>
-          ) : null}
-          <p className="mt-3 text-[11px]" style={{ color: "var(--text-faint)" }}>
-            Swapping and skipping cost nothing — they tell the app which challenges suit you, and are never counted against you.
-          </p>
-        </Card>
-      ) : null}
-
-      {reflectingOn ? (
-        <div className="mt-4">
-          <ReflectionForm
-            attemptId={reflectingOn}
-            onDone={() => {
-              setReflectingOn(null);
-              setChallengeAttemptId(null);
-            }}
-          />
-        </div>
-      ) : null}
+      <SocialGpsPanel />
 
       <p className="mt-6 text-center text-xs" style={{ color: "var(--text-faint)" }}>
         {streakMessage(streak.currentStreak, streak.activeDays)}

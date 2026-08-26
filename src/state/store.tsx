@@ -13,6 +13,8 @@ import type { DomainEvent } from "@/domain/events";
 import { buildContext, newlyUnlocked } from "@/domain/gamification";
 import { applyUserCorrection } from "@/domain/mastery";
 import { extractSignals, performanceFromReflection, screenReflection } from "@/domain/reflection";
+import { buildSocialGpsChallenge, getSocialGpsSituation } from "@/domain/social-gps";
+import type { SocialGpsSituationId } from "@/domain/social-gps";
 import { todayIso } from "@/domain/scheduling";
 import { buildSession, markStepComplete } from "@/domain/session";
 import type { SessionPlan } from "@/domain/session";
@@ -74,6 +76,8 @@ interface StoreValue {
   achievements: Achievement[];
   reviews: WeeklyReview[];
   todayPlan: SessionPlan | null;
+  /** The latest Social GPS situation, if one is active or recently completed. */
+  socialGpsSituationId: SocialGpsSituationId | null;
   /** Achievements unlocked during this session, for the one-time toast. */
   justUnlocked: Achievement[];
   dismissUnlocked(): void;
@@ -85,6 +89,7 @@ interface StoreValue {
   recordExercise(exercise: Exercise, performance: number): Promise<void>;
   saveSimulation(simulation: Simulation): Promise<SimulationEvaluation | null>;
   assignChallenge(skillId: Id): Promise<ChallengeAttempt>;
+  planSocialGps(situationId: SocialGpsSituationId): Promise<ChallengeAttempt>;
   completeChallenge(attemptId: Id, reflection: Omit<Reflection, "id" | "userId" | "createdAt" | "subject">): Promise<{ warning?: string }>;
   skipChallenge(attemptId: Id, reason?: string): Promise<void>;
   swapChallenge(attemptId: Id): Promise<ChallengeAttempt | null>;
@@ -125,6 +130,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [observations, setObservations] = useState<ExperimentObservation[]>([]);
   const [achievements, setAchievements] = useState<Achievement[]>([]);
   const [justUnlocked, setJustUnlocked] = useState<Achievement[]>([]);
+  const [socialGpsSituationId, setSocialGpsSituationId] = useState<SocialGpsSituationId | null>(null);
   // Mirror of `achievements` updated synchronously with every unlock. Two
   // events can be applied within one user action (an attempt, then the session
   // that contains it), and both would otherwise read the same stale closure
@@ -173,6 +179,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setEvents(loadedEvents);
       setGoals(loadedGoals);
       setAttempts(loadedAttempts);
+      const latestSocialGpsAttempt = loadedAttempts
+        .filter((attempt) => attempt.source === "social-gps" && attempt.situationId)
+        .sort((a, b) => b.assignedAt.localeCompare(a.assignedAt))[0];
+      setSocialGpsSituationId((latestSocialGpsAttempt?.situationId as SocialGpsSituationId | undefined) ?? null);
       setReflections(loadedReflections);
       setSimulations(loadedSimulations);
       setEvaluations(loadedEvaluations);
@@ -514,6 +524,40 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return attempt;
   }, [states, attempts, preference.contexts, todayPlan]);
 
+  const planSocialGps = useCallback<StoreValue["planSocialGps"]>(async (situationId) => {
+    const situation = getSocialGpsSituation(situationId);
+    if (!situation) throw new Error("Unknown Social GPS situation");
+
+    // The product promise is one mission, not a queue. Re-open the current
+    // mission when a second click arrives instead of creating a duplicate.
+    const active = [...attempts]
+      .reverse()
+      .find((attempt) => attempt.source === "social-gps" && !attempt.completedAt && !attempt.skippedAt);
+    if (active) {
+      setSocialGpsSituationId((active.situationId as SocialGpsSituationId | undefined) ?? situationId);
+      return active;
+    }
+
+    const at = new Date().toISOString();
+    const state = states.find((item) => item.skillId === situation.skillId);
+    const challenge = buildSocialGpsChallenge(situation, state);
+    const attempt: ChallengeAttempt = {
+      id: `attempt.gps.${at}`,
+      userId: LOCAL_USER_ID,
+      challengeId: challenge.id,
+      challenge,
+      assignedAt: at,
+      reminderAt: at,
+      source: "social-gps",
+      situationId,
+    };
+    await repo.put("challenges", challenge);
+    await repo.put("attempts", attempt);
+    setAttempts((current) => [...current, attempt]);
+    setSocialGpsSituationId(situationId);
+    return attempt;
+  }, [attempts, states]);
+
   const completeChallenge = useCallback<StoreValue["completeChallenge"]>(async (attemptId, input) => {
     const at = new Date().toISOString();
     const attempt = attempts.find((item) => item.id === attemptId);
@@ -593,6 +637,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const updated = { ...attempt, skippedAt: at };
     await repo.put("attempts", updated);
     setAttempts((current) => current.map((item) => (item.id === attemptId ? updated : item)));
+    if (attempt.source === "social-gps") setSocialGpsSituationId(null);
     await applyEvent({ kind: "challenge-skipped", at, attemptId, skillId: attempt.challenge.skillId, reason });
   }, [attempts, applyEvent]);
 
@@ -672,6 +717,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setEvents([]);
     setGoals([]);
     setAttempts([]);
+    setSocialGpsSituationId(null);
     setReflections([]);
     setSimulations([]);
     setEvaluations([]);
@@ -705,6 +751,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       achievements,
       reviews,
       todayPlan,
+      socialGpsSituationId,
       justUnlocked,
       dismissUnlocked: () => setJustUnlocked([]),
       completeOnboarding,
@@ -714,6 +761,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       recordExercise,
       saveSimulation,
       assignChallenge,
+      planSocialGps,
       completeChallenge,
       skipChallenge,
       swapChallenge,
@@ -729,8 +777,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }),
     [
       ready, loadError, user, preference, states, goals, events, attempts, reflections, simulations, evaluations,
-      sessions, insights, experiments, observations, achievements, reviews, todayPlan, justUnlocked,
-      completeOnboarding, setFocus, recordLessonRead, recordExercise, saveSimulation, assignChallenge,
+      sessions, insights, experiments, observations, achievements, reviews, todayPlan, socialGpsSituationId, justUnlocked,
+      completeOnboarding, setFocus, recordLessonRead, recordExercise, saveSimulation, assignChallenge, planSocialGps,
       completeChallenge, skipChallenge, swapChallenge, postponeChallenge, correctSkill, updatePreference,
       startExperiment, recordObservation, recordEvidenceEvent,
       endExperiment, dismissInsight, exportData, wipeData,
