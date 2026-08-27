@@ -51,7 +51,7 @@ export function SocialGpsPanel() {
   const metrics = useMemo(() => socialGpsMetrics(store.attempts, store.reflections), [store.attempts, store.reflections]);
   const transferMap = useMemo(() => socialGpsTransferMap(store.attempts, store.reflections), [store.attempts, store.reflections]);
   const nextBridge = useMemo(() => nextSocialGpsBridge(store.attempts, store.reflections), [store.attempts, store.reflections]);
-  const testedSituationCount = transferMap.filter((item) => item.checkinCount > 0).length;
+  const mappedSituationCount = transferMap.filter((item) => item.checkinCount > 0).length;
   const activeSituation = getSocialGpsSituation(activeAttempt?.situationId ?? store.socialGpsSituationId);
   const draftedSituation = getSocialGpsSituation(draft);
 
@@ -231,7 +231,7 @@ export function SocialGpsPanel() {
                   Progress is where the behaviour holds — not one score for every situation.
                 </p>
               </div>
-              <Badge>{testedSituationCount}/{transferMap.length} contexts tested</Badge>
+              <Badge>{mappedSituationCount}/{transferMap.length} contexts mapped</Badge>
             </div>
 
             <div className="mt-3 grid gap-2 sm:grid-cols-2" aria-label="Social GPS transfer map">
