@@ -3,8 +3,14 @@
 import Link from "next/link";
 import { ArrowRight, Check, Compass, X } from "lucide-react";
 import { useMemo, useState } from "react";
-import { getSocialGpsSituation, SOCIAL_GPS_SITUATIONS, socialGpsMetrics } from "@/domain/social-gps";
-import type { SocialGpsSituationId } from "@/domain/social-gps";
+import {
+  getSocialGpsSituation,
+  nextSocialGpsBridge,
+  SOCIAL_GPS_SITUATIONS,
+  socialGpsMetrics,
+  socialGpsTransferMap,
+} from "@/domain/social-gps";
+import type { SocialGpsSituationId, SocialGpsTransferStatus } from "@/domain/social-gps";
 import { useStore } from "@/state/store";
 import { Badge, Button, Card, Evidence, Meter } from "@/components/ui";
 import { ReflectionForm } from "@/components/reflection-form";
@@ -17,6 +23,12 @@ function percentage(value: number | null): string {
 
 function averageEase(value: number | null): string {
   return value === null ? "—" : `${value.toFixed(1)}/5`;
+}
+
+function mapTone(status: SocialGpsTransferStatus): "neutral" | "accent" | "warn" {
+  if (status === "holding") return "accent";
+  if (status === "bridge-next") return "warn";
+  return "neutral";
 }
 
 /**
@@ -37,6 +49,9 @@ export function SocialGpsPanel() {
   const activeAttempt = [...gpsAttempts].reverse().find((attempt) => !attempt.completedAt && !attempt.skippedAt);
   const latestCompleted = [...gpsAttempts].reverse().find((attempt) => attempt.completedAt && !attempt.skippedAt);
   const metrics = useMemo(() => socialGpsMetrics(store.attempts, store.reflections), [store.attempts, store.reflections]);
+  const transferMap = useMemo(() => socialGpsTransferMap(store.attempts, store.reflections), [store.attempts, store.reflections]);
+  const nextBridge = useMemo(() => nextSocialGpsBridge(store.attempts, store.reflections), [store.attempts, store.reflections]);
+  const testedSituationCount = transferMap.filter((item) => item.checkinCount > 0).length;
   const activeSituation = getSocialGpsSituation(activeAttempt?.situationId ?? store.socialGpsSituationId);
   const draftedSituation = getSocialGpsSituation(draft);
 
@@ -204,6 +219,64 @@ export function SocialGpsPanel() {
               <Meter value={metrics.transferRate} label="Observed transfer" sublabel="self-reported" />
             </div>
           ) : null}
+
+          <div className="mt-5 border-t pt-4" style={{ borderColor: "var(--border)" }}>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Compass size={15} aria-hidden="true" style={{ color: "var(--accent)" }} />
+                  <h4 className="text-sm font-semibold">Your transfer map</h4>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
+                  Progress is where the behaviour holds — not one score for every situation.
+                </p>
+              </div>
+              <Badge>{testedSituationCount}/{transferMap.length} contexts tested</Badge>
+            </div>
+
+            <div className="mt-3 grid gap-2 sm:grid-cols-2" aria-label="Social GPS transfer map">
+              {transferMap.map((item) => (
+                <article
+                  key={item.situation.id}
+                  className="rounded-[10px] border px-3 py-2.5"
+                  style={{ background: "var(--bg)", borderColor: "var(--border)" }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-medium">{item.situation.label}</span>
+                    <Badge tone={mapTone(item.status)}>{item.statusLabel}</Badge>
+                  </div>
+                  <p className="mt-1.5 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
+                    {item.detail}
+                  </p>
+                </article>
+              ))}
+            </div>
+
+            {nextBridge ? (
+              <div
+                className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border px-3.5 py-3"
+                style={{ borderColor: "var(--accent)", background: "var(--accent-soft)" }}
+              >
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--accent)" }}>
+                    Next bridge
+                  </p>
+                  <p className="mt-1 text-sm font-medium">Try {nextBridge.situation.label}</p>
+                  <p className="mt-0.5 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
+                    {nextBridge.reason}
+                  </p>
+                </div>
+                <Button size="sm" variant="secondary" onClick={() => void plan(nextBridge.situation.id)} disabled={assigning}>
+                  {assigning ? "Setting…" : "Plan bridge"} <ArrowRight size={14} aria-hidden="true" />
+                </Button>
+              </div>
+            ) : (
+              <p className="mt-3 text-xs leading-relaxed" style={{ color: "var(--text-faint)" }}>
+                Every context has a repeated signal. Rapport can step back now — choose your next mission when you want one.
+              </p>
+            )}
+          </div>
+
           <Link href="/progress" className="mt-4 inline-flex items-center gap-1 text-sm font-medium underline" style={{ color: "var(--accent)" }}>
             See the evidence <ArrowRight size={14} aria-hidden="true" />
           </Link>
@@ -212,4 +285,3 @@ export function SocialGpsPanel() {
     </>
   );
 }
-

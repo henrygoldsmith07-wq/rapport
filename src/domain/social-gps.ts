@@ -7,6 +7,7 @@ import type {
   UserSkillState,
 } from "./types";
 import type { BehaviourKey, Id } from "./types";
+import { behaviourLabel } from "./behaviours";
 
 // ---------------------------------------------------------------------------
 // Social GPS.
@@ -134,11 +135,180 @@ export interface SocialGpsMetrics {
   modeDetail: string;
 }
 
+/**
+ * A context-specific transfer signal. The map is intentionally less precise
+ * than a score: it distinguishes an early signal from a behaviour that has
+ * held more than once, and leaves room for another bridge attempt when the
+ * evidence is mixed.
+ */
+export type SocialGpsTransferStatus = "not-tested" | "first-signal" | "holding" | "bridge-next";
+
+export interface SocialGpsTransferMapItem {
+  situation: SocialGpsSituation;
+  checkinCount: number;
+  opportunityCount: number;
+  transferCount: number;
+  transferRate: number | null;
+  averageEase: number | null;
+  status: SocialGpsTransferStatus;
+  statusLabel: string;
+  detail: string;
+}
+
+export interface SocialGpsBridgeRecommendation {
+  situation: SocialGpsSituation;
+  reason: string;
+  basis: "same-behaviour" | "untested" | "repeat";
+}
+
 function checkinForAttempt(attempt: ChallengeAttempt, reflections: Reflection[]): SocialGpsCheckin | undefined {
   const reflection = reflections
     .filter((item) => item.subject.kind === "challenge" && item.subject.attemptId === attempt.id)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   return reflection?.socialGps;
+}
+
+function situationIdForAttempt(attempt: ChallengeAttempt): string | undefined {
+  if (attempt.situationId) return attempt.situationId;
+  if (attempt.challengeId.startsWith("gps.")) return attempt.challengeId.slice("gps.".length);
+  return undefined;
+}
+
+function average(values: number[]): number | null {
+  return values.length > 0 ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+}
+
+function mapStatus(checkinCount: number, opportunityCount: number, transferCount: number, transferRate: number | null): SocialGpsTransferStatus {
+  if (checkinCount === 0) return "not-tested";
+  if (opportunityCount === 0 || transferRate === null || (transferCount === 1 && opportunityCount === 1)) return "first-signal";
+  if (transferCount >= 2 && transferRate >= 0.5) return "holding";
+  return "bridge-next";
+}
+
+function mapDetail(item: {
+  checkinCount: number;
+  opportunityCount: number;
+  transferCount: number;
+  status: SocialGpsTransferStatus;
+  averageEase: number | null;
+}): string {
+  if (item.status === "not-tested") return "No real-world check-in yet.";
+  if (item.opportunityCount === 0) return "No opportunity logged yet — choose this context when it fits.";
+  const moments = `${item.transferCount} of ${item.opportunityCount} moment${item.opportunityCount === 1 ? "" : "s"}`;
+  if (item.status === "holding") {
+    return `${moments} held and the conversation continued${item.averageEase === null ? "" : ` · ease ${item.averageEase.toFixed(1)}/5`}.`;
+  }
+  if (item.status === "bridge-next") return `${moments} held so far — one more small try can make the pattern clearer.`;
+  return `${moments} held so far — one more check-in will sharpen this signal.`;
+}
+
+/** Build the situation-by-situation transfer map from the user's check-ins. */
+export function socialGpsTransferMap(attempts: ChallengeAttempt[], reflections: Reflection[]): SocialGpsTransferMapItem[] {
+  const bySituation = new Map<string, SocialGpsCheckin[]>();
+
+  for (const attempt of attempts) {
+    if (attempt.source !== "social-gps") continue;
+    const situationId = situationIdForAttempt(attempt);
+    const situation = getSocialGpsSituation(situationId);
+    const checkin = checkinForAttempt(attempt, reflections);
+    if (!situation || !checkin) continue;
+    const current = bySituation.get(situation.id) ?? [];
+    current.push(checkin);
+    bySituation.set(situation.id, current);
+  }
+
+  return SOCIAL_GPS_SITUATIONS.map((situation) => {
+    const checkins = bySituation.get(situation.id) ?? [];
+    const opportunityCheckins = checkins.filter((checkin) => checkin.remembered !== "no-opportunity");
+    const transferCount = opportunityCheckins.filter(
+      (checkin) => checkin.remembered === "yes" && checkin.conversation === "continued",
+    ).length;
+    const transferRate = opportunityCheckins.length > 0 ? transferCount / opportunityCheckins.length : null;
+    const averageEase = average(checkins.map((checkin) => checkin.ease));
+    const status = mapStatus(checkins.length, opportunityCheckins.length, transferCount, transferRate);
+    return {
+      situation,
+      checkinCount: checkins.length,
+      opportunityCount: opportunityCheckins.length,
+      transferCount,
+      transferRate,
+      averageEase,
+      status,
+      statusLabel: {
+        "not-tested": "Not tested",
+        "first-signal": "First signal",
+        holding: "Holding",
+        "bridge-next": "Bridge next",
+      }[status],
+      detail: mapDetail({ checkinCount: checkins.length, opportunityCount: opportunityCheckins.length, transferCount, status, averageEase }),
+    } satisfies SocialGpsTransferMapItem;
+  });
+}
+
+/**
+ * Pick a next context that tests transfer rather than simply repeating the
+ * same scene. When a behaviour has held, an untested situation with that same
+ * behaviour is the cleanest bridge; once every context has a signal, repeat
+ * the weakest or least-supported one.
+ */
+export function nextSocialGpsBridge(
+  attempts: ChallengeAttempt[],
+  reflections: Reflection[],
+): SocialGpsBridgeRecommendation | null {
+  const map = socialGpsTransferMap(attempts, reflections);
+  const untested = map.filter((item) => item.status === "not-tested");
+
+  const latestCheckedIn = attempts
+    .filter((attempt) => attempt.source === "social-gps" && checkinForAttempt(attempt, reflections))
+    .sort((a, b) => b.assignedAt.localeCompare(a.assignedAt))[0];
+  const latestSituation = latestCheckedIn
+    ? getSocialGpsSituation(situationIdForAttempt(latestCheckedIn))
+    : undefined;
+
+  const holding = map
+    .filter((item) => item.status === "holding")
+    .sort((a, b) => b.transferCount - a.transferCount || (b.transferRate ?? 0) - (a.transferRate ?? 0))[0];
+  const behaviourToBridge = holding?.situation.behaviour ?? latestSituation?.behaviour;
+  const sameBehaviourUntested = behaviourToBridge
+    ? untested.find((item) => item.situation.behaviour === behaviourToBridge)
+    : undefined;
+  if (sameBehaviourUntested) {
+    return {
+      situation: sameBehaviourUntested.situation,
+      basis: "same-behaviour",
+      reason: `Same ${behaviourLabel(sameBehaviourUntested.situation.behaviour)} behaviour, different context — a clean test of whether it travels.`,
+    };
+  }
+
+  if (untested[0]) {
+    return {
+      situation: untested[0].situation,
+      basis: "untested",
+      reason: "A fresh context gives you the next place to see if the behaviour transfers.",
+    };
+  }
+
+  const bridge = map
+    .filter((item) => item.status === "bridge-next")
+    .sort((a, b) => (a.transferRate ?? 1) - (b.transferRate ?? 1) || a.checkinCount - b.checkinCount)[0];
+  if (bridge) {
+    return {
+      situation: bridge.situation,
+      basis: "repeat",
+      reason: "This context has mixed evidence — another small try will show whether the behaviour is becoming reliable.",
+    };
+  }
+
+  const earlySignal = map
+    .filter((item) => item.status === "first-signal" && item.opportunityCount > 0)
+    .sort((a, b) => a.checkinCount - b.checkinCount)[0];
+  return earlySignal
+    ? {
+        situation: earlySignal.situation,
+        basis: "repeat",
+        reason: "This is still an early signal — one more check-in will make the map more trustworthy.",
+      }
+    : null;
 }
 
 /** Summarise realised transfer and decide how much prompting to show next. */
