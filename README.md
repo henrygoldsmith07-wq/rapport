@@ -182,6 +182,22 @@ Sync requires the migration in `supabase/migrations/0001_init.sql`, which create
 a single table holding one opaque encrypted blob per user, with row-level
 security allowing access only to its owner.
 
+### Signing in
+
+Settings offers two ways in: **Continue with Google**, or a one-time email
+sign-in link. Both resolve to the same Supabase user when the address matches,
+so the sealed blob stays reachable under `auth.uid()` and the row-level
+security policy is unchanged.
+
+Signing in only establishes *whose* ciphertext this is. **It does not decrypt
+anything** — the encryption passphrase is separate, never transmitted, and
+still the only thing that can open the blob. Signing in with Google does not
+give Google, Supabase or this app any way to read your data.
+
+Google is enabled in the Supabase dashboard (**Authentication → Providers →
+Google**), not in this repository; until it is switched on there the button
+reports it as unconfigured and the email link keeps working.
+
 ## Testing
 
 | Suite | What it protects |

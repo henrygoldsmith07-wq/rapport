@@ -164,6 +164,32 @@ export async function signInWithEmail(email: string): Promise<{ ok: boolean; mes
   return { ok: true, message: "Check your email for a sign-in link." };
 }
 
+/**
+ * Hands off to Google. This is a full navigation by nature — the browser
+ * comes back to the same /settings target the magic link uses, where the
+ * Supabase browser client exchanges the code for a session on load.
+ *
+ * Google and the magic link resolve to the SAME Supabase user when the
+ * address matches, so the sealed blob stays reachable under `auth.uid()` and
+ * the row-level security policy needs no change. The passphrase that opens
+ * that blob is unchanged and still never leaves the device: signing in with
+ * Google identifies WHOSE ciphertext this is, it does not decrypt it.
+ */
+export async function signInWithGoogle(): Promise<{ ok: boolean; message: string }> {
+  const supabase = getClient();
+  if (!supabase) return { ok: false, message: "Sync is not configured for this deployment." };
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: "google",
+    options: {
+      redirectTo: typeof window !== "undefined" ? `${window.location.origin}/settings` : undefined,
+    },
+  });
+  // On success the browser is already navigating away; only a failure to
+  // start the handoff is worth reporting.
+  if (error) return { ok: false, message: error.message };
+  return { ok: true, message: "Redirecting to Google…" };
+}
+
 export async function signOut(): Promise<void> {
   const supabase = getClient();
   if (supabase) await supabase.auth.signOut();
