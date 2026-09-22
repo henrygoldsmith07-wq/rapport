@@ -6,7 +6,7 @@ import { Badge, Button, Card, Evidence, Hedged, SourceNote, TextArea } from "@/c
 import { useStore } from "@/state/store";
 import { nowIso } from "@/state/clock";
 import { getSkill } from "@/domain/skills";
-import { composeReply, newMemory, planTurn, seededRng, shouldEnd, updateEngagement } from "@/domain/simulator";
+import { composeReply, newMemory, planTurn, rebuildMemory, seededRng, shouldEnd, updateEngagement } from "@/domain/simulator";
 import { floorSnapshot, maxConsecutiveCharacterTurns, nextSpeaker } from "@/domain/floor";
 import { namesAddressed } from "@/domain/addressing";
 import type { CharacterMemory } from "@/domain/simulator";
@@ -21,6 +21,7 @@ import type {
 } from "@/domain/types";
 import { FeedbackPanel } from "@/components/feedback-panel";
 import { ConversationReplay } from "@/components/conversation-replay";
+import * as repo from "@/data/repository";
 
 // ---------------------------------------------------------------------------
 // The practice conversation.
@@ -84,6 +85,8 @@ export function SimulationRunner({
   const [aiNote, setAiNote] = useState<string | null>(null);
   const [voiceMetrics, setVoiceMetrics] = useState<VoiceTurnMetrics[]>([]);
   const [listening, setListening] = useState(false);
+  const [resumeChecked, setResumeChecked] = useState(false);
+  const [resumedDraft, setResumedDraft] = useState(false);
   const memories = useRef(new Map<string, CharacterMemory>());
   const speechStartedAt = useRef<number>(0);
   const recognition = useRef<SpeechRecognitionLike | null>(null);
@@ -106,11 +109,13 @@ export function SimulationRunner({
   );
 
   const character = scenario.characters[0];
-  // Fixed when the component mounts, not re-read from the shared clock: the
-  // clock ticks every minute, and a moving timestamp would reseed the
-  // simulation id — and with it the rng — mid-conversation.
-  const [startedAt] = useState(() => nowIso());
-  const simulationId = useMemo(() => `sim.${scenario.id}.${startedAt}`, [scenario.id, startedAt]);
+  // Fixed when the component mounts, not re-read from the shared clock. The
+  // identity can be replaced once if an unfinished local simulation is found.
+  const [identity, setIdentity] = useState(() => {
+    const startedAt = nowIso();
+    return { startedAt, simulationId: `sim.${scenario.id}.${startedAt}` };
+  });
+  const { startedAt, simulationId } = identity;
   const rng = useMemo(() => seededRng(simulationId), [simulationId]);
 
   useEffect(() => {
@@ -118,6 +123,35 @@ export function SimulationRunner({
       if (!memories.current.has(item.id)) memories.current.set(item.id, newMemory(item));
     }
   }, [scenario.characters]);
+
+  useEffect(() => {
+    let cancelled = false;
+    repo
+      .all("simulations")
+      .then((items) => {
+        if (cancelled) return;
+        const unfinished = items
+          .filter((item) => item.scenarioId === scenario.id && !item.endedAt && item.turns.length > 0)
+          .sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
+        if (!unfinished) return;
+
+        setIdentity({ startedAt: unfinished.startedAt, simulationId: unfinished.id });
+        setTurns(unfinished.turns);
+        setVoiceMetrics(unfinished.turns.flatMap((turn) => (turn.voice ? [turn.voice] : [])));
+        memories.current = rebuildMemory(unfinished);
+        setResumedDraft(true);
+      })
+      .catch(() => {
+        // Practice still works if draft recovery fails; the global data warning
+        // covers a wider IndexedDB failure.
+      })
+      .finally(() => {
+        if (!cancelled) setResumeChecked(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [scenario.id]);
 
   useEffect(() => {
     transcriptEnd.current?.scrollIntoView({ block: "nearest" });
@@ -131,17 +165,33 @@ export function SimulationRunner({
       scenarioId: scenario.id,
       scenario,
       mode: voiceMetrics.length > 0 ? "voice" : "text",
-      startedAt: turnList[0]?.createdAt ?? nowIso(),
+      startedAt,
       deliveredDifficulty: difficulty,
       assistLevel,
       turns: turnList,
     }),
-    [assistLevel, difficulty, scenario, simulationId, voiceMetrics.length],
+    [assistLevel, difficulty, scenario, simulationId, startedAt, voiceMetrics.length],
   );
+
+  useEffect(() => {
+    if (!resumeChecked || ended || turns.length === 0) return;
+    void repo.put("simulations", asSimulation(turns));
+  }, [asSimulation, ended, resumeChecked, turns]);
 
   const skill = getSkill(scenario.skillIds[0] ?? "");
   const hints = HINTS[scenario.skillIds[0] ?? ""] ?? HINTS.default ?? [];
   const visibleHints = assistLevel === "full" ? hints : assistLevel === "partial" ? hints.slice(0, 1) : [];
+
+  const discardDraft = useCallback(async () => {
+    await repo.remove("simulations", simulationId);
+    const nextStartedAt = nowIso();
+    setIdentity({ startedAt: nextStartedAt, simulationId: `sim.${scenario.id}.${nextStartedAt}` });
+    setTurns([]);
+    setVoiceMetrics([]);
+    setAiNote(null);
+    setResumedDraft(false);
+    memories.current = new Map(scenario.characters.map((item) => [item.id, newMemory(item)]));
+  }, [scenario, simulationId]);
 
   const send = useCallback(
     async (text: string, voice?: VoiceTurnMetrics) => {
@@ -333,6 +383,10 @@ export function SimulationRunner({
     return <Card>This scenario has no characters configured.</Card>;
   }
 
+  if (!resumeChecked) {
+    return <Card>Checking for unfinished practice…</Card>;
+  }
+
   if (ended && evaluation) {
     const voice = voiceMetrics.length > 0 ? feedbackFor(voiceMetrics) : null;
     return (
@@ -363,9 +417,17 @@ export function SimulationRunner({
           <Badge tone="accent">{scenario.title}</Badge>
           <Badge>Difficulty {Math.round(difficulty)}/5</Badge>
           <Badge>{character.name} · {character.style}</Badge>
+          {resumedDraft ? <Badge tone="accent">Resumed draft</Badge> : null}
         </div>
         <p className="mt-3 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>{scenario.context}</p>
         <p className="mt-2 text-sm font-medium">Your objective: {scenario.objective}</p>
+        {resumedDraft ? (
+          <div className="mt-3">
+            <Button size="sm" variant="ghost" onClick={() => void discardDraft()} disabled={busy}>
+              Discard saved draft
+            </Button>
+          </div>
+        ) : null}
       </Card>
 
       {visibleHints.length > 0 ? (
