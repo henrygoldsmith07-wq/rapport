@@ -201,6 +201,40 @@ export function markStepComplete(session: TrainingSession, kind: SessionStep["ki
 }
 
 /**
+ * Reapply persisted progress to a freshly derived plan for the same day.
+ *
+ * The recommendation inputs can change after each piece of evidence, but a
+ * person should not watch today's checklist reset underneath them. Completion
+ * is matched by step kind because the generated ref can legitimately change
+ * after new evidence; once a stage is done, it stays done for that daily loop.
+ */
+export function restoreSessionProgress(plan: SessionPlan, existing: TrainingSession | undefined): SessionPlan {
+  if (!existing || existing.id !== plan.session.id) return plan;
+
+  const completedByKind = new Map(
+    existing.steps
+      .filter((step) => step.completedAt)
+      .map((step) => [step.kind, step.completedAt] as const),
+  );
+  const steps = plan.session.steps.map((step) => {
+    const completedAt = completedByKind.get(step.kind);
+    return completedAt ? { ...step, completedAt } : step;
+  });
+
+  return {
+    ...plan,
+    session: {
+      ...plan.session,
+      focusSkillId: existing.focusSkillId,
+      focusReason: existing.focusReason,
+      steps,
+      startedAt: existing.startedAt,
+      completedAt: existing.completedAt,
+    },
+  };
+}
+
+/**
  * The three questions the home screen has to answer, in order. Kept here rather
  * than in the component so they are testable and so the copy stays consistent
  * wherever a session is shown.
