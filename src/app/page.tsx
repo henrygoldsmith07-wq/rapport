@@ -175,7 +175,7 @@ const [assigning, setAssigning] = useState(false);
         <Card className="mt-4">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone="accent">3 · Use it for real</Badge>
-            {challengeDone && reflectionDone ? <Badge tone="accent"><Check size={12} aria-hidden="true" /> Logged today</Badge> : null}
+            {challengeDone && reflectionDone ? <Badge tone="accent"><Check size={12} aria-hidden="true" /> Closed today</Badge> : null}
             {missionChallenge?.behaviour ? (
               <Badge>{behaviourLabel(missionChallenge.behaviour)}</Badge>
             ) : null}
@@ -189,7 +189,7 @@ const [assigning, setAssigning] = useState(false);
 
           {challengeDone && reflectionDone ? (
             <p className="mt-4 text-sm" style={{ color: "var(--text-muted)" }}>
-              This mission is logged for today. The next daily plan will use what you recorded.
+              This mission is closed for today. Rapport recorded the outcome without treating a skip as failure.
             </p>
           ) : (
             <div className="mt-4 flex flex-wrap gap-2">
