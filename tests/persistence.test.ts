@@ -103,19 +103,95 @@ describe("repository", () => {
     expect((await repo.getHumanEvidence()).raters[0]?.id).toBe("r1");
   });
 
-  it("round-trips an export through import", async () => {
+  it("round-trips an export through import without dropping collection data", async () => {
     await repo.appendEvent(evidenceEvent, NOW);
     await repo.saveUser({ id: "local", displayName: "Test", createdAt: NOW, timezoneOffsetMinutes: 0 });
+
+    const scenario = {
+      id: "sc.saved",
+      title: "Saved scenario",
+      context: "A saved practice situation.",
+      skillIds: ["conv.follow-up"],
+      objective: "Ask one relevant follow-up.",
+      difficulty: 3 as const,
+      characters: [],
+      branches: [],
+      evaluationCriteria: [],
+      authoredBy: "user" as const,
+    };
+    const challenge = {
+      id: "ch.saved",
+      skillId: "conv.follow-up",
+      difficulty: 2 as const,
+      objective: "Ask one follow-up.",
+      context: "Any conversation.",
+      completionCriteria: ["Ask one follow-up"],
+      reflectionPrompt: "How did it go?",
+      contexts: ["social" as const],
+    };
+
+    await repo.put("scenarios", scenario);
+    await repo.put("simulations", {
+      id: "sim.saved",
+      userId: "local",
+      scenarioId: scenario.id,
+      scenario,
+      mode: "text",
+      startedAt: NOW,
+      endedAt: NOW,
+      deliveredDifficulty: 3,
+      assistLevel: "partial",
+      turns: [],
+    });
+    await repo.put("attempts", {
+      id: "attempt.saved",
+      userId: "local",
+      challengeId: challenge.id,
+      challenge,
+      assignedAt: NOW,
+    });
+    await repo.put("reflections", {
+      id: "reflection.saved",
+      userId: "local",
+      subject: { kind: "freeform" },
+      attempted: "yes",
+      difficulty: 3,
+      wentWell: "A detail worth keeping.",
+      skillIds: ["conv.follow-up"],
+      createdAt: NOW,
+    });
+    await repo.put("sessions", {
+      id: "session.saved",
+      userId: "local",
+      date: NOW.slice(0, 10),
+      focusSkillId: "conv.follow-up",
+      focusReason: "Test restore continuity.",
+      steps: [],
+      startedAt: NOW,
+    });
+
     const exported = await repo.exportAll(NOW);
 
     await freshDatabase();
-    await repo.importAll({ snapshot: exported.snapshot, events: exported.events }, NOW);
+    await repo.importAll(repo.parseImportPayload(exported), NOW);
 
-    const events = await repo.allEvents();
-    expect(events.length).toBe(1);
+    expect(await repo.allEvents()).toHaveLength(1);
     const states = await repo.getSkillStates(NOW);
     expect(states.find((state) => state.skillId === "conv.follow-up")?.attemptCount).toBe(1);
     expect((await repo.getUser())?.displayName).toBe("Test");
+    expect((await repo.all("scenarios")).map((item) => item.id)).toContain("sc.saved");
+    expect((await repo.all("simulations")).map((item) => item.id)).toContain("sim.saved");
+    expect((await repo.all("attempts")).map((item) => item.id)).toContain("attempt.saved");
+    expect((await repo.all("reflections")).map((item) => item.id)).toContain("reflection.saved");
+    expect((await repo.all("sessions")).map((item) => item.id)).toContain("session.saved");
+  });
+
+  it("rejects malformed backup envelopes before anything is restored", async () => {
+    await repo.saveUser({ id: "local", displayName: "Keep me", createdAt: NOW, timezoneOffsetMinutes: 0 });
+
+    expect(() => repo.parseImportPayload({ snapshot: {}, events: "not-an-array" })).toThrow();
+
+    expect((await repo.getUser())?.displayName).toBe("Keep me");
   });
 
   it("deletes everything irreversibly on wipe", async () => {
