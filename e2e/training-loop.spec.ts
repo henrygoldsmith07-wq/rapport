@@ -23,6 +23,19 @@ async function completeOnboarding(page: import("@playwright/test").Page): Promis
 }
 
 test.describe("core training loop", () => {
+  test("onboarding resumes after an accidental reload", async ({ page }) => {
+    await page.goto("/onboarding");
+    await expect(page.getByText("1 of 7")).toBeVisible();
+
+    const options = page.locator("button[aria-pressed]");
+    if ((await options.count()) > 0) await options.first().click();
+    await page.getByRole("button", { name: "Next" }).click();
+    await expect(page.getByText("2 of 7")).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByText("2 of 7")).toBeVisible();
+  });
+
   test("a new user is routed into onboarding and lands on Today", async ({ page }) => {
     await page.goto("/");
     await page.waitForURL("**/onboarding");
