@@ -15,6 +15,7 @@ import { applyUserCorrection } from "@/domain/mastery";
 import { extractSignals, performanceFromReflection, screenReflection } from "@/domain/reflection";
 import { todayIso } from "@/domain/scheduling";
 import { buildSession, markStepComplete, restoreSessionProgress } from "@/domain/session";
+import { recentCompletedScenarioIds } from "@/domain/scenarios";
 import { activeChallengeAttempt } from "@/domain/training";
 import type { SessionPlan } from "@/domain/session";
 import { buildWeeklyReview, weekStartFor } from "@/domain/weekly-review";
@@ -261,10 +262,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ...recommendationInput,
       userId: LOCAL_USER_ID,
       date,
-      recentScenarioIds: simulations
-        .filter((simulation) => simulation.endedAt)
-        .slice(-4)
-        .map((simulation) => simulation.scenarioId),
+      recentScenarioIds: recentCompletedScenarioIds(simulations, 4),
       challengeHistory: attempts,
       evaluations,
       focusSkillId: focusOverride ?? existingSession?.focusSkillId,
