@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
@@ -157,6 +158,10 @@ export default function OnboardingPage() {
           <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
             No score, no ranking, and no judgement about what kind of person you are — only what you practise
             and what gets easier.
+          </p>
+          <p className="mt-3 text-sm">
+            Already have a Rapport backup?{" "}
+            <Link href="/settings" className="underline">Restore it instead</Link>.
           </p>
         </Card>
       ) : null}
