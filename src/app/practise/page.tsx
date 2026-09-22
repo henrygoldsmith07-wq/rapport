@@ -6,6 +6,7 @@ import {
   browseScenarios,
   buildScenario,
   PRACTICE_REQUEST_EXAMPLES,
+  recentCompletedScenarioIds,
   SCENARIOS,
   type ScenarioDifficultyBand,
 } from "@/domain/scenarios";
@@ -55,10 +56,7 @@ export default function PractisePage() {
 
   const focusSkillId = store.todayPlan?.session.focusSkillId;
   const focusState = store.states.find((item) => item.skillId === focusSkillId);
-  const recentScenarioIds = store.simulations
-    .filter((simulation) => simulation.endedAt)
-    .slice(-6)
-    .map((simulation) => simulation.scenarioId);
+  const recentScenarioIds = recentCompletedScenarioIds(store.simulations, 6);
   const scenarioLibrary = [
     ...SCENARIOS,
     ...savedScenarios.filter((scenario) => !SCENARIOS.some((builtIn) => builtIn.id === scenario.id)),
