@@ -26,6 +26,7 @@ export function ReflectionForm({ attemptId, onDone }: { attemptId: string; onDon
   const [wouldChange, setWouldChange] = useState("");
   const [saving, setSaving] = useState(false);
   const [warning, setWarning] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const attempt = store.attempts.find((item) => item.id === attemptId);
   const outcomeOptions = REFLECTION_PROMPTS[0]?.options ?? [];
@@ -33,6 +34,7 @@ export function ReflectionForm({ attemptId, onDone }: { attemptId: string; onDon
   const submit = async () => {
     if (!attempted || difficulty === null || saving) return;
     setSaving(true);
+    setSaveError(null);
     try {
       const result = await store.completeChallenge(attemptId, {
         attempted,
@@ -46,6 +48,8 @@ export function ReflectionForm({ attemptId, onDone }: { attemptId: string; onDon
         return;
       }
       onDone();
+    } catch {
+      setSaveError("Rapport could not save this reflection on the device. Your answers are still here — try again.");
     } finally {
       // A rejected save must never leave the button stuck on "Saving…".
       setSaving(false);
@@ -128,6 +132,16 @@ export function ReflectionForm({ attemptId, onDone }: { attemptId: string; onDon
           ? "You have allowed reflection text to be summarised by a model. You can turn this off in settings."
           : "What you write here stays on this device. It is not sent to any model."}
       </p>
+
+      {saveError ? (
+        <p
+          className="mt-4 rounded-[10px] border px-3 py-2.5 text-sm"
+          role="alert"
+          style={{ background: "var(--danger-soft)", borderColor: "var(--danger)", color: "var(--text)" }}
+        >
+          {saveError}
+        </p>
+      ) : null}
 
       <div className="mt-4 flex gap-2">
         <Button onClick={submit} disabled={!attempted || difficulty === null || saving}>
