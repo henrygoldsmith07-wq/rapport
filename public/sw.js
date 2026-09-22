@@ -1,0 +1,99 @@
+/* Rapport offline shell.
+ *
+ * The app is local-first, so a network outage should not make already-loaded
+ * training data inaccessible. This worker caches successful same-origin GETs
+ * and uses the most recent cached navigation response when a hard reload
+ * happens offline. API calls are never cached.
+ */
+
+const CACHE_NAME = "rapport-shell-v1";
+
+self.addEventListener("install", () => {
+  self.skipWaiting();
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    Promise.all([
+      self.clients.claim(),
+      caches.keys().then((keys) =>
+        Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))),
+      ),
+    ]),
+  );
+});
+
+function isCacheable(request, response) {
+  if (request.method !== "GET") return false;
+  if (!response || !response.ok || response.type === "opaque") return false;
+
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return false;
+  if (url.pathname.includes("/api/")) return false;
+
+  return true;
+}
+
+self.addEventListener("fetch", (event) => {
+  const request = event.request;
+  if (request.method !== "GET") return;
+
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin || url.pathname.includes("/api/")) return;
+
+  if (request.mode === "navigate") {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (isCacheable(request, response)) {
+            const copy = response.clone();
+            event.waitUntil(
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)),
+            );
+          }
+          return response;
+        })
+        .catch(async () => {
+          const cache = await caches.open(CACHE_NAME);
+          const exact = await cache.match(request);
+          if (exact) return exact;
+
+          const keys = await cache.keys();
+          for (const cachedRequest of keys.reverse()) {
+            const cachedResponse = await cache.match(cachedRequest);
+            if (
+              cachedResponse &&
+              (cachedRequest.mode === "navigate" ||
+                cachedResponse.headers.get("content-type")?.includes("text/html"))
+            ) {
+              return cachedResponse;
+            }
+          }
+
+          return new Response(
+            "<!doctype html><html><body><main><h1>Rapport</h1><p>This page has not been cached yet. Reconnect once, then try again.</p></main></body></html>",
+            { headers: { "content-type": "text/html; charset=utf-8" }, status: 503 },
+          );
+        }),
+    );
+    return;
+  }
+
+  event.respondWith(
+    caches.match(request).then((cached) => {
+      const network = fetch(request)
+        .then((response) => {
+          if (isCacheable(request, response)) {
+            const copy = response.clone();
+            event.waitUntil(
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)),
+            );
+          }
+          return response;
+        })
+        .catch(() => cached);
+
+      return cached ?? network;
+    }),
+  );
+});
