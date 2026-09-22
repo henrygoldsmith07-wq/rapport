@@ -8,8 +8,21 @@
 
 const CACHE_NAME = "rapport-shell-v1";
 
-self.addEventListener("install", () => {
-  self.skipWaiting();
+self.addEventListener("install", (event) => {
+  const scopeRoot = new URL("./", self.registration.scope).toString();
+  event.waitUntil(
+    Promise.all([
+      self.skipWaiting(),
+      caches.open(CACHE_NAME).then((cache) =>
+        fetch(scopeRoot, { cache: "reload" })
+          .then((response) => {
+            if (response.ok) return cache.put(scopeRoot, response);
+            return undefined;
+          })
+          .catch(() => undefined),
+      ),
+    ]),
+  );
 });
 
 self.addEventListener("activate", (event) => {
