@@ -212,6 +212,40 @@ describe("repository", () => {
     expect((await repo.getUser())?.displayName).toBe("Keep me");
   });
 
+  it("applies newer remote deletion tombstones during sync merge", async () => {
+    await repo.put("reflections", {
+      id: "reflection-delete-me",
+      userId: "local",
+      subject: { kind: "freeform" },
+      attempted: "yes",
+      difficulty: 3,
+      wentWell: "Local text",
+      skillIds: [],
+      createdAt: "2026-03-18T09:00:00.000Z",
+    });
+
+    const exported = await repo.exportAll(NOW);
+    await repo.mergeImport(
+      {
+        snapshot: {
+          ...exported.snapshot,
+          reflections: [],
+        },
+        events: exported.events,
+        tombstones: [
+          {
+            collection: "reflections",
+            id: "reflection-delete-me",
+            deletedAt: "2026-03-20T08:00:00.000Z",
+          },
+        ],
+      },
+      NOW,
+    );
+
+    expect((await repo.all("reflections")).some((item) => item.id === "reflection-delete-me")).toBe(false);
+  });
+
   it("takes the newer same-id sync record using its real mutation timestamp", async () => {
     const challenge = {
       id: "ch-sync",
