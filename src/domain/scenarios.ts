@@ -561,6 +561,8 @@ export type ScenarioDifficultyBand = "any" | "approachable" | "moderate" | "chal
 
 export interface BrowseScenariosInput {
   query?: string;
+  /** Optional source library, used to include the user's saved scenarios. */
+  library?: readonly SimulationScenario[];
   focusSkillId?: Id;
   /** The level the user currently tolerates for the focus skill. */
   focusDifficulty?: number;
@@ -579,7 +581,9 @@ export function browseScenarios(input: BrowseScenariosInput = {}): SimulationSce
   const focus = input.focusSkillId ? getSkill(input.focusSkillId) : undefined;
   const recent = new Set(input.recentScenarioIds ?? []);
 
-  return SCENARIOS.filter((scenario) => {
+  const library = input.library ?? SCENARIOS;
+
+  return library.filter((scenario) => {
     if (!matchesDifficultyBand(scenario.difficulty, input.difficultyBand ?? "any")) return false;
     if (queryTokens.length === 0) return true;
     const searchable = normaliseSearch([
