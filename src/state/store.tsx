@@ -155,6 +155,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         loadedExperiments,
         loadedObservations,
         loadedAchievements,
+        loadedFocusOverride,
       ] = await Promise.all([
         repo.getUser(),
         repo.getPreference(),
@@ -170,6 +171,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         repo.all("experiments"),
         repo.all("observations"),
         repo.all("achievements"),
+        repo.getDailyFocusOverride(todayIso(new Date(now))),
       ]);
 
       setUser(loadedUser);
@@ -187,6 +189,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setObservations(loadedObservations);
       setAchievements(loadedAchievements);
       achievementsRef.current = loadedAchievements;
+      setFocusOverride(loadedFocusOverride);
 
       if (loadedPreference.retentionDays > 0) {
         const redacted = await repo.applyRetention(loadedPreference.retentionDays, now);
@@ -416,6 +419,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [preference]);
 
   const setFocus = useCallback<StoreValue["setFocus"]>(async (skillId) => {
+    const date = todayIso(new Date());
+    await repo.saveDailyFocusOverride(skillId, date);
     setFocusOverride(skillId);
   }, []);
 
