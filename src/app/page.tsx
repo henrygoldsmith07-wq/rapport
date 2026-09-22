@@ -9,7 +9,7 @@ import { estimatedMinutes, homeSummary } from "@/domain/session";
 import { consistency } from "@/domain/progress";
 import { streakMessage } from "@/domain/gamification";
 import { stateFor } from "@/domain/mastery";
-import { challengeReminder } from "@/domain/training";
+import { activeChallengeAttempt, challengeReminder } from "@/domain/training";
 import { behaviourLabel } from "@/domain/behaviours";
 import { Badge, Button, Card, Evidence, PageHeader, Skeleton } from "@/components/ui";
 import { LessonPanel } from "@/components/lesson-panel";
@@ -67,13 +67,10 @@ const [assigning, setAssigning] = useState(false);
   const simulationDone = completedKinds.has("simulation");
   const challengeDone = completedKinds.has("challenge");
   const reflectionDone = completedKinds.has("reflection");
-  const openAttempt = attempts.find(
-    (item) =>
-      !item.completedAt &&
-      !item.skippedAt &&
-      item.challenge.skillId === todayPlan.session.focusSkillId,
-  );
+  const openAttempt = activeChallengeAttempt(attempts);
   const reminder = openAttempt ? challengeReminder(openAttempt, now) : null;
+  const missionChallenge = openAttempt?.challenge ?? todayPlan.challenge?.challenge ?? null;
+  const missionObjective = openAttempt?.challenge.objective ?? todayPlan.challenge?.objectiveText ?? "";
   const remainingMinutes = todayPlan.session.steps
     .filter((step) => !step.completedAt)
     .reduce((sum, step) => sum + step.estimatedMinutes, 0);
@@ -179,13 +176,16 @@ const [assigning, setAssigning] = useState(false);
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone="accent">3 · Use it for real</Badge>
             {challengeDone && reflectionDone ? <Badge tone="accent"><Check size={12} aria-hidden="true" /> Logged today</Badge> : null}
-            {todayPlan.challenge.challenge.behaviour ? (
-              <Badge>{behaviourLabel(todayPlan.challenge.challenge.behaviour)}</Badge>
+            {missionChallenge?.behaviour ? (
+              <Badge>{behaviourLabel(missionChallenge.behaviour)}</Badge>
+            ) : null}
+            {openAttempt && openAttempt.challenge.skillId !== todayPlan.session.focusSkillId ? (
+              <Badge>Carried forward</Badge>
             ) : null}
             <Badge>1 mission today</Badge>
           </div>
-          <p className="mt-2 text-[15px] leading-relaxed">{todayPlan.challenge.objectiveText}</p>
-          <Evidence items={todayPlan.challenge.challenge.completionCriteria} />
+          <p className="mt-2 text-[15px] leading-relaxed">{missionObjective}</p>
+          <Evidence items={missionChallenge?.completionCriteria ?? []} />
 
           {challengeDone && reflectionDone ? (
             <p className="mt-4 text-sm" style={{ color: "var(--text-muted)" }}>
