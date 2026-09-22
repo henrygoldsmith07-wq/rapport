@@ -238,4 +238,21 @@ describe("scenarios", () => {
     expect(results.every((item) => item.difficulty >= 4)).toBe(true);
     expect(results.some((item) => item.id === "sc.interview-behavioural")).toBe(true);
   });
+
+  it("can browse user-saved scenarios alongside the authored library", () => {
+    const custom = buildScenario({
+      description: "I want to say no to a request without over-explaining.",
+      difficulty: 2,
+      now: NOW,
+    });
+    expect(custom.ok).toBe(true);
+    if (!custom.ok) return;
+
+    const results = browseScenarios({
+      query: "say no",
+      library: [...SCENARIOS, custom.scenario],
+    });
+    expect(results.some((item) => item.id === custom.scenario.id)).toBe(true);
+    expect(results.find((item) => item.id === custom.scenario.id)?.authoredBy).toBe("user");
+  });
 });
