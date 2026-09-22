@@ -87,22 +87,25 @@ export function mergeWithTombstones<T extends { id: Id }>(
   const remoteById = new Map(remoteItems.map((item) => [item.id, item]));
   const out: T[] = [];
 
+  const deletedAtFor = (id: Id): string | undefined =>
+    tombstonedAt.get(`*:${id}`) ??
+    [...tombstonedAt.entries()].find(([key]) => key.endsWith(`:${id}`))?.[1];
+
   for (const localItem of localItems) {
     const remoteItem = remoteById.get(localItem.id);
-    if (remoteItem) {
-      const lt = itemTimestamp(localItem) ?? "";
-      const rt = itemTimestamp(remoteItem) ?? "";
-      out.push(rt > lt ? remoteItem : localItem);
-      continue;
-    }
-    // Missing remotely: either never synced there, or deleted there.
-    const deletedAt = tombstonedAt.get(`*:${localItem.id}`) ?? [...tombstonedAt.entries()].find(([k]) => k.endsWith(`:${localItem.id}`))?.[1];
-    if (deletedAt && deletedAt >= (itemTimestamp(localItem) ?? "")) continue; // deleted remotely after last edit
-    out.push(localItem);
+    const candidate = remoteItem
+      ? (itemTimestamp(remoteItem) ?? "") > (itemTimestamp(localItem) ?? "")
+        ? remoteItem
+        : localItem
+      : localItem;
+    const deletedAt = deletedAtFor(candidate.id);
+    if (deletedAt && deletedAt >= (itemTimestamp(candidate) ?? "")) continue;
+    out.push(candidate);
   }
+
   for (const remoteItem of remoteItems) {
-    if (localItems.some((l) => l.id === remoteItem.id)) continue;
-    const deletedAt = tombstonedAt.get(`*:${remoteItem.id}`) ?? [...tombstonedAt.entries()].find(([k]) => k.endsWith(`:${remoteItem.id}`))?.[1];
+    if (localItems.some((item) => item.id === remoteItem.id)) continue;
+    const deletedAt = deletedAtFor(remoteItem.id);
     if (deletedAt && deletedAt >= (itemTimestamp(remoteItem) ?? "")) continue;
     out.push(remoteItem);
   }
