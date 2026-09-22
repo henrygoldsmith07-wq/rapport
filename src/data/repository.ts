@@ -461,10 +461,16 @@ export async function snapshot(now: string): Promise<Snapshot> {
   };
 }
 
+export interface BackupMeta {
+  dismissedInsightIds: string[];
+  evaluatorCapabilities: Record<string, boolean>;
+}
+
 export interface ImportPayload {
   snapshot: Snapshot;
   events: DomainEvent[];
   humanEvidence?: HumanEvidenceState;
+  meta?: BackupMeta;
 }
 
 const SNAPSHOT_ARRAY_FIELDS = [
@@ -533,12 +539,33 @@ export function parseImportPayload(value: unknown): ImportPayload {
     throw new Error("The backup has an invalid human-evidence workspace.");
   }
 
+  let meta: BackupMeta | undefined;
+  if (value.meta !== undefined) {
+    if (!recordLike(value.meta)) throw new Error("The backup has invalid metadata.");
+    const dismissed = value.meta.dismissedInsightIds ?? [];
+    const capabilities = value.meta.evaluatorCapabilities ?? {};
+    if (!Array.isArray(dismissed) || dismissed.some((id) => typeof id !== "string")) {
+      throw new Error("The backup has invalid dismissed-insight metadata.");
+    }
+    if (
+      !recordLike(capabilities) ||
+      Object.values(capabilities).some((enabled) => typeof enabled !== "boolean")
+    ) {
+      throw new Error("The backup has invalid evaluator settings.");
+    }
+    meta = {
+      dismissedInsightIds: dismissed as string[],
+      evaluatorCapabilities: capabilities as Record<string, boolean>,
+    };
+  }
+
   return {
     snapshot: snapshot as unknown as Snapshot,
     events: value.events as DomainEvent[],
     ...(value.humanEvidence === undefined
       ? {}
       : { humanEvidence: value.humanEvidence as unknown as HumanEvidenceState }),
+    ...(meta ? { meta } : {}),
   };
 }
 
@@ -549,9 +576,23 @@ export async function exportAll(now: string): Promise<{
   snapshot: Snapshot;
   events: DomainEvent[];
   humanEvidence: HumanEvidenceState;
+  meta: BackupMeta;
 }> {
-  const [data, events, humanEvidence] = await Promise.all([snapshot(now), allEvents(), getHumanEvidence()]);
-  return { exportedAt: now, version: SCORING_MODEL_VERSION, snapshot: data, events, humanEvidence };
+  const [data, events, humanEvidence, dismissed, evaluatorCapabilities] = await Promise.all([
+    snapshot(now),
+    allEvents(),
+    getHumanEvidence(),
+    dismissedInsightIds(),
+    getEvaluatorCapabilityConfig(),
+  ]);
+  return {
+    exportedAt: now,
+    version: SCORING_MODEL_VERSION,
+    snapshot: data,
+    events,
+    humanEvidence,
+    meta: { dismissedInsightIds: dismissed, evaluatorCapabilities },
+  };
 }
 
 /**
@@ -752,6 +793,10 @@ export async function importAll(payload: ImportPayload, now: string): Promise<vo
   void meta.put(payload.snapshot.preference, "preference");
   void meta.put(SCORING_MODEL_VERSION, "scoringVersion");
   if (payload.humanEvidence) void meta.put(payload.humanEvidence, HUMAN_EVIDENCE_META_KEY);
+  if (payload.meta) {
+    void meta.put(payload.meta.dismissedInsightIds, "dismissedInsights");
+    void meta.put(payload.meta.evaluatorCapabilities, EVALUATOR_CAPABILITIES_KEY);
+  }
 
   const eventsStore = tx.objectStore("events" as never);
   payload.events.forEach((event, index) => {
