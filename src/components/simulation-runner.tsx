@@ -6,7 +6,7 @@ import { Badge, Button, Card, Evidence, Hedged, SourceNote, TextArea } from "@/c
 import { useStore } from "@/state/store";
 import { nowIso } from "@/state/clock";
 import { getSkill } from "@/domain/skills";
-import { newMemory, planTurn, seededRng, shouldEnd, updateEngagement } from "@/domain/simulator";
+import { composeReply, newMemory, planTurn, seededRng, shouldEnd, updateEngagement } from "@/domain/simulator";
 import { floorSnapshot, maxConsecutiveCharacterTurns, nextSpeaker } from "@/domain/floor";
 import { namesAddressed } from "@/domain/addressing";
 import type { CharacterMemory } from "@/domain/simulator";
@@ -253,7 +253,10 @@ export function SimulationRunner({
           setAiNote("Offline — using the built-in character engine.");
         }
 
-        if (!reply) reply = "Mm.";
+        if (!reply) {
+          reply = composeReply(speaker, memory, plan, userTurn.text, rng);
+          setAiNote((current) => current ?? "Offline — using the built-in character engine.");
+        }
 
         const characterTurn: SimulationTurn = {
           id: `${simulationId}.${working.length}`,
