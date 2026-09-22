@@ -97,6 +97,7 @@ interface StoreValue {
   endExperiment(experimentId: Id): Promise<void>;
   dismissInsight(insightId: Id): Promise<void>;
   exportData(): Promise<string>;
+  importData(json: string): Promise<void>;
   wipeData(): Promise<void>;
 }
 
@@ -707,6 +708,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return JSON.stringify(payload, null, 2);
   }, []);
 
+  const importData = useCallback<StoreValue["importData"]>(async (json) => {
+    let decoded: unknown;
+    try {
+      decoded = JSON.parse(json);
+    } catch {
+      throw new Error("This file is not valid JSON.");
+    }
+    const payload = repo.parseImportPayload(decoded);
+    await repo.importAll(payload, new Date().toISOString());
+    await load();
+  }, [load]);
+
   const wipeData = useCallback<StoreValue["wipeData"]>(async () => {
     await repo.wipe();
     // "Delete everything" must include the Pulse share: the opt-in flag lives
@@ -771,6 +784,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       endExperiment,
       dismissInsight,
       exportData,
+      importData,
       wipeData,
     }),
     [
@@ -779,20 +793,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       completeOnboarding, setFocus, recordLessonRead, recordExercise, saveSimulation, assignChallenge,
       completeChallenge, skipChallenge, swapChallenge, postponeChallenge, correctSkill, updatePreference,
       startExperiment, recordObservation, recordEvidenceEvent,
-      endExperiment, dismissInsight, exportData, wipeData,
+      endExperiment, dismissInsight, exportData, importData, wipeData,
     ],
   );
 
-  return (
-    <StoreContext.Provider value={value}>
-      {loadError ? (
-        <p role="alert" className="border-b border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm text-amber-200">
-          {loadError}
-        </p>
-      ) : null}
-      {children}
-    </StoreContext.Provider>
-  );
+  return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
 
 function shiftDays(date: string, days: number): string {
