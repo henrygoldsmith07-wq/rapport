@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Badge, Button, Card, Field, PageHeader, TextInput, Toggle } from "@/components/ui";
 import { useStore } from "@/state/store";
 import { sessionMinutesFor } from "@/domain/assessment";
@@ -21,6 +22,7 @@ import type { TrainingIntensity } from "@/domain/types";
 
 export default function SettingsPage() {
   const store = useStore();
+  const router = useRouter();
   const [passphrase, setPassphrase] = useState("");
   const [email, setEmail] = useState("");
   const [signedInAs, setSignedInAs] = useState<string | null>(null);
@@ -236,7 +238,7 @@ export default function SettingsPage() {
                 onClick={async () => {
                   await store.wipeData();
                   setConfirmWipe(false);
-                  window.location.href = "/onboarding";
+                  router.replace("/onboarding");
                 }}
               >
                 Yes, delete it all
