@@ -53,7 +53,6 @@ export function assessIndependence(input: IndependenceInput): IndependenceAssess
   const readySkills = states
     .filter((s) => s.mastery >= READY_MASTERY && s.masteryUncertainty <= READY_UNCERTAINTY && s.successEvidence >= READY_SUCCESS_EVIDENCE)
     .map((s) => s.skillId);
-  const readySet = new Set(readySkills);
   const trainedStates = states.filter((s) => s.attemptCount > 0);
   const trainedCount = input.trained?.length ?? trainedStates.length;
 
