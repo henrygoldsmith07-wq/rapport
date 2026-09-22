@@ -13,14 +13,33 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     Promise.all([
       self.skipWaiting(),
-      caches.open(CACHE_NAME).then((cache) =>
-        fetch(scopeRoot, { cache: "reload" })
-          .then((response) => {
-            if (response.ok) return cache.put(scopeRoot, response);
-            return undefined;
-          })
-          .catch(() => undefined),
-      ),
+      caches.open(CACHE_NAME).then(async (cache) => {
+        try {
+          const response = await fetch(scopeRoot, { cache: "reload" });
+          if (!response.ok) return;
+
+          await cache.put(scopeRoot, response.clone());
+
+          const html = await response.text();
+          const assetUrls = Array.from(
+            html.matchAll(/(?:src|href)=["']([^"']+)["']/g),
+            (match) => match[1],
+          )
+            .filter((value) => value && value.includes("/_next/static/"))
+            .map((value) => new URL(value, scopeRoot).toString())
+            .filter((value) => new URL(value).origin === self.location.origin);
+
+          await Promise.allSettled(
+            [...new Set(assetUrls)].map(async (assetUrl) => {
+              const asset = await fetch(assetUrl, { cache: "reload" });
+              if (asset.ok) await cache.put(assetUrl, asset);
+            }),
+          );
+        } catch {
+          // First install can still complete if the network disappears halfway
+          // through; runtime caching will fill any missing pieces later.
+        }
+      }),
     ]),
   );
 });
