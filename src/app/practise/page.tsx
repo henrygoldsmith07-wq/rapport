@@ -55,7 +55,10 @@ export default function PractisePage() {
 
   const focusSkillId = store.todayPlan?.session.focusSkillId;
   const focusState = store.states.find((item) => item.skillId === focusSkillId);
-  const recentScenarioIds = store.simulations.slice(-6).map((simulation) => simulation.scenarioId);
+  const recentScenarioIds = store.simulations
+    .filter((simulation) => simulation.endedAt)
+    .slice(-6)
+    .map((simulation) => simulation.scenarioId);
   const scenarioLibrary = [
     ...SCENARIOS,
     ...savedScenarios.filter((scenario) => !SCENARIOS.some((builtIn) => builtIn.id === scenario.id)),
