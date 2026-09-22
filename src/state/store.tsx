@@ -41,6 +41,7 @@ import * as repo from "@/data/repository";
 import { LOCAL_USER_ID } from "@/data/repository";
 import { useNow } from "@/state/clock";
 import { publishRapportPulseHistory, setRapportPulseOptIn } from "@/data/pulse-history";
+import { clearOnboardingDraft } from "@/data/local-drafts";
 
 // ---------------------------------------------------------------------------
 // One store for the whole app.
@@ -726,6 +727,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     // in localStorage, outside the IndexedDB wipe, and a surviving flag would
     // silently re-publish a fresh mirror without ever asking again.
     setRapportPulseOptIn(false);
+    clearOnboardingDraft();
     setUser(null);
     setStates([]);
     setEvents([]);
