@@ -129,7 +129,7 @@ describe("blinded realism rating pack", () => {
 
   it("handles an empty response set without NaN", () => {
     const labelled = [{ condition: "deterministic", transcriptText: "X" }];
-    const { pack, key } = buildBlindedRatingPack("pack-3", labelled);
+    const { key } = buildBlindedRatingPack("pack-3", labelled);
     const aggregated = aggregateRatings(key, []);
     expect(aggregated[0]?.overallMean).toBeNull();
     void simulateSession;
