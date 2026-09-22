@@ -115,12 +115,7 @@ export default function OnboardingPage() {
         { ...assessment, answers: [...assessment.answers, { questionId: "goal-statement", value: statement }] },
         statement,
       );
-      try {
-        sessionStorage.removeItem(ONBOARDING_DRAFT_KEY);
-      } catch {
-        // The durable IndexedDB save already succeeded; draft cleanup is not
-        // allowed to turn that success into a false onboarding failure.
-      }
+      clearOnboardingDraft();
       router.replace("/");
     } catch {
       setSaveError("Rapport could not save your setup on this device. Check site storage, then try again.");
