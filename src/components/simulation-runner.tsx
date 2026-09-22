@@ -61,7 +61,7 @@ const HINTS: Record<string, string[]> = {
 };
 
 export function SimulationRunner({
-  scenario,
+  scenario: initialScenario,
   assistLevel: initialAssistLevel,
   difficulty: initialDifficulty,
 }: {
@@ -71,12 +71,13 @@ export function SimulationRunner({
   difficulty: number;
 }) {
   const store = useStore();
+  const [scenario, setScenario] = useState(initialScenario);
   // Difficulty and assistance are fixed at the moment the conversation begins.
   // Finishing one updates the user's difficulty tolerance, and letting that
   // flow back in mid-session would change the exercise underneath them — and,
   // when it fed a React key, discard the transcript and the feedback with it.
-  const [difficulty] = useState(initialDifficulty);
-  const [assistLevel] = useState(initialAssistLevel);
+  const [difficulty, setDifficulty] = useState(initialDifficulty);
+  const [assistLevel, setAssistLevel] = useState(initialAssistLevel);
   const [turns, setTurns] = useState<SimulationTurn[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -136,6 +137,9 @@ export function SimulationRunner({
         if (!unfinished) return;
 
         setIdentity({ startedAt: unfinished.startedAt, simulationId: unfinished.id });
+        setScenario(unfinished.scenario);
+        setDifficulty(unfinished.deliveredDifficulty);
+        setAssistLevel(unfinished.assistLevel);
         setTurns(unfinished.turns);
         setVoiceMetrics(unfinished.turns.flatMap((turn) => (turn.voice ? [turn.voice] : [])));
         memories.current = rebuildMemory(unfinished);
