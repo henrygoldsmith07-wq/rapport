@@ -2,7 +2,7 @@ import { openDB } from "idb";
 import type { DBSchema, IDBPDatabase } from "idb";
 import { SCORING_MODEL_VERSION, recomputeStates } from "@/domain/events";
 import type { DomainEvent } from "@/domain/events";
-import { mergeEventLogs, mergeWithTombstones } from "@/domain/event-merge";
+import { mergeEventLogs } from "@/domain/event-merge";
 import { emptyHumanEvidence } from "@/domain/human-evidence";
 import type { HumanEvidenceState } from "@/domain/human-evidence";
 import { redact, shouldRedact } from "@/domain/reflection";
@@ -567,7 +567,6 @@ export async function mergeImport(
 
   const { merged } = mergeEventLogs(localEvents, payload.events);
 
-  type Item = { id: Id; updatedAt?: string };
   const tombstonedAt = new Map<string, string>();
   for (const t of payload.tombstones ?? []) tombstonedAt.set(`${t.collection}:${t.id}`, t.deletedAt);
   const newerWins = <T extends { id: Id }>(local: T[], remote: T[]): T[] => {
@@ -595,7 +594,14 @@ export async function mergeImport(
     evaluations: newerWins(localEvaluations, payload.snapshot.evaluations),
     attempts: newerWins(localAttempts, payload.snapshot.challengeAttempts),
     reflections: newerWins(localReflections, payload.snapshot.reflections),
-    signals: newerWins(localSignals.map((s) => ({ ...s, id: s.reflectionId })), payload.snapshot.reflectionSignals.map((s) => ({ ...s, id: s.reflectionId }))).map(({ id: _signalId, ...rest }) => rest),
+    signals: newerWins(
+      localSignals.map((s) => ({ ...s, id: s.reflectionId })),
+      payload.snapshot.reflectionSignals.map((s) => ({ ...s, id: s.reflectionId })),
+    ).map((signal) => {
+      const rest = { ...signal } as typeof signal & { id?: Id };
+      delete rest.id;
+      return rest;
+    }),
     sessions: newerWins(localSessions, payload.snapshot.sessions),
     insights: newerWins(localInsights, payload.snapshot.insights),
     experiments: newerWins(localExperiments, payload.snapshot.experiments),
