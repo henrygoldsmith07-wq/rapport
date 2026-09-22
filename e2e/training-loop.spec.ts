@@ -189,7 +189,7 @@ test.describe("core training loop", () => {
 
     await page.goto("/settings");
     const downloadPromise = page.waitForEvent("download");
-    await page.getByRole("button", { name: /Export everything/ }).click();
+    await page.getByRole("button", { name: /Export personal backup/ }).click();
     const download = await downloadPromise;
     const path = await download.path();
     expect(path).not.toBeNull();
@@ -228,7 +228,7 @@ test.describe("core training loop", () => {
     await expect(page.getByRole("switch", { name: /improve models/ })).toHaveAttribute("aria-checked", "false");
 
     const downloadPromise = page.waitForEvent("download");
-    await page.getByRole("button", { name: /Export everything/ }).click();
+    await page.getByRole("button", { name: /Export personal backup/ }).click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toContain("rapport-export");
     const path = await download.path();
