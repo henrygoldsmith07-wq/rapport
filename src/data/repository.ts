@@ -48,6 +48,7 @@ export const CORPUS_BENCHMARK_META_KEY = "corpusBenchmark";
 export const BENCHMARK_CONSENT_KEY = "benchmarkConsent";
 const DB_NAME = "rapport";
 const LEARNED_RETENTION_KEY = "learnedRetention.v1";
+const DAILY_FOCUS_KEY = "dailyFocus.v1";
 const DELETION_TOMBSTONES_KEY = "deletionTombstones.v1";
 
 /** Write an out-of-line-keyed meta row (used by migration fixtures too). */
@@ -222,6 +223,19 @@ export async function getPreference(): Promise<Preference> {
 export async function savePreference(preference: Preference): Promise<void> {
   const database = await db();
   await database.put("meta", preference, "preference");
+}
+
+export async function getDailyFocusOverride(date: string): Promise<Id | null> {
+  const database = await db();
+  const stored = (await database.get("meta", DAILY_FOCUS_KEY)) as
+    | { skillId?: Id; date?: string }
+    | undefined;
+  return stored?.date === date && stored.skillId ? stored.skillId : null;
+}
+
+export async function saveDailyFocusOverride(skillId: Id, date: string): Promise<void> {
+  const database = await db();
+  await database.put("meta", { skillId, date }, DAILY_FOCUS_KEY);
 }
 
 /**
