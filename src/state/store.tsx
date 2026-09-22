@@ -131,6 +131,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // that contains it), and both would otherwise read the same stale closure
   // and unlock the same milestone twice.
   const achievementsRef = useRef<Achievement[]>([]);
+  const challengeAssignmentRef = useRef<Promise<ChallengeAttempt> | null>(null);
   const [focusOverride, setFocusOverride] = useState<Id | null>(null);
 
   const load = useCallback(async () => {
@@ -488,44 +489,59 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return evaluation;
   }, [applyEvent, todayPlan]);
 
-  const assignChallenge = useCallback<StoreValue["assignChallenge"]>(async (skillId) => {
-    const history = await repo.all("attempts").catch(() => attempts);
-    const existing = activeChallengeAttempt(history);
-    if (existing) return existing;
+  const assignChallenge = useCallback<StoreValue["assignChallenge"]>((skillId) => {
+    if (challengeAssignmentRef.current) return challengeAssignmentRef.current;
 
-    const at = new Date().toISOString();
-    const state = states.find((item) => item.skillId === skillId);
-    const selection = selectChallenge(
-      skillId,
-      state ?? {
-        userId: LOCAL_USER_ID,
+    const task = (async () => {
+      const history = await repo.all("attempts").catch(() => attempts);
+      const existing = activeChallengeAttempt(history);
+      if (existing) return existing;
+
+      const at = new Date().toISOString();
+      const state = states.find((item) => item.skillId === skillId);
+      const selection = selectChallenge(
         skillId,
-        mastery: 0.4,
-        masteryUncertainty: 0.3,
-        confidence: 0.4,
-        confidenceUncertainty: 0.3,
-        attemptCount: 0,
-        successEvidence: 0,
-        difficultyTolerance: 2,
-        retentionEstimate: 0.5,
-        updatedAt: at,
+        state ?? {
+          userId: LOCAL_USER_ID,
+          skillId,
+          mastery: 0.4,
+          masteryUncertainty: 0.3,
+          confidence: 0.4,
+          confidenceUncertainty: 0.3,
+          attemptCount: 0,
+          successEvidence: 0,
+          difficultyTolerance: 2,
+          retentionEstimate: 0.5,
+          updatedAt: at,
+        },
+        history,
+        preference.contexts,
+        todayPlan?.challenge?.challenge.behaviour,
+      );
+      const attempt: ChallengeAttempt = {
+        id: `attempt.${at}`,
+        userId: LOCAL_USER_ID,
+        challengeId: selection.challenge.id,
+        challenge: selection.challenge,
+        assignedAt: at,
+        reminderAt: at,
+      };
+      await repo.put("attempts", attempt);
+      if (selection.challenge.generated) await repo.put("challenges", selection.challenge);
+      setAttempts((current) => [...current.filter((item) => item.id !== attempt.id), attempt]);
+      return attempt;
+    })();
+
+    challengeAssignmentRef.current = task;
+    void task.then(
+      () => {
+        if (challengeAssignmentRef.current === task) challengeAssignmentRef.current = null;
       },
-      history,
-      preference.contexts,
-      todayPlan?.challenge?.challenge.behaviour,
+      () => {
+        if (challengeAssignmentRef.current === task) challengeAssignmentRef.current = null;
+      },
     );
-    const attempt: ChallengeAttempt = {
-      id: `attempt.${at}`,
-      userId: LOCAL_USER_ID,
-      challengeId: selection.challenge.id,
-      challenge: selection.challenge,
-      assignedAt: at,
-      reminderAt: at,
-    };
-    await repo.put("attempts", attempt);
-    if (selection.challenge.generated) await repo.put("challenges", selection.challenge);
-    setAttempts((current) => [...current, attempt]);
-    return attempt;
+    return task;
   }, [states, attempts, preference.contexts, todayPlan]);
 
   const completeChallenge = useCallback<StoreValue["completeChallenge"]>(async (attemptId, input) => {
