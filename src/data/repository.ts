@@ -2,7 +2,7 @@ import { openDB } from "idb";
 import type { DBSchema, IDBPDatabase } from "idb";
 import { SCORING_MODEL_VERSION, recomputeStates } from "@/domain/events";
 import type { DomainEvent } from "@/domain/events";
-import { mergeEventLogs, mergeWithTombstones } from "@/domain/event-merge";
+import { mergeEventLogs, mergeWithTombstones, type DeletionTombstone } from "@/domain/event-merge";
 import { emptyHumanEvidence } from "@/domain/human-evidence";
 import type { HumanEvidenceState } from "@/domain/human-evidence";
 import { redact, shouldRedact } from "@/domain/reflection";
@@ -48,12 +48,33 @@ export const CORPUS_BENCHMARK_META_KEY = "corpusBenchmark";
 export const BENCHMARK_CONSENT_KEY = "benchmarkConsent";
 const DB_NAME = "rapport";
 const LEARNED_RETENTION_KEY = "learnedRetention.v1";
+const DELETION_TOMBSTONES_KEY = "deletionTombstones.v1";
+const MAX_DELETION_TOMBSTONES = 2000;
 
 /** Write an out-of-line-keyed meta row (used by migration fixtures too). */
 export async function putMeta(key: string, value: unknown): Promise<void> {
   const database = await db();
   await database.put("meta", value as never, key);
 }
+
+function compactTombstones(tombstones: DeletionTombstone[]): DeletionTombstone[] {
+  const latest = new Map<string, DeletionTombstone>();
+  for (const tombstone of tombstones) {
+    const key = `${tombstone.collection}:${tombstone.id}`;
+    const previous = latest.get(key);
+    if (!previous || tombstone.deletedAt > previous.deletedAt) latest.set(key, tombstone);
+  }
+  return [...latest.values()]
+    .sort((a, b) => b.deletedAt.localeCompare(a.deletedAt))
+    .slice(0, MAX_DELETION_TOMBSTONES);
+}
+
+export async function getDeletionTombstones(): Promise<DeletionTombstone[]> {
+  const database = await db();
+  const stored = (await database.get("meta", DELETION_TOMBSTONES_KEY)) as DeletionTombstone[] | undefined;
+  return compactTombstones(stored ?? []);
+}
+
 const EVALUATOR_CAPABILITIES_KEY = "evaluatorCapabilities.v1";
 
 /** In-process cache of fitted per-skill half-lives (see calibration-study). */
@@ -471,6 +492,7 @@ export interface ImportPayload {
   events: DomainEvent[];
   humanEvidence?: HumanEvidenceState;
   meta?: BackupMeta;
+  tombstones?: DeletionTombstone[];
 }
 
 const SNAPSHOT_ARRAY_FIELDS = [
@@ -539,6 +561,26 @@ export function parseImportPayload(value: unknown): ImportPayload {
     throw new Error("The backup has an invalid human-evidence workspace.");
   }
 
+  let tombstones: DeletionTombstone[] | undefined;
+  if (value.tombstones !== undefined) {
+    if (!Array.isArray(value.tombstones)) throw new Error("The backup has invalid deletion history.");
+    tombstones = value.tombstones.map((tombstone) => {
+      if (
+        !recordLike(tombstone) ||
+        typeof tombstone.collection !== "string" ||
+        typeof tombstone.id !== "string" ||
+        typeof tombstone.deletedAt !== "string"
+      ) {
+        throw new Error("The backup contains an invalid deletion record.");
+      }
+      return {
+        collection: tombstone.collection,
+        id: tombstone.id,
+        deletedAt: tombstone.deletedAt,
+      };
+    });
+  }
+
   let meta: BackupMeta | undefined;
   if (value.meta !== undefined) {
     if (!recordLike(value.meta)) throw new Error("The backup has invalid metadata.");
@@ -566,6 +608,7 @@ export function parseImportPayload(value: unknown): ImportPayload {
       ? {}
       : { humanEvidence: value.humanEvidence as unknown as HumanEvidenceState }),
     ...(meta ? { meta } : {}),
+    ...(tombstones ? { tombstones: compactTombstones(tombstones) } : {}),
   };
 }
 
@@ -577,13 +620,15 @@ export async function exportAll(now: string): Promise<{
   events: DomainEvent[];
   humanEvidence: HumanEvidenceState;
   meta: BackupMeta;
+  tombstones: DeletionTombstone[];
 }> {
-  const [data, events, humanEvidence, dismissed, evaluatorCapabilities] = await Promise.all([
+  const [data, events, humanEvidence, dismissed, evaluatorCapabilities, tombstones] = await Promise.all([
     snapshot(now),
     allEvents(),
     getHumanEvidence(),
     dismissedInsightIds(),
     getEvaluatorCapabilityConfig(),
+    getDeletionTombstones(),
   ]);
   return {
     exportedAt: now,
@@ -592,6 +637,7 @@ export async function exportAll(now: string): Promise<{
     events,
     humanEvidence,
     meta: { dismissedInsightIds: dismissed, evaluatorCapabilities },
+    tombstones,
   };
 }
 
