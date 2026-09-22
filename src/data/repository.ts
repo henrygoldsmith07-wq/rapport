@@ -49,7 +49,6 @@ export const BENCHMARK_CONSENT_KEY = "benchmarkConsent";
 const DB_NAME = "rapport";
 const LEARNED_RETENTION_KEY = "learnedRetention.v1";
 const DELETION_TOMBSTONES_KEY = "deletionTombstones.v1";
-const MAX_DELETION_TOMBSTONES = 2000;
 
 /** Write an out-of-line-keyed meta row (used by migration fixtures too). */
 export async function putMeta(key: string, value: unknown): Promise<void> {
@@ -64,9 +63,7 @@ function compactTombstones(tombstones: DeletionTombstone[]): DeletionTombstone[]
     const previous = latest.get(key);
     if (!previous || tombstone.deletedAt > previous.deletedAt) latest.set(key, tombstone);
   }
-  return [...latest.values()]
-    .sort((a, b) => b.deletedAt.localeCompare(a.deletedAt))
-    .slice(0, MAX_DELETION_TOMBSTONES);
+  return [...latest.values()].sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
 }
 
 export async function getDeletionTombstones(): Promise<DeletionTombstone[]> {
@@ -803,7 +800,7 @@ function mergeHumanEvidence(local: HumanEvidenceState, remote: HumanEvidenceStat
 }
 
 export async function mergeImport(
-  payload: ImportPayload & { tombstones?: { collection: string; id: Id; deletedAt: string }[] },
+  payload: ImportPayload,
   now: string,
 ): Promise<{ mergedEvents: number }> {
   const database = await db();
