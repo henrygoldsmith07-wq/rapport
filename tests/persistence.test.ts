@@ -106,6 +106,8 @@ describe("repository", () => {
   it("round-trips an export through import without dropping collection data", async () => {
     await repo.appendEvent(evidenceEvent, NOW);
     await repo.saveUser({ id: "local", displayName: "Test", createdAt: NOW, timezoneOffsetMinutes: 0 });
+    await repo.saveDismissedInsightIds(["insight.keep-dismissed"]);
+    await repo.saveEvaluatorCapabilityConfig({ semanticLite: true });
 
     const scenario = {
       id: "sc.saved",
@@ -184,6 +186,8 @@ describe("repository", () => {
     expect((await repo.all("attempts")).map((item) => item.id)).toContain("attempt.saved");
     expect((await repo.all("reflections")).map((item) => item.id)).toContain("reflection.saved");
     expect((await repo.all("sessions")).map((item) => item.id)).toContain("session.saved");
+    expect(await repo.dismissedInsightIds()).toEqual(["insight.keep-dismissed"]);
+    expect(await repo.getEvaluatorCapabilityConfig()).toEqual({ semanticLite: true });
   });
 
   it("rejects malformed backup envelopes before anything is restored", async () => {
