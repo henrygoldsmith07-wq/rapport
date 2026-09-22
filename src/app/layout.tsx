@@ -4,6 +4,7 @@ import { Nav } from "@/components/nav";
 import { StoreProvider } from "@/state/store";
 import { ThemeShell } from "@/components/theme-shell";
 import { DataWarning } from "@/components/data-warning";
+import { ServiceWorkerRegistration } from "@/components/service-worker-registration";
 
 export const metadata: Metadata = {
   title: "Rapport — social skills training",
@@ -28,6 +29,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <StoreProvider>
           <ThemeShell>
+            <ServiceWorkerRegistration basePath={process.env.APP_BASE_PATH || ""} />
             <a href="#main" className="skip-link">
               Skip to content
             </a>
