@@ -266,7 +266,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       evaluations,
       focusSkillId: focusOverride ?? existingSession?.focusSkillId,
     });
-    return built ? restoreSessionProgress(built, existingSession) : null;
+    const canRestore =
+      !focusOverride || !existingSession || focusOverride === existingSession.focusSkillId;
+    return built ? restoreSessionProgress(built, canRestore ? existingSession : undefined) : null;
   }, [ready, states, recommendationInput, simulations, attempts, evaluations, focusOverride, sessions, now]);
 
   // Insights and weekly reviews are derived from the event log rather than
