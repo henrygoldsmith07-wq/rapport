@@ -557,6 +557,21 @@ export function scenariosForSkill(skillId: Id): SimulationScenario[] {
   return SCENARIOS.filter((item) => item.skillIds.includes(skillId));
 }
 
+/** Most recent completed scenario ids by actual session time, never storage-key order. */
+export function recentCompletedScenarioIds(
+  simulations: readonly Simulation[],
+  limit: number,
+): Id[] {
+  return simulations
+    .filter((simulation) => simulation.endedAt)
+    .slice()
+    .sort((a, b) =>
+      (b.endedAt ?? b.startedAt).localeCompare(a.endedAt ?? a.startedAt),
+    )
+    .slice(0, Math.max(0, limit))
+    .map((simulation) => simulation.scenarioId);
+}
+
 export type ScenarioDifficultyBand = "any" | "approachable" | "moderate" | "challenging";
 
 export interface BrowseScenariosInput {
