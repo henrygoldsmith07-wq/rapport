@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { buildTrainingGuidance, challengeReminder } from "@/domain/training";
+import { activeChallengeAttempt, buildTrainingGuidance, challengeReminder } from "@/domain/training";
 import { focusHistoryFrom, recentEvidence } from "@/domain/events";
 import { getSkill } from "@/domain/skills";
 import { Badge, Button, Card, Evidence, Hedged } from "@/components/ui";
@@ -36,7 +36,7 @@ const [recording, setRecording] = useState(false);
     now,
     preferenceAssistLevel: store.preference.assistLevel,
   });
-  const openChallenge = store.attempts.find((attempt) => !attempt.completedAt && !attempt.skippedAt);
+  const openChallenge = activeChallengeAttempt(store.attempts);
   const reminder = openChallenge ? challengeReminder(openChallenge, now) : null;
 
   if (!guidance) return null;
