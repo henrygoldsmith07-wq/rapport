@@ -198,6 +198,45 @@ describe("repository", () => {
     expect((await repo.getUser())?.displayName).toBe("Keep me");
   });
 
+  it("merges synced human evidence and ordinary metadata without dropping local work", async () => {
+    const localEvidence = {
+      ...emptyHumanEvidence(),
+      raters: [{ id: "local-rater", displayName: "Local", role: "rater" as const, createdAt: NOW, active: true }],
+    };
+    await repo.saveHumanEvidence(localEvidence);
+    await repo.saveDismissedInsightIds(["local-dismissed"]);
+    await repo.saveEvaluatorCapabilityConfig({ semanticLite: false });
+
+    const exported = await repo.exportAll(NOW);
+    const remoteEvidence = {
+      ...emptyHumanEvidence(),
+      raters: [{ id: "remote-rater", displayName: "Remote", role: "rater" as const, createdAt: NOW, active: true }],
+    };
+
+    await repo.mergeImport(
+      {
+        snapshot: exported.snapshot,
+        events: exported.events,
+        humanEvidence: remoteEvidence,
+        meta: {
+          dismissedInsightIds: ["remote-dismissed"],
+          evaluatorCapabilities: { discourseAdjacency: true },
+        },
+      },
+      NOW,
+    );
+
+    expect((await repo.getHumanEvidence()).raters.map((item) => item.id).sort()).toEqual([
+      "local-rater",
+      "remote-rater",
+    ]);
+    expect((await repo.dismissedInsightIds()).sort()).toEqual(["local-dismissed", "remote-dismissed"]);
+    expect(await repo.getEvaluatorCapabilityConfig()).toEqual({
+      semanticLite: false,
+      discourseAdjacency: true,
+    });
+  });
+
   it("deletes everything irreversibly on wipe", async () => {
     await repo.appendEvent(evidenceEvent, NOW);
     await repo.put("reflections", {
