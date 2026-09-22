@@ -4,7 +4,9 @@ import { open, seal } from "./crypto";
 import type { SealedPayload } from "./crypto";
 import * as repo from "./repository";
 import type { DomainEvent } from "@/domain/events";
+import type { HumanEvidenceState } from "@/domain/human-evidence";
 import type { Snapshot } from "@/domain/types";
+import type { BackupMeta } from "./repository";
 
 // ---------------------------------------------------------------------------
 // Optional sync.
@@ -113,12 +115,20 @@ export async function pull(passphrase: string, now: string, options: { force?: b
     const decrypted = await open<{
       snapshot: Snapshot;
       events: DomainEvent[];
+      humanEvidence?: HumanEvidenceState;
+      meta?: BackupMeta;
       tombstones?: { collection: string; id: string; deletedAt: string }[];
     }>(row.payload, passphrase);
     // Event-level merge instead of whole-blob LWW: union the logs, dedupe by
     // content identity, recompute projections. Local-only events survive a pull.
     const result = await repo.mergeImport(
-      { snapshot: decrypted.snapshot, events: decrypted.events, humanEvidence: undefined, tombstones: decrypted.tombstones ?? [] },
+      {
+        snapshot: decrypted.snapshot,
+        events: decrypted.events,
+        humanEvidence: decrypted.humanEvidence,
+        meta: decrypted.meta,
+        tombstones: decrypted.tombstones ?? [],
+      },
       now,
     );
     return { status: "pulled", at: now, mergedEvents: result.mergedEvents };
