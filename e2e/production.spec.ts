@@ -6,36 +6,48 @@ import { test, expect } from "@playwright/test";
 test.describe("offline", () => {
   test("app shell renders from the client bundle with no network", async ({ page, context }) => {
     await page.goto("/");
+    await page.evaluate(async () => {
+      if (!("serviceWorker" in navigator)) throw new Error("Service workers are unavailable");
+      await navigator.serviceWorker.ready;
+    });
     await context.setOffline(true);
-    await page.reload();
-    await expect(page.getByRole("heading", { name: /Rapport|Today/i }).first()).toBeVisible();
-    await context.setOffline(false);
+    try {
+      await page.reload();
+      await expect(page.getByRole("heading", { name: /Rapport|Today/i }).first()).toBeVisible();
+    } finally {
+      await context.setOffline(false);
+    }
   });
 });
 
 test.describe("AI provider failures", () => {
   test("provider outage falls back to deterministic content", async ({ page }) => {
     await page.route("**/api/ai", (route) => route.abort("connectionrefused"));
-    await page.goto("/coach");
-    await page.getByLabel(/What is happening/i).fill("I freeze up in group conversations.");
-    await page.getByRole("button", { name: /ask/i }).click();
-    await expect(page.locator("text=/built-in|deterministic/i").first()).toBeVisible({ timeout: 20_000 });
+    try {
+      await page.goto("/coach");
+      await page.getByLabel(/What is happening/i).fill("I freeze up in group conversations.");
+      await page.getByRole("button", { name: /ask/i }).click();
+      await expect(page.locator("text=/built-in|deterministic/i").first()).toBeVisible({ timeout: 20_000 });
+    } finally {
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    }
   });
 
   test("malformed provider response falls back instead of crashing", async ({ page }) => {
-    await page.route("**/api/ai", async (route) => {
-      const response = await route.fetch();
-      const body = await response.text();
-      // Replace the whole envelope with garbage — schema validation must reject it.
-      await route.fulfill({ status: 200, contentType: "application/json", body: body.replace(/\{/, "[") });
-    });
-    await page.goto("/coach");
-    await page.getByLabel(/What is happening/i).fill("I freeze up in group conversations.");
-    await page.getByRole("button", { name: /ask/i }).click();
-    await expect(page.locator("body")).toContainText(/./); // renders *something*
-    const errors = [];
-    page.on("pageerror", (e) => errors.push(e));
-    expect(errors).toHaveLength(0);
+    const errors: Error[] = [];
+    page.on("pageerror", (error) => errors.push(error));
+    await page.route("**/api/ai", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: "[" }),
+    );
+    try {
+      await page.goto("/coach");
+      await page.getByLabel(/What is happening/i).fill("I freeze up in group conversations.");
+      await page.getByRole("button", { name: /ask/i }).click();
+      await expect(page.locator("body")).toContainText(/./);
+      expect(errors).toHaveLength(0);
+    } finally {
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    }
   });
 });
 
