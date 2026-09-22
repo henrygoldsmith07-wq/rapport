@@ -319,35 +319,6 @@ export interface RCTReport {
   verdictNote: string;
 }
 
-function bootstrapCI(
-  treatmentValues: number[],
-  controlValues: number[],
-  resamples = 3000,
-  seed = 42,
-): { low: number; high: number; significant: boolean } {
-  if (treatmentValues.length === 0 || controlValues.length === 0) return { low: null as never, high: null as never, significant: false };
-  let state = seed >>> 0;
-  const next = () => ((state = (state * 1664525 + 1013904223) >>> 0) / 4294967296);
-  const deltas: number[] = [];
-  for (let r = 0; r < resamples; r += 1) {
-    let st = 0; let sc = 0;
-    for (let i = 0; i < treatmentValues.length; i++) st += treatmentValues[Math.floor(next() * treatmentValues.length)]!;
-    for (let i = 0; i < controlValues.length; i++) sc += controlValues[Math.floor(next() * controlValues.length)]!;
-    deltas.push(st / treatmentValues.length - sc / controlValues.length);
-  }
-  deltas.sort((a, b) => a - b);
-  const low = deltas[Math.floor(resamples * 0.025)]!;
-  const high = deltas[Math.floor(resamples * 0.975)]!;
-  return { low, high, significant: !(low <= 0 && high >= 0) };
-}
-
-function extractNumeric(
-  records: ParticipantStudyRecord[],
-  extractor: (r: ParticipantStudyRecord) => number | null,
-): number[] {
-  return records.map(extractor).filter((v): v is number => v !== null);
-}
-
 export const RCT_PROTOCOL = {
   version: "2.0",
   arms: ["rapport", "active-control"] as const,
