@@ -597,9 +597,8 @@ export async function mergeImport(
     signals: newerWins(
       localSignals.map((s) => ({ ...s, id: s.reflectionId })),
       payload.snapshot.reflectionSignals.map((s) => ({ ...s, id: s.reflectionId })),
-    ).map((signal) => {
-      const rest = { ...signal } as typeof signal & { id?: Id };
-      delete rest.id;
+    ).map(({ id, ...rest }) => {
+      void id;
       return rest;
     }),
     sessions: newerWins(localSessions, payload.snapshot.sessions),
