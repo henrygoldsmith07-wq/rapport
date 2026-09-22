@@ -14,7 +14,7 @@ import { buildContext, newlyUnlocked } from "@/domain/gamification";
 import { applyUserCorrection } from "@/domain/mastery";
 import { extractSignals, performanceFromReflection, screenReflection } from "@/domain/reflection";
 import { todayIso } from "@/domain/scheduling";
-import { buildSession, markStepComplete } from "@/domain/session";
+import { buildSession, markStepComplete, restoreSessionProgress } from "@/domain/session";
 import type { SessionPlan } from "@/domain/session";
 import { buildWeeklyReview, weekStartFor } from "@/domain/weekly-review";
 import type {
@@ -251,15 +251,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const todayPlan = useMemo(() => {
     if (!ready || states.length === 0) return null;
-    return buildSession({
+    const date = todayIso(new Date(now));
+    const existingSession = sessions.find((session) => session.userId === LOCAL_USER_ID && session.date === date);
+    const built = buildSession({
       ...recommendationInput,
       userId: LOCAL_USER_ID,
+      date,
       recentScenarioIds: simulations.slice(-4).map((simulation) => simulation.scenarioId),
       challengeHistory: attempts,
       evaluations,
-      focusSkillId: focusOverride ?? undefined,
+      focusSkillId: focusOverride ?? existingSession?.focusSkillId,
     });
-  }, [ready, states, recommendationInput, simulations, attempts, evaluations, focusOverride]);
+    return built ? restoreSessionProgress(built, existingSession) : null;
+  }, [ready, states, recommendationInput, simulations, attempts, evaluations, focusOverride, sessions, now]);
 
   // Insights and weekly reviews are derived from the event log rather than
   // accumulated and stored. Two consequences, both wanted: they can never go
