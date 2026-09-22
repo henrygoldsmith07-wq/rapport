@@ -489,7 +489,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [applyEvent, todayPlan]);
 
   const assignChallenge = useCallback<StoreValue["assignChallenge"]>(async (skillId) => {
-    const existing = activeChallengeAttempt(attempts);
+    const history = await repo.all("attempts").catch(() => attempts);
+    const existing = activeChallengeAttempt(history);
     if (existing) return existing;
 
     const at = new Date().toISOString();
@@ -509,7 +510,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         retentionEstimate: 0.5,
         updatedAt: at,
       },
-      attempts,
+      history,
       preference.contexts,
       todayPlan?.challenge?.challenge.behaviour,
     );
@@ -607,7 +608,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     await repo.put("attempts", updated);
     setAttempts((current) => current.map((item) => (item.id === attemptId ? updated : item)));
     await applyEvent({ kind: "challenge-skipped", at, attemptId, skillId: attempt.challenge.skillId, reason });
-  }, [attempts, applyEvent]);
+
+    // "Not today" closes today's optional mission without treating it as a
+    // failed attempt. A swap is different: the replacement remains the active
+    // mission, so the daily stage stays open.
+    if (reason !== "swapped" && todayPlan) {
+      const closed = markStepComplete(
+        markStepComplete(todayPlan.session, "challenge", at),
+        "reflection",
+        at,
+      );
+      await repo.put("sessions", closed);
+      setSessions((current) => [...current.filter((item) => item.id !== closed.id), closed]);
+      if (closed.completedAt) {
+        await applyEvent({ kind: "session-completed", at, sessionId: closed.id, focusSkillId: closed.focusSkillId });
+      }
+    }
+  }, [attempts, applyEvent, todayPlan]);
 
   const swapChallenge = useCallback<StoreValue["swapChallenge"]>(async (attemptId) => {
     const attempt = attempts.find((item) => item.id === attemptId);
