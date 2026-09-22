@@ -655,7 +655,7 @@ export async function exportAll(now: string): Promise<{
  */
 export async function wipe(): Promise<void> {
   const database = await db();
-  const stores: (Collection | "meta" | "events" | "skillStates")[] = [
+  const stores = [
     "meta",
     "events",
     "skillStates",
@@ -674,10 +674,13 @@ export async function wipe(): Promise<void> {
     "exercises",
     "challenges",
     "scenarios",
-  ];
+  ] as const;
+  const tx = database.transaction(stores as never, "readwrite");
   for (const store of stores) {
-    await database.clear(store as never);
+    void tx.objectStore(store as never).clear();
   }
+  await tx.done;
+  learnedHalfLivesCache = null;
 }
 
 /** Delete one reflection and its derived signal. Available from the UI on every entry. */
