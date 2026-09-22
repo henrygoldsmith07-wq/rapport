@@ -69,6 +69,28 @@ test.describe("core training loop", () => {
     await expect(page.getByText(/Computed on your device/)).toBeVisible();
   });
 
+  test("unfinished practice resumes after a refresh", async ({ page }) => {
+    await completeOnboarding(page);
+
+    await page.getByRole("link", { name: "Practise" }).first().click();
+    await page.getByRole("button", { name: "Start" }).first().click();
+
+    const reply = page.getByLabel("Your reply");
+    const line = "How has your week been?";
+    await reply.fill(line);
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.locator('[role="log"]').getByText(line)).toBeVisible();
+
+    // The draft write is local and asynchronous. Give IndexedDB a moment to
+    // commit before simulating an accidental refresh.
+    await page.waitForTimeout(250);
+    await page.reload();
+
+    await expect(page.getByText("Resumed draft")).toBeVisible();
+    await expect(page.locator('[role="log"]').getByText(line)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Discard saved draft" })).toBeVisible();
+  });
+
   test("a real-world challenge can be taken, reflected on and recorded", async ({ page }) => {
     await completeOnboarding(page);
 
