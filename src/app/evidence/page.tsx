@@ -176,9 +176,15 @@ export default function EvidencePage() {
     );
   }
 
-  async function persist(next: HumanEvidenceState): Promise<void> {
-    setEvidence(next);
-    await repo.saveHumanEvidence(next);
+  async function persist(next: HumanEvidenceState): Promise<boolean> {
+    try {
+      await repo.saveHumanEvidence(next);
+      setEvidence(next);
+      return true;
+    } catch {
+      setNotice("Could not save this evidence on the device. Nothing was recorded; your form is still here to retry.");
+      return false;
+    }
   }
 
   async function addRater(): Promise<void> {
@@ -190,7 +196,7 @@ export default function EvidencePage() {
     const at = new Date().toISOString();
     const id = `rater:${slug(name)}:${Date.now()}`;
     const nextRater = { id, displayName: name, role: "rater" as const, createdAt: at, active: true };
-    await persist({ ...evidence, raters: [...evidence.raters, nextRater] });
+    if (!(await persist({ ...evidence, raters: [...evidence.raters, nextRater] }))) return;
     setSelectedRaterId(id);
     setRaterName("");
     setNotice("Rater added. Independent labels stay separate until adjudication.");
@@ -217,7 +223,7 @@ export default function EvidencePage() {
         reliable: true,
       }],
     };
-    await persist({ ...evidence, items: [...evidence.items, item] });
+    if (!(await persist({ ...evidence, items: [...evidence.items, item] }))) return;
     setSelectedItemId(item.id);
     setItemTitle("");
     setItemSystemEvidence("");
@@ -252,7 +258,7 @@ export default function EvidencePage() {
       ...(ratingNotes.trim() ? { notes: ratingNotes.trim() } : {}),
     };
     const next = reconcileDisagreements({ ...evidence, ratings: [...evidence.ratings, rating] }, 0.25, at);
-    await persist(next);
+    if (!(await persist(next))) return;
     await store.recordEvidenceEvent({
       kind: "human-rating-recorded",
       at,
@@ -291,7 +297,7 @@ export default function EvidencePage() {
         createdAt: at,
       },
     );
-    await persist(next);
+    if (!(await persist(next))) return;
     await store.recordEvidenceEvent({
       kind: "human-adjudication-completed",
       at,
@@ -320,7 +326,7 @@ export default function EvidencePage() {
       status: "planned" as const,
       plannedAt: at,
     };
-    await persist({ ...evidence, studies: [...evidence.studies, study] });
+    if (!(await persist({ ...evidence, studies: [...evidence.studies, study] }))) return;
     setOutcomeStudyId(study.id);
     setStudyTitle("");
     setStudyMeasure("");
@@ -350,7 +356,7 @@ export default function EvidencePage() {
     const studies = evidence.studies.map((study) =>
       study.id === outcomeStudyId && study.status === "planned" ? { ...study, status: "active" as const, startedAt: at } : study,
     );
-    await persist({ ...evidence, studies, outcomes: [...evidence.outcomes, outcome] });
+    if (!(await persist({ ...evidence, studies, outcomes: [...evidence.outcomes, outcome] }))) return;
     await store.recordEvidenceEvent({
       kind: "real-world-outcome-recorded",
       at,
