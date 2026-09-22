@@ -190,6 +190,20 @@ describe("repository", () => {
     expect(await repo.getEvaluatorCapabilityConfig()).toEqual({ semanticLite: true });
   });
 
+  it("accepts older backup envelopes that predate newer collection arrays", () => {
+    const parsed = repo.parseImportPayload({
+      snapshot: {
+        user: { id: "local", displayName: "Older backup", createdAt: NOW, timezoneOffsetMinutes: 0 },
+        preference: { ...repo.DEFAULT_PREFERENCE, userId: "local", updatedAt: NOW },
+      },
+      events: [],
+    });
+
+    expect(parsed.snapshot.savedScenarios).toEqual([]);
+    expect(parsed.snapshot.generatedChallenges).toEqual([]);
+    expect(parsed.snapshot.sessions).toEqual([]);
+  });
+
   it("rejects malformed backup envelopes before anything is restored", async () => {
     await repo.saveUser({ id: "local", displayName: "Keep me", createdAt: NOW, timezoneOffsetMinutes: 0 });
 
