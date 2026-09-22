@@ -5,6 +5,7 @@ import { useState } from "react";
 import { activeChallengeAttempt, buildTrainingGuidance, challengeReminder } from "@/domain/training";
 import { focusHistoryFrom, recentEvidence } from "@/domain/events";
 import { getSkill } from "@/domain/skills";
+import { recentCompletedScenarioIds } from "@/domain/scenarios";
 import { Badge, Button, Card, Evidence, Hedged } from "@/components/ui";
 import { useNow } from "@/state/clock";
 import { useStore } from "@/state/store";
@@ -29,10 +30,7 @@ const [recording, setRecording] = useState(false);
   const guidance = buildTrainingGuidance({
     skillId: focusSkillId,
     states: store.states,
-    recentScenarioIds: store.simulations
-      .filter((simulation) => simulation.endedAt)
-      .slice(-6)
-      .map((simulation) => simulation.scenarioId),
+    recentScenarioIds: recentCompletedScenarioIds(store.simulations, 6),
     recentPerformances: evidence.map((item) => item.performance),
     evaluations: store.evaluations,
     focusHistory: focusHistoryFrom(store.events, store.user?.timezoneOffsetMinutes ?? 0),
