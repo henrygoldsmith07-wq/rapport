@@ -15,7 +15,7 @@ export function ServiceWorkerRegistration({ basePath }: { basePath: string }) {
     const workerUrl = `${prefix}/sw.js`;
     const scope = prefix ? `${prefix}/` : "/";
 
-    void navigator.serviceWorker.register(workerUrl, { scope }).catch(() => {
+    void navigator.serviceWorker.register(workerUrl, { scope, updateViaCache: "none" }).catch(() => {
       // Offline support is an enhancement. A registration failure must not
       // block the local app or surface a misleading product error.
     });
