@@ -816,6 +816,7 @@ export async function mergeImport(
     localHumanEvidence,
     localDismissed,
     localCapabilities,
+    localTombstones,
   ] = await Promise.all([
     all("goals"),
     all("simulations"),
@@ -835,16 +836,21 @@ export async function mergeImport(
     getHumanEvidence(),
     dismissedInsightIds(),
     getEvaluatorCapabilityConfig(),
+    getDeletionTombstones(),
   ]);
 
   const { merged } = mergeEventLogs(localEvents, payload.events);
+  const mergedTombstones = compactTombstones([
+    ...localTombstones,
+    ...(payload.tombstones ?? []),
+  ]);
   const projectedStates = recomputeStates(LOCAL_USER_ID, merged, now);
   const mergeItems = <T extends { id: Id }>(collection: string, local: T[], remote: T[]): T[] =>
     mergeWithTombstones(
       local,
       remote,
       (item) => latestMutationAt(item),
-      (payload.tombstones ?? []).filter(
+      mergedTombstones.filter(
         (tombstone) => tombstone.collection === collection || tombstone.collection === "*",
       ),
     );
@@ -909,6 +915,7 @@ export async function mergeImport(
       EVALUATOR_CAPABILITIES_KEY,
     );
   }
+  void meta.put(mergedTombstones, DELETION_TOMBSTONES_KEY);
 
   await tx.done;
   learnedHalfLivesCache = null;
@@ -959,6 +966,9 @@ export async function importAll(payload: ImportPayload, now: string): Promise<vo
   if (payload.meta) {
     void meta.put(payload.meta.dismissedInsightIds, "dismissedInsights");
     void meta.put(payload.meta.evaluatorCapabilities, EVALUATOR_CAPABILITIES_KEY);
+  }
+  if (payload.tombstones) {
+    void meta.put(compactTombstones(payload.tombstones), DELETION_TOMBSTONES_KEY);
   }
 
   const eventsStore = tx.objectStore("events" as never);
