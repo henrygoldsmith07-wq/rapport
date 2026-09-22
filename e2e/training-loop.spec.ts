@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 
 // ---------------------------------------------------------------------------
@@ -174,6 +175,34 @@ test.describe("core training loop", () => {
     await expect(page.getByText(/Underlying skill:/)).toBeVisible();
     await expect(page.getByRole("heading", { name: "The technique" })).toBeVisible();
     await expect(page.getByRole("button", { name: /Practise this now|Open the skill/ }).first()).toBeVisible();
+  });
+
+  test("rapid mission assignment still creates only one open attempt", async ({ page }) => {
+    await completeOnboarding(page);
+
+    await page.getByRole("link", { name: "Coach" }).first().click();
+    await page.getByRole("button", { name: /My conversations keep dying/ }).click();
+    const assign = page.getByRole("button", { name: "Give me a real-world version" });
+    await assign.dblclick();
+
+    await expect(page.getByRole("button", { name: "Continue active mission" })).toBeVisible();
+
+    await page.goto("/settings");
+    const downloadPromise = page.waitForEvent("download");
+    await page.getByRole("button", { name: /Export everything/ }).click();
+    const download = await downloadPromise;
+    const path = await download.path();
+    expect(path).not.toBeNull();
+
+    const payload = JSON.parse(await readFile(path!, "utf8")) as {
+      snapshot: {
+        challengeAttempts: Array<{ completedAt?: string; skippedAt?: string; replacedByAttemptId?: string }>;
+      };
+    };
+    const open = payload.snapshot.challengeAttempts.filter(
+      (attempt) => !attempt.completedAt && !attempt.skippedAt && !attempt.replacedByAttemptId,
+    );
+    expect(open).toHaveLength(1);
   });
 
   test("the coach refuses a manipulation request and says why", async ({ page }) => {
