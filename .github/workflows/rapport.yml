@@ -47,7 +47,7 @@ jobs:
         run: npm run build
 
       - name: Dependency audit (fail on high+)
-        run: npm audit --audit-level=high --omit=dev || echo "::warning::npm audit found vulnerabilities"
+        run: npm audit --audit-level=high --omit=dev
 
       - name: Verify security headers config
         run: node scripts/check-security-headers.mjs
