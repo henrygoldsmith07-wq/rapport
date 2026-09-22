@@ -2,7 +2,7 @@ import { openDB } from "idb";
 import type { DBSchema, IDBPDatabase } from "idb";
 import { SCORING_MODEL_VERSION, recomputeStates } from "@/domain/events";
 import type { DomainEvent } from "@/domain/events";
-import { mergeEventLogs } from "@/domain/event-merge";
+import { mergeEventLogs, mergeWithTombstones } from "@/domain/event-merge";
 import { emptyHumanEvidence } from "@/domain/human-evidence";
 import type { HumanEvidenceState } from "@/domain/human-evidence";
 import { redact, shouldRedact } from "@/domain/reflection";
@@ -769,44 +769,41 @@ export async function mergeImport(
 
   const { merged } = mergeEventLogs(localEvents, payload.events);
   const projectedStates = recomputeStates(LOCAL_USER_ID, merged, now);
-  const newerWins = <T extends { id: Id }>(local: T[], remote: T[]): T[] => {
-    const remoteById = new Map(remote.map((item) => [item.id, item]));
-    const out: T[] = [];
-    for (const item of local) {
-      const remoteItem = remoteById.get(item.id);
-      if (!remoteItem) { out.push(item); continue; }
-      const lt = latestMutationAt(item);
-      const rt = latestMutationAt(remoteItem);
-      out.push(rt > lt ? remoteItem : item);
-    }
-    for (const remoteItem of remote) if (!local.some((l) => l.id === remoteItem.id)) out.push(remoteItem);
-    return out;
-  };
+  const mergeItems = <T extends { id: Id }>(collection: string, local: T[], remote: T[]): T[] =>
+    mergeWithTombstones(
+      local,
+      remote,
+      (item) => latestMutationAt(item),
+      (payload.tombstones ?? []).filter(
+        (tombstone) => tombstone.collection === collection || tombstone.collection === "*",
+      ),
+    );
 
   // Write phase: everything is prepared above, so this block never awaits.
   const mergedItemsByStore: Record<string, unknown[]> = {
     events: merged.map((event, index) => ({ ...event, id: `${event.at}.${(index + 1).toString(36)}` })),
-    goals: newerWins(localGoals, payload.snapshot.goals),
-    simulations: newerWins(localSimulations, payload.snapshot.simulations),
-    evaluations: newerWins(localEvaluations, payload.snapshot.evaluations),
-    attempts: newerWins(localAttempts, payload.snapshot.challengeAttempts),
-    reflections: newerWins(localReflections, payload.snapshot.reflections),
-    signals: newerWins(
+    goals: mergeItems("goals", localGoals, payload.snapshot.goals),
+    simulations: mergeItems("simulations", localSimulations, payload.snapshot.simulations),
+    evaluations: mergeItems("evaluations", localEvaluations, payload.snapshot.evaluations),
+    attempts: mergeItems("attempts", localAttempts, payload.snapshot.challengeAttempts),
+    reflections: mergeItems("reflections", localReflections, payload.snapshot.reflections),
+    signals: mergeItems(
+      "signals",
       localSignals.map((s) => ({ ...s, id: s.reflectionId })),
       payload.snapshot.reflectionSignals.map((s) => ({ ...s, id: s.reflectionId })),
     ).map(({ id, ...rest }) => {
       void id;
       return rest;
     }),
-    sessions: newerWins(localSessions, payload.snapshot.sessions),
-    insights: newerWins(localInsights, payload.snapshot.insights),
-    experiments: newerWins(localExperiments, payload.snapshot.experiments),
-    observations: newerWins(localObservations, payload.snapshot.observations),
-    reviews: newerWins(localReviews, payload.snapshot.reviews),
-    achievements: newerWins(localAchievements, payload.snapshot.achievements),
-    exercises: newerWins(localExercises, payload.snapshot.generatedExercises),
-    challenges: newerWins(localChallenges, payload.snapshot.generatedChallenges),
-    scenarios: newerWins(localScenarios, payload.snapshot.savedScenarios),
+    sessions: mergeItems("sessions", localSessions, payload.snapshot.sessions),
+    insights: mergeItems("insights", localInsights, payload.snapshot.insights),
+    experiments: mergeItems("experiments", localExperiments, payload.snapshot.experiments),
+    observations: mergeItems("observations", localObservations, payload.snapshot.observations),
+    reviews: mergeItems("reviews", localReviews, payload.snapshot.reviews),
+    achievements: mergeItems("achievements", localAchievements, payload.snapshot.achievements),
+    exercises: mergeItems("exercises", localExercises, payload.snapshot.generatedExercises),
+    challenges: mergeItems("challenges", localChallenges, payload.snapshot.generatedChallenges),
+    scenarios: mergeItems("scenarios", localScenarios, payload.snapshot.savedScenarios),
   };
 
   const tx = database.transaction(["events","skillStates","meta","goals","simulations","evaluations","attempts","reflections","signals","sessions","insights","experiments","observations","reviews","achievements","exercises","challenges","scenarios"] as never, "readwrite");
