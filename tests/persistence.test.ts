@@ -108,6 +108,11 @@ describe("repository", () => {
     await repo.saveUser({ id: "local", displayName: "Test", createdAt: NOW, timezoneOffsetMinutes: 0 });
     await repo.saveDismissedInsightIds(["insight.keep-dismissed"]);
     await repo.saveEvaluatorCapabilityConfig({ semanticLite: true });
+    await repo.putMeta("learnedRetention.v1", {
+      halfLives: { "conv.follow-up": 19 },
+      pooled: 16,
+      fittedAt: "2026-03-19T12:00:00.000Z",
+    });
 
     const scenario = {
       id: "sc.saved",
@@ -188,6 +193,11 @@ describe("repository", () => {
     expect((await repo.all("sessions")).map((item) => item.id)).toContain("session.saved");
     expect(await repo.dismissedInsightIds()).toEqual(["insight.keep-dismissed"]);
     expect(await repo.getEvaluatorCapabilityConfig()).toEqual({ semanticLite: true });
+    expect(await repo.getLearnedRetentionMeta()).toEqual({
+      halfLives: { "conv.follow-up": 19 },
+      pooled: 16,
+      fittedAt: "2026-03-19T12:00:00.000Z",
+    });
   });
 
   it("accepts older backup envelopes that predate newer collection arrays", () => {
