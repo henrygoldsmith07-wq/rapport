@@ -49,8 +49,12 @@ export default function OnboardingPage() {
         }
       }
     } catch {
-      // A corrupt session draft should never block onboarding.
-      sessionStorage.removeItem(ONBOARDING_DRAFT_KEY);
+      // A corrupt or unavailable session store should never block onboarding.
+      try {
+        sessionStorage.removeItem(ONBOARDING_DRAFT_KEY);
+      } catch {
+        // Best-effort recovery only.
+      }
     } finally {
       setDraftReady(true);
     }
@@ -110,7 +114,12 @@ export default function OnboardingPage() {
         { ...assessment, answers: [...assessment.answers, { questionId: "goal-statement", value: statement }] },
         statement,
       );
-      sessionStorage.removeItem(ONBOARDING_DRAFT_KEY);
+      try {
+        sessionStorage.removeItem(ONBOARDING_DRAFT_KEY);
+      } catch {
+        // The durable IndexedDB save already succeeded; draft cleanup is not
+        // allowed to turn that success into a false onboarding failure.
+      }
       router.replace("/");
     } catch {
       setSaveError("Rapport could not save your setup on this device. Check site storage, then try again.");
