@@ -60,8 +60,23 @@ const [assigning, setAssigning] = useState(false);
   const state = states.find((item) => item.skillId === todayPlan.session.focusSkillId);
   const summary = homeSummary(todayPlan, state);
   const skill = getSkill(todayPlan.session.focusSkillId);
-  const openAttempt = attempts.find((item) => !item.completedAt && !item.skippedAt);
+  const completedKinds = new Set(
+    todayPlan.session.steps.filter((step) => step.completedAt).map((step) => step.kind),
+  );
+  const lessonDone = completedKinds.has("lesson");
+  const simulationDone = completedKinds.has("simulation");
+  const challengeDone = completedKinds.has("challenge");
+  const reflectionDone = completedKinds.has("reflection");
+  const openAttempt = attempts.find(
+    (item) =>
+      !item.completedAt &&
+      !item.skippedAt &&
+      item.challenge.skillId === todayPlan.session.focusSkillId,
+  );
   const reminder = openAttempt ? challengeReminder(openAttempt, now) : null;
+  const remainingMinutes = todayPlan.session.steps
+    .filter((step) => !step.completedAt)
+    .reduce((sum, step) => sum + step.estimatedMinutes, 0);
   const streak = consistency(store.events, new Date().toISOString(), 28, store.user?.timezoneOffsetMinutes ?? 0);
 
   const startChallenge = async () => {
@@ -81,7 +96,7 @@ const [assigning, setAssigning] = useState(false);
     <>
       <PageHeader
         title="Today"
-        subtitle={`${estimatedMinutes(todayPlan.session)} min practice · ${todayPlan.challenge ? "1 real-world mission" : "no mission today"}${streak.currentStreak > 0 ? ` · ${streak.currentStreak}-day streak` : ""}`}
+        subtitle={`${remainingMinutes === estimatedMinutes(todayPlan.session) ? `${remainingMinutes} min practice` : `${remainingMinutes} min left`} · ${todayPlan.challenge ? "1 real-world mission" : "no mission today"}${streak.currentStreak > 0 ? ` · ${streak.currentStreak}-day streak` : ""}`}
       />
 
       {/* Stage 1 — LEARN */}
@@ -89,6 +104,7 @@ const [assigning, setAssigning] = useState(false);
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone="accent">1 · Learn</Badge>
           {todayPlan.trainingStage ? <Badge>{todayPlan.trainingStage.label}</Badge> : null}
+          {lessonDone ? <Badge tone="accent"><Check size={12} aria-hidden="true" /> Learned today</Badge> : null}
           {state && state.attemptCount > 0 ? <Badge>{stateFor(state.mastery)}</Badge> : <Badge>New</Badge>}
         </div>
         <h2 className="mt-3 text-xl font-semibold tracking-tight">{summary.practising}</h2>
@@ -100,7 +116,7 @@ const [assigning, setAssigning] = useState(false);
         ) : null}
 
         <div className="mt-5 flex flex-wrap gap-2">
-          {todayPlan.lesson && !openLesson ? (
+          {todayPlan.lesson && !lessonDone && !openLesson ? (
             <Button onClick={() => setOpenLesson(true)}>
               {summary.next} <ArrowRight size={16} aria-hidden="true" />
             </Button>
@@ -117,7 +133,7 @@ const [assigning, setAssigning] = useState(false);
         </div>
       </Card>
 
-      {openLesson && todayPlan.lesson ? (
+      {openLesson && todayPlan.lesson && !lessonDone ? (
         <div className="mt-4">
           <LessonPanel
             lesson={todayPlan.lesson}
@@ -136,6 +152,7 @@ const [assigning, setAssigning] = useState(false);
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge>2 · Simulate</Badge>
+                {simulationDone ? <Badge tone="accent"><Check size={12} aria-hidden="true" /> Done today</Badge> : null}
                 <span className="text-xs" style={{ color: "var(--text-faint)" }}>preparation for the real thing</span>
               </div>
               <h3 className="mt-1.5 text-base font-semibold">{todayPlan.scenario.title}</h3>
@@ -150,7 +167,7 @@ const [assigning, setAssigning] = useState(false);
           </div>
           <div className="mt-4">
             <Link href={`/practise/${encodeURIComponent(todayPlan.scenario.id)}`}>
-              <Button variant="secondary">Open</Button>
+              <Button variant="secondary">{simulationDone ? "Practise again" : "Open"}</Button>
             </Link>
           </div>
         </Card>
@@ -161,6 +178,7 @@ const [assigning, setAssigning] = useState(false);
         <Card className="mt-4">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone="accent">3 · Use it for real</Badge>
+            {challengeDone && reflectionDone ? <Badge tone="accent"><Check size={12} aria-hidden="true" /> Logged today</Badge> : null}
             {todayPlan.challenge.challenge.behaviour ? (
               <Badge>{behaviourLabel(todayPlan.challenge.challenge.behaviour)}</Badge>
             ) : null}
@@ -169,41 +187,47 @@ const [assigning, setAssigning] = useState(false);
           <p className="mt-2 text-[15px] leading-relaxed">{todayPlan.challenge.objectiveText}</p>
           <Evidence items={todayPlan.challenge.challenge.completionCriteria} />
 
-          <div className="mt-4 flex flex-wrap gap-2">
-            {challengeAttemptId || openAttempt ? (
-              <Button onClick={() => setReflectingOn(challengeAttemptId ?? openAttempt?.id ?? null)}>
-                <Check size={16} aria-hidden="true" /> Log how it went
-              </Button>
-            ) : (
-              <Button onClick={() => void startChallenge()} disabled={assigning}>
-                {assigning ? "Assigning…" : "Take this one"}
-              </Button>
-            )}
-            {openAttempt ? (
-              <Button
-                variant="ghost"
-                onClick={async () => {
-                  const next = await store.swapChallenge(openAttempt.id);
-                  setChallengeAttemptId(next?.id ?? null);
-                }}
-              >
-                <RefreshCw size={15} aria-hidden="true" /> Swap
-              </Button>
-            ) : null}
-            {openAttempt ? (
-              <Button variant="ghost" onClick={() => store.skipChallenge(openAttempt.id, "not today")}>
-                <X size={15} aria-hidden="true" /> Not today
-              </Button>
-            ) : null}
-            {openAttempt && reminder ? (
-              <Button
-                variant="ghost"
-                onClick={() => void store.postponeChallenge(openAttempt.id, reminder.due ? 1 : 0)}
-              >
-                {reminder.due ? "Remind me tomorrow" : "Bring it back today"}
-              </Button>
-            ) : null}
-          </div>
+          {challengeDone && reflectionDone ? (
+            <p className="mt-4 text-sm" style={{ color: "var(--text-muted)" }}>
+              This mission is logged for today. The next daily plan will use what you recorded.
+            </p>
+          ) : (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {challengeAttemptId || openAttempt ? (
+                <Button onClick={() => setReflectingOn(challengeAttemptId ?? openAttempt?.id ?? null)}>
+                  <Check size={16} aria-hidden="true" /> Log how it went
+                </Button>
+              ) : (
+                <Button onClick={() => void startChallenge()} disabled={assigning}>
+                  {assigning ? "Assigning…" : "Take this one"}
+                </Button>
+              )}
+              {openAttempt ? (
+                <Button
+                  variant="ghost"
+                  onClick={async () => {
+                    const next = await store.swapChallenge(openAttempt.id);
+                    setChallengeAttemptId(next?.id ?? null);
+                  }}
+                >
+                  <RefreshCw size={15} aria-hidden="true" /> Swap
+                </Button>
+              ) : null}
+              {openAttempt ? (
+                <Button variant="ghost" onClick={() => store.skipChallenge(openAttempt.id, "not today")}>
+                  <X size={15} aria-hidden="true" /> Not today
+                </Button>
+              ) : null}
+              {openAttempt && reminder ? (
+                <Button
+                  variant="ghost"
+                  onClick={() => void store.postponeChallenge(openAttempt.id, reminder.due ? 1 : 0)}
+                >
+                  {reminder.due ? "Remind me tomorrow" : "Bring it back today"}
+                </Button>
+              ) : null}
+            </div>
+          )}
           {reminder ? (
             <p className="mt-3 text-xs" style={{ color: "var(--text-faint)" }}>
               {reminder.label}. {reminder.detail}
