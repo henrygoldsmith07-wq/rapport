@@ -196,13 +196,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (redacted > 0) setReflections(await repo.all("reflections"));
       }
       // Fit per-skill retention half-lives from realised performance so decay
-      // projections track observed forgetting, not the assumed curve. Runs
-      // before getSkillStates on cold start; failures are silent because the
-      // built-in curve remains a valid fallback.
+      // projections track observed forgetting, not the assumed curve. Fitting
+      // changes the projection inputs without changing the scoring-version
+      // stamp, so force a re-fold here instead of reading the cached states.
       try {
-        await repo.getSkillStates(now); // ensures projection + learned cache load
+        await repo.getSkillStates(now); // ensures any persisted learned cache is loaded first
         await repo.refreshLearnedRetention(now);
-        const refreshed = await repo.getSkillStates(now).catch(() => null);
+        const refreshed = await repo.refreshStates(now).catch(() => null);
         if (refreshed) setStates(refreshed);
       } catch {
         /* calibration is best-effort */
