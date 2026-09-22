@@ -216,7 +216,7 @@ test.describe("core training loop", () => {
     await expect(page.getByText(/Underlying skill:/)).toBeHidden();
   });
 
-  test("data can be exported and deleted from settings", async ({ page }) => {
+  test("data can be exported, deleted and restored on a fresh device", async ({ page }) => {
     await completeOnboarding(page);
     await page.goto("/settings");
 
@@ -227,13 +227,25 @@ test.describe("core training loop", () => {
     );
     await expect(page.getByRole("switch", { name: /improve models/ })).toHaveAttribute("aria-checked", "false");
 
-    const download = page.waitForEvent("download");
+    const downloadPromise = page.waitForEvent("download");
     await page.getByRole("button", { name: /Export everything/ }).click();
-    expect((await download).suggestedFilename()).toContain("rapport-export");
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toContain("rapport-export");
+    const path = await download.path();
+    expect(path).not.toBeNull();
 
     await page.getByRole("button", { name: "Delete everything" }).click();
     await page.getByRole("button", { name: "Yes, delete it all" }).click();
     await page.waitForURL("**/onboarding");
+
+    await page.getByRole("link", { name: "Restore it instead" }).click();
+    await page.waitForURL("**/settings");
+    await page.getByLabel("Select backup to restore").setInputFiles(path!);
+    await expect(page.getByText(/Restore rapport-export-/)).toBeVisible();
+    await page.getByRole("button", { name: "Restore this backup" }).click();
+
+    await page.waitForURL(/\/$/);
+    await expect(page.getByRole("heading", { name: "Today" })).toBeVisible();
   });
 });
 
