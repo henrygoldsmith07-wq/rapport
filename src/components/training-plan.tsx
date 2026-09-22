@@ -29,7 +29,10 @@ const [recording, setRecording] = useState(false);
   const guidance = buildTrainingGuidance({
     skillId: focusSkillId,
     states: store.states,
-    recentScenarioIds: store.simulations.slice(-6).map((simulation) => simulation.scenarioId),
+    recentScenarioIds: store.simulations
+      .filter((simulation) => simulation.endedAt)
+      .slice(-6)
+      .map((simulation) => simulation.scenarioId),
     recentPerformances: evidence.map((item) => item.performance),
     evaluations: store.evaluations,
     focusHistory: focusHistoryFrom(store.events, store.user?.timezoneOffsetMinutes ?? 0),
