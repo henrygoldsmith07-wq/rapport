@@ -507,6 +507,13 @@ describe("repository", () => {
     expect(recent?.wentWell).toBe("this week");
   });
 
+  it("persists an explicit focus only for the selected day", async () => {
+    await repo.saveDailyFocusOverride("asrt.no", "2026-03-20");
+
+    expect(await repo.getDailyFocusOverride("2026-03-20")).toBe("asrt.no");
+    expect(await repo.getDailyFocusOverride("2026-03-21")).toBeNull();
+  });
+
   it("persists dismissed insights rather than the insights themselves", async () => {
     expect(await repo.dismissedInsightIds()).toEqual([]);
     await repo.saveDismissedInsightIds(["insight.a"]);
