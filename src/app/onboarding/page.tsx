@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { ONBOARDING_QUESTIONS, buildInitialProfile, describeProfile } from "@/domain/assessment";
 import { Badge, Button, Card, Field, TextArea } from "@/components/ui";
@@ -21,6 +21,8 @@ import type { AssessmentAnswer } from "@/domain/types";
 // verdict.
 // ---------------------------------------------------------------------------
 
+const ONBOARDING_DRAFT_KEY = "rapport:onboarding-draft:v1";
+
 export default function OnboardingPage() {
   const store = useStore();
   const router = useRouter();
@@ -28,6 +30,44 @@ export default function OnboardingPage() {
   const [answers, setAnswers] = useState<Record<string, string[]>>({});
   const [statement, setStatement] = useState("");
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [draftReady, setDraftReady] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(ONBOARDING_DRAFT_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          index?: number;
+          answers?: Record<string, string[]>;
+          statement?: string;
+        };
+        if (parsed.answers && typeof parsed.answers === "object") setAnswers(parsed.answers);
+        if (typeof parsed.statement === "string") setStatement(parsed.statement);
+        if (typeof parsed.index === "number" && Number.isInteger(parsed.index)) {
+          setIndex(Math.min(Math.max(parsed.index, 0), ONBOARDING_QUESTIONS.length - 1));
+        }
+      }
+    } catch {
+      // A corrupt session draft should never block onboarding.
+      sessionStorage.removeItem(ONBOARDING_DRAFT_KEY);
+    } finally {
+      setDraftReady(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!draftReady) return;
+    try {
+      sessionStorage.setItem(
+        ONBOARDING_DRAFT_KEY,
+        JSON.stringify({ index, answers, statement }),
+      );
+    } catch {
+      // Session storage is only a recovery aid; IndexedDB remains the source of
+      // truth once onboarding is completed.
+    }
+  }, [answers, draftReady, index, statement]);
 
   const question = ONBOARDING_QUESTIONS[index];
   const isLast = index === ONBOARDING_QUESTIONS.length - 1;
@@ -62,12 +102,21 @@ export default function OnboardingPage() {
   };
 
   const finish = async () => {
+    if (saving) return;
     setSaving(true);
-    await store.completeOnboarding(
-      { ...assessment, answers: [...assessment.answers, { questionId: "goal-statement", value: statement }] },
-      statement,
-    );
-    router.replace("/");
+    setSaveError(null);
+    try {
+      await store.completeOnboarding(
+        { ...assessment, answers: [...assessment.answers, { questionId: "goal-statement", value: statement }] },
+        statement,
+      );
+      sessionStorage.removeItem(ONBOARDING_DRAFT_KEY);
+      router.replace("/");
+    } catch {
+      setSaveError("Rapport could not save your setup on this device. Check site storage, then try again.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   if (!question) return null;
@@ -149,6 +198,16 @@ export default function OnboardingPage() {
           </>
         )}
       </Card>
+
+      {saveError ? (
+        <p
+          className="mt-4 rounded-[10px] border px-3 py-2.5 text-sm"
+          role="alert"
+          style={{ background: "var(--danger-soft)", borderColor: "var(--danger)", color: "var(--text)" }}
+        >
+          {saveError}
+        </p>
+      ) : null}
 
       {isLast ? (
         <Card className="mt-4">
