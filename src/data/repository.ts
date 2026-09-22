@@ -409,7 +409,14 @@ export async function get<K extends Collection>(collection: K, key: Id): Promise
 
 export async function remove(collection: Collection, key: Id): Promise<void> {
   const database = await db();
-  await database.delete(collection, key);
+  const tombstones = compactTombstones([
+    ...(await getDeletionTombstones()),
+    { collection, id: key, deletedAt: new Date().toISOString() },
+  ]);
+  const tx = database.transaction([collection, "meta"] as never, "readwrite");
+  void tx.objectStore(collection as never).delete(key);
+  void tx.objectStore("meta" as never).put(tombstones, DELETION_TOMBSTONES_KEY);
+  await tx.done;
 }
 
 /** Everything for this user, in one object. The unit of export and of sync. */
@@ -675,8 +682,17 @@ export async function wipe(): Promise<void> {
 /** Delete one reflection and its derived signal. Available from the UI on every entry. */
 export async function deleteReflection(id: Id): Promise<void> {
   const database = await db();
-  await database.delete("reflections", id);
-  await database.delete("signals", id);
+  const deletedAt = new Date().toISOString();
+  const tombstones = compactTombstones([
+    ...(await getDeletionTombstones()),
+    { collection: "reflections", id, deletedAt },
+    { collection: "signals", id, deletedAt },
+  ]);
+  const tx = database.transaction(["reflections", "signals", "meta"] as never, "readwrite");
+  void tx.objectStore("reflections" as never).delete(id);
+  void tx.objectStore("signals" as never).delete(id);
+  void tx.objectStore("meta" as never).put(tombstones, DELETION_TOMBSTONES_KEY);
+  await tx.done;
 }
 
 /**
@@ -705,9 +721,17 @@ export async function purgeOldTranscripts(retentionDays: number, now: string): P
   const database = await db();
   const sims = await database.getAll("simulations");
   const stale = sims.filter((sim) => Date.parse(sim.endedAt ?? sim.startedAt) < cutoffMs);
-  for (const sim of stale) {
-    await database.delete("simulations", sim.id);
-  }
+  if (stale.length === 0) return 0;
+
+  const tombstones = compactTombstones([
+    ...(await getDeletionTombstones()),
+    ...stale.map((sim) => ({ collection: "simulations", id: sim.id, deletedAt: now })),
+  ]);
+  const tx = database.transaction(["simulations", "meta"] as never, "readwrite");
+  const simulationsStore = tx.objectStore("simulations" as never);
+  for (const sim of stale) void simulationsStore.delete(sim.id);
+  void tx.objectStore("meta" as never).put(tombstones, DELETION_TOMBSTONES_KEY);
+  await tx.done;
   return stale.length;
 }
 
