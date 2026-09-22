@@ -485,6 +485,11 @@ describe("repository", () => {
 
     const purged = await repo.purgeOldTranscripts(30, NOW);
     expect(purged).toBe(1);
+    expect(
+      (await repo.getDeletionTombstones()).some(
+        (item) => item.collection === "simulations" && item.id === "sim-old",
+      ),
+    ).toBe(true);
 
     const sims = await repo.all("simulations");
     expect(sims.map((s) => s.id)).toEqual(["sim-recent"]);
