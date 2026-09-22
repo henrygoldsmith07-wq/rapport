@@ -119,14 +119,12 @@ export async function pull(passphrase: string, now: string, options: { force?: b
       meta?: BackupMeta;
       tombstones?: { collection: string; id: string; deletedAt: string }[];
     }>(row.payload, passphrase);
+    const parsed = repo.parseImportPayload(decrypted);
     // Event-level merge instead of whole-blob LWW: union the logs, dedupe by
     // content identity, recompute projections. Local-only events survive a pull.
     const result = await repo.mergeImport(
       {
-        snapshot: decrypted.snapshot,
-        events: decrypted.events,
-        humanEvidence: decrypted.humanEvidence,
-        meta: decrypted.meta,
+        ...parsed,
         tombstones: decrypted.tombstones ?? [],
       },
       now,
