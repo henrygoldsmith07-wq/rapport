@@ -321,6 +321,65 @@ describe("repository", () => {
     expect(merged?.outcome).toBe("yes");
   });
 
+  it("keeps newer local preferences and human-evidence state during sync", async () => {
+    const localPreference = {
+      ...(await repo.getPreference()),
+      retentionDays: 7,
+      updatedAt: "2026-03-20T08:30:00.000Z",
+    };
+    await repo.savePreference(localPreference);
+
+    const localEvidence = {
+      ...emptyHumanEvidence(),
+      studies: [
+        {
+          id: "study-sync",
+          title: "Transfer study",
+          skillId: "conv.follow-up",
+          targetMeasure: "follow-up quality",
+          status: "complete" as const,
+          plannedAt: "2026-03-10T09:00:00.000Z",
+          startedAt: "2026-03-12T09:00:00.000Z",
+          endedAt: "2026-03-20T08:00:00.000Z",
+        },
+      ],
+    };
+    await repo.saveHumanEvidence(localEvidence);
+
+    const exported = await repo.exportAll(NOW);
+    await repo.mergeImport(
+      {
+        snapshot: {
+          ...exported.snapshot,
+          preference: {
+            ...localPreference,
+            retentionDays: 90,
+            updatedAt: "2026-03-19T08:30:00.000Z",
+          },
+        },
+        events: exported.events,
+        humanEvidence: {
+          ...emptyHumanEvidence(),
+          studies: [
+            {
+              id: "study-sync",
+              title: "Transfer study",
+              skillId: "conv.follow-up",
+              targetMeasure: "follow-up quality",
+              status: "active",
+              plannedAt: "2026-03-10T09:00:00.000Z",
+              startedAt: "2026-03-12T09:00:00.000Z",
+            },
+          ],
+        },
+      },
+      NOW,
+    );
+
+    expect((await repo.getPreference()).retentionDays).toBe(7);
+    expect((await repo.getHumanEvidence()).studies[0]?.status).toBe("complete");
+  });
+
   it("merges synced human evidence and ordinary metadata without dropping local work", async () => {
     const localEvidence = {
       ...emptyHumanEvidence(),
