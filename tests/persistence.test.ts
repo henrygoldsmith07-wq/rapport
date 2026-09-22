@@ -212,6 +212,45 @@ describe("repository", () => {
     expect((await repo.getUser())?.displayName).toBe("Keep me");
   });
 
+  it("takes the newer same-id sync record using its real mutation timestamp", async () => {
+    const challenge = {
+      id: "ch-sync",
+      skillId: "conv.follow-up",
+      difficulty: 2 as const,
+      objective: "Ask one follow-up.",
+      context: "Any conversation.",
+      completionCriteria: ["Ask one follow-up"],
+      reflectionPrompt: "How did it go?",
+      contexts: ["social" as const],
+    };
+    const localAttempt = {
+      id: "attempt-sync",
+      userId: "local",
+      challengeId: challenge.id,
+      challenge,
+      assignedAt: "2026-03-19T09:00:00.000Z",
+    };
+    await repo.put("attempts", localAttempt);
+
+    const exported = await repo.exportAll(NOW);
+    const remoteSnapshot = {
+      ...exported.snapshot,
+      challengeAttempts: [
+        {
+          ...localAttempt,
+          completedAt: "2026-03-20T08:00:00.000Z",
+          outcome: "yes" as const,
+        },
+      ],
+    };
+
+    await repo.mergeImport({ snapshot: remoteSnapshot, events: exported.events }, NOW);
+
+    const merged = (await repo.all("attempts")).find((item) => item.id === "attempt-sync");
+    expect(merged?.completedAt).toBe("2026-03-20T08:00:00.000Z");
+    expect(merged?.outcome).toBe("yes");
+  });
+
   it("merges synced human evidence and ordinary metadata without dropping local work", async () => {
     const localEvidence = {
       ...emptyHumanEvidence(),
