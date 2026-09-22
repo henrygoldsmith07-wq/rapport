@@ -671,6 +671,34 @@ export async function purgeOldTranscripts(retentionDays: number, now: string): P
  * This is the sync-path counterpart of importAll (which stays full-replace
  * for explicit user restore).
  */
+const SYNC_MUTATION_TIME_FIELDS = [
+  "updatedAt",
+  "completedAt",
+  "endedAt",
+  "redactedAt",
+  "skippedAt",
+  "reminderAt",
+  "createdAt",
+  "assignedAt",
+  "startedAt",
+  "plannedAt",
+  "occurredAt",
+  "ratedAt",
+  "resolvedAt",
+  "weekStart",
+  "date",
+] as const;
+
+function latestMutationAt(item: unknown): string {
+  if (!recordLike(item)) return "";
+  let latest = "";
+  for (const key of SYNC_MUTATION_TIME_FIELDS) {
+    const value = item[key];
+    if (typeof value === "string" && value > latest) latest = value;
+  }
+  return latest;
+}
+
 function mergeHumanEvidence(local: HumanEvidenceState, remote: HumanEvidenceState): HumanEvidenceState {
   const mergeById = <T extends { id: Id }>(left: T[], right: T[]): T[] => {
     const merged = new Map(left.map((item) => [item.id, item]));
@@ -747,8 +775,8 @@ export async function mergeImport(
     for (const item of local) {
       const remoteItem = remoteById.get(item.id);
       if (!remoteItem) { out.push(item); continue; }
-      const lt = (item as { updatedAt?: string }).updatedAt ?? "";
-      const rt = (remoteItem as { updatedAt?: string }).updatedAt ?? "";
+      const lt = latestMutationAt(item);
+      const rt = latestMutationAt(remoteItem);
       out.push(rt > lt ? remoteItem : item);
     }
     for (const remoteItem of remote) if (!local.some((l) => l.id === remoteItem.id)) out.push(remoteItem);
