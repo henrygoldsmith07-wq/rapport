@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  activeChallengeAttempt,
   assistancePlan,
   buildTrainingGuidance,
   challengeReminder,
@@ -134,6 +135,26 @@ describe("adaptive training policy", () => {
     const options = REFLECTION_PROMPTS[0]?.options?.map((item) => item.value);
     expect(options).toContain("no-opportunity");
     expect(options).toContain("wrong-situation");
+  });
+
+  it("keeps one active mission and surfaces the oldest unfinished one", () => {
+    const challenge: ChallengeAttempt["challenge"] = {
+      id: "ch1",
+      skillId: "conv.follow-up",
+      difficulty: 2,
+      objective: "Ask one follow-up.",
+      context: "Any conversation.",
+      completionCriteria: ["Ask one", "Use a detail"],
+      reflectionPrompt: "How did it go?",
+      contexts: ["social"],
+    };
+    const attempts: ChallengeAttempt[] = [
+      { id: "newer", userId: "u", challengeId: "ch1", challenge, assignedAt: "2026-03-10T10:00:00.000Z" },
+      { id: "done", userId: "u", challengeId: "ch1", challenge, assignedAt: "2026-03-08T10:00:00.000Z", completedAt: NOW },
+      { id: "older", userId: "u", challengeId: "ch1", challenge, assignedAt: "2026-03-09T10:00:00.000Z" },
+    ];
+    expect(activeChallengeAttempt(attempts)?.id).toBe("older");
+    expect(activeChallengeAttempt(attempts.filter((item) => item.id === "done"))).toBeNull();
   });
 
   it("makes postponement visible without calling it a failure", () => {
