@@ -6,7 +6,7 @@
  * happens offline. API calls are never cached.
  */
 
-const CACHE_NAME = "rapport-shell-v1";
+const CACHE_NAME = "rapport-shell-v2";
 
 self.addEventListener("install", (event) => {
   const scopeRoot = new URL("./", self.registration.scope).toString();
@@ -55,6 +55,13 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+function isSafeStaticAsset(url) {
+  return (
+    url.pathname.includes("/_next/static/") ||
+    /\.(?:css|js|woff2?|png|jpe?g|webp|svg|ico)$/i.test(url.pathname)
+  );
+}
+
 function isCacheable(request, response) {
   if (request.method !== "GET") return false;
   if (!response || !response.ok || response.type === "opaque") return false;
@@ -63,7 +70,12 @@ function isCacheable(request, response) {
   if (url.origin !== self.location.origin) return false;
   if (url.pathname.includes("/api/")) return false;
 
-  return true;
+  if (request.mode === "navigate") {
+    // Query-string navigations can contain one-time auth or recovery tokens.
+    return url.search === "";
+  }
+
+  return isSafeStaticAsset(url);
 }
 
 self.addEventListener("fetch", (event) => {
@@ -110,6 +122,8 @@ self.addEventListener("fetch", (event) => {
     );
     return;
   }
+
+  if (!isSafeStaticAsset(url)) return;
 
   event.respondWith(
     caches.match(request).then((cached) => {
