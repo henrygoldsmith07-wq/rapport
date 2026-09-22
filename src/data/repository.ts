@@ -671,8 +671,26 @@ export async function purgeOldTranscripts(retentionDays: number, now: string): P
  * This is the sync-path counterpart of importAll (which stays full-replace
  * for explicit user restore).
  */
+function mergeHumanEvidence(local: HumanEvidenceState, remote: HumanEvidenceState): HumanEvidenceState {
+  const mergeById = <T extends { id: Id }>(left: T[], right: T[]): T[] => {
+    const merged = new Map(left.map((item) => [item.id, item]));
+    for (const item of right) merged.set(item.id, item);
+    return [...merged.values()];
+  };
+
+  return {
+    raters: mergeById(local.raters, remote.raters),
+    items: mergeById(local.items, remote.items),
+    ratings: mergeById(local.ratings, remote.ratings),
+    disagreements: mergeById(local.disagreements, remote.disagreements),
+    adjudications: mergeById(local.adjudications, remote.adjudications),
+    studies: mergeById(local.studies, remote.studies),
+    outcomes: mergeById(local.outcomes, remote.outcomes),
+  };
+}
+
 export async function mergeImport(
-  payload: { snapshot: Snapshot; events: DomainEvent[]; humanEvidence?: HumanEvidenceState; tombstones?: { collection: string; id: Id; deletedAt: string }[] },
+  payload: ImportPayload & { tombstones?: { collection: string; id: Id; deletedAt: string }[] },
   now: string,
 ): Promise<{ mergedEvents: number }> {
   const database = await db();
@@ -681,16 +699,48 @@ export async function mergeImport(
   // Read every local collection BEFORE opening the write transaction:
   // IndexedDB transactions auto-commit when the event loop idles, so any
   // await inside would invalidate the writes below.
-  const [localGoals, localSimulations, localEvaluations, localAttempts, localReflections, localSignals, localSessions, localInsights, localExperiments, localObservations, localReviews, localAchievements, localExercises, localChallenges, localScenarios] = await Promise.all([
-    all("goals"), all("simulations"), all("evaluations"), all("attempts"), all("reflections"),
-    all("signals"), all("sessions"), all("insights"), all("experiments"), all("observations"),
-    all("reviews"), all("achievements"), all("exercises"), all("challenges"), all("scenarios"),
+  const [
+    localGoals,
+    localSimulations,
+    localEvaluations,
+    localAttempts,
+    localReflections,
+    localSignals,
+    localSessions,
+    localInsights,
+    localExperiments,
+    localObservations,
+    localReviews,
+    localAchievements,
+    localExercises,
+    localChallenges,
+    localScenarios,
+    localHumanEvidence,
+    localDismissed,
+    localCapabilities,
+  ] = await Promise.all([
+    all("goals"),
+    all("simulations"),
+    all("evaluations"),
+    all("attempts"),
+    all("reflections"),
+    all("signals"),
+    all("sessions"),
+    all("insights"),
+    all("experiments"),
+    all("observations"),
+    all("reviews"),
+    all("achievements"),
+    all("exercises"),
+    all("challenges"),
+    all("scenarios"),
+    getHumanEvidence(),
+    dismissedInsightIds(),
+    getEvaluatorCapabilityConfig(),
   ]);
 
   const { merged } = mergeEventLogs(localEvents, payload.events);
-
-  const tombstonedAt = new Map<string, string>();
-  for (const t of payload.tombstones ?? []) tombstonedAt.set(`${t.collection}:${t.id}`, t.deletedAt);
+  const projectedStates = recomputeStates(LOCAL_USER_ID, merged, now);
   const newerWins = <T extends { id: Id }>(local: T[], remote: T[]): T[] => {
     const remoteById = new Map(remote.map((item) => [item.id, item]));
     const out: T[] = [];
@@ -706,9 +756,6 @@ export async function mergeImport(
   };
 
   // Write phase: everything is prepared above, so this block never awaits.
-  const storeNames = ["events", "skillStates", ...Object.keys({}) ? [] : (["meta"] as const), "goals","simulations","evaluations","attempts","reflections","signals","sessions","insights","experiments","observations","reviews","achievements","exercises","challenges","scenarios"] as unknown as Parameters<typeof database.transaction>[0];
-  void storeNames;
-
   const mergedItemsByStore: Record<string, unknown[]> = {
     events: merged.map((event, index) => ({ ...event, id: `${event.at}.${(index + 1).toString(36)}` })),
     goals: newerWins(localGoals, payload.snapshot.goals),
@@ -735,6 +782,10 @@ export async function mergeImport(
   };
 
   const tx = database.transaction(["events","skillStates","meta","goals","simulations","evaluations","attempts","reflections","signals","sessions","insights","experiments","observations","reviews","achievements","exercises","challenges","scenarios"] as never, "readwrite");
+  const statesStore = tx.objectStore("skillStates" as never);
+  void statesStore.clear();
+  for (const state of projectedStates) void statesStore.put(state as never);
+
   for (const [storeName, items] of Object.entries(mergedItemsByStore)) {
     const store = tx.objectStore(storeName as never);
     void store.clear();
@@ -744,11 +795,28 @@ export async function mergeImport(
     }
   }
   const meta = tx.objectStore("meta" as never);
-  meta.put(payload.snapshot.user, "user");
-  meta.put(payload.snapshot.preference, "preference");
-  if (payload.humanEvidence) meta.put(payload.humanEvidence, HUMAN_EVIDENCE_META_KEY);
+  void meta.put(payload.snapshot.user, "user");
+  void meta.put(payload.snapshot.preference, "preference");
+  void meta.put(SCORING_MODEL_VERSION, "scoringVersion");
+
+  const mergedEvidence = payload.humanEvidence
+    ? mergeHumanEvidence(localHumanEvidence, payload.humanEvidence)
+    : localHumanEvidence;
+  void meta.put(mergedEvidence, HUMAN_EVIDENCE_META_KEY);
+
+  if (payload.meta) {
+    void meta.put(
+      [...new Set([...localDismissed, ...payload.meta.dismissedInsightIds])],
+      "dismissedInsights",
+    );
+    void meta.put(
+      { ...localCapabilities, ...payload.meta.evaluatorCapabilities },
+      EVALUATOR_CAPABILITIES_KEY,
+    );
+  }
+
   await tx.done;
-  await refreshStates(now);
+  learnedHalfLivesCache = null;
   return { mergedEvents: merged.length };
 }
 
