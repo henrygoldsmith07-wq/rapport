@@ -289,6 +289,22 @@ export function challengesForSkill(skillId: Id): Challenge[] {
   return CHALLENGES.filter((item) => item.skillId === skillId);
 }
 
+export function recentCompletedChallengeIds(
+  history: readonly ChallengeAttempt[],
+  limit = 12,
+): Id[] {
+  return history
+    .filter((attempt) => attempt.completedAt || attempt.skippedAt)
+    .slice()
+    .sort((a, b) => {
+      const aAt = a.completedAt ?? a.skippedAt ?? a.assignedAt;
+      const bAt = b.completedAt ?? b.skippedAt ?? b.assignedAt;
+      return bAt.localeCompare(aAt);
+    })
+    .slice(0, Math.max(0, limit))
+    .map((attempt) => attempt.challengeId);
+}
+
 export interface ChallengeSelection {
   challenge: Challenge;
   /** Which variant to present, if the user's level suggests one. */
@@ -309,12 +325,7 @@ export function selectChallenge(
   contexts: TrainingContext[],
   targetBehaviour?: BehaviourKey,
 ): ChallengeSelection {
-  const recent = new Set(
-    history
-      .slice(-12)
-      .filter((attempt) => attempt.completedAt || attempt.skippedAt)
-      .map((attempt) => attempt.challengeId),
-  );
+  const recent = new Set(recentCompletedChallengeIds(history, 12));
 
   const target = Math.round(Math.min(5, Math.max(1, state.difficultyTolerance)));
   const candidates = challengesForSkill(skillId);
