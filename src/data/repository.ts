@@ -461,6 +461,87 @@ export async function snapshot(now: string): Promise<Snapshot> {
   };
 }
 
+export interface ImportPayload {
+  snapshot: Snapshot;
+  events: DomainEvent[];
+  humanEvidence?: HumanEvidenceState;
+}
+
+const SNAPSHOT_ARRAY_FIELDS = [
+  "goals",
+  "skillStates",
+  "assessments",
+  "simulations",
+  "evaluations",
+  "challengeAttempts",
+  "reflections",
+  "reflectionSignals",
+  "sessions",
+  "insights",
+  "experiments",
+  "observations",
+  "reviews",
+  "achievements",
+  "generatedExercises",
+  "generatedChallenges",
+  "savedScenarios",
+] as const;
+
+function recordLike(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Runtime guard for user-supplied backup files. It deliberately validates the
+ * envelope and collection shapes before IndexedDB is touched; domain scoring
+ * then validates the event log by successfully projecting it before commit.
+ */
+export function parseImportPayload(value: unknown): ImportPayload {
+  if (!recordLike(value)) throw new Error("This is not a Rapport backup.");
+  if (!recordLike(value.snapshot)) throw new Error("The backup is missing its snapshot.");
+  if (!Array.isArray(value.events)) throw new Error("The backup is missing its event history.");
+
+  const snapshot = { ...value.snapshot };
+  if (!recordLike(snapshot.user) || typeof snapshot.user.id !== "string") {
+    throw new Error("The backup has an invalid user record.");
+  }
+  if (!recordLike(snapshot.preference) || typeof snapshot.preference.userId !== "string") {
+    throw new Error("The backup has invalid preferences.");
+  }
+
+  for (const field of SNAPSHOT_ARRAY_FIELDS) {
+    const current = snapshot[field];
+    if (current === undefined) {
+      // Older Rapport exports may predate a collection. Missing newer
+      // collections are safely treated as empty rather than making backups
+      // needlessly unrecoverable.
+      snapshot[field] = [];
+      continue;
+    }
+    if (!Array.isArray(current)) {
+      throw new Error(`The backup field "${field}" is invalid.`);
+    }
+  }
+
+  for (const event of value.events) {
+    if (!recordLike(event) || typeof event.kind !== "string" || typeof event.at !== "string") {
+      throw new Error("The backup contains an invalid event.");
+    }
+  }
+
+  if (value.humanEvidence !== undefined && !recordLike(value.humanEvidence)) {
+    throw new Error("The backup has an invalid human-evidence workspace.");
+  }
+
+  return {
+    snapshot: snapshot as unknown as Snapshot,
+    events: value.events as DomainEvent[],
+    ...(value.humanEvidence === undefined
+      ? {}
+      : { humanEvidence: value.humanEvidence as unknown as HumanEvidenceState }),
+  };
+}
+
 /** Full export: the snapshot plus the raw event log, so a copy is self-sufficient. */
 export async function exportAll(now: string): Promise<{
   exportedAt: string;
@@ -635,25 +716,72 @@ export async function mergeImport(
  * Full-replace restore for EXPLICIT user imports (settings -> import file).
  * The sync path must use mergeImport instead — see its header.
  */
-export async function importAll(
-  payload: { snapshot: Snapshot; events: DomainEvent[]; humanEvidence?: HumanEvidenceState },
-  now: string,
-): Promise<void> {
+export async function importAll(payload: ImportPayload, now: string): Promise<void> {
+  // Project the event log before opening the destructive transaction. If a
+  // malformed backup cannot be scored, nothing currently on the device moves.
+  const projectedStates = recomputeStates(LOCAL_USER_ID, payload.events, now);
   const database = await db();
-  await wipe();
-  let counter = 0;
-  const tx = database.transaction(["events", "skillStates", "meta"], "readwrite");
-  const eventsStore = tx.objectStore("events" as never);
-  for (const event of payload.events) {
-    counter += 1;
-    void eventsStore.put({ ...event, id: `${event.at}.${counter.toString(36)}` });
+  const stores = [
+    "meta",
+    "events",
+    "skillStates",
+    "goals",
+    "simulations",
+    "evaluations",
+    "attempts",
+    "reflections",
+    "signals",
+    "sessions",
+    "insights",
+    "experiments",
+    "observations",
+    "reviews",
+    "achievements",
+    "exercises",
+    "challenges",
+    "scenarios",
+  ] as const;
+
+  const tx = database.transaction(stores as never, "readwrite");
+  for (const storeName of stores) {
+    void tx.objectStore(storeName as never).clear();
   }
+
   const meta = tx.objectStore("meta" as never);
-  meta.put(payload.snapshot.user, "user");
-  meta.put(payload.snapshot.preference, "preference");
-  if (payload.humanEvidence) meta.put(payload.humanEvidence, HUMAN_EVIDENCE_META_KEY);
+  void meta.put(payload.snapshot.user, "user");
+  void meta.put(payload.snapshot.preference, "preference");
+  void meta.put(SCORING_MODEL_VERSION, "scoringVersion");
+  if (payload.humanEvidence) void meta.put(payload.humanEvidence, HUMAN_EVIDENCE_META_KEY);
+
+  const eventsStore = tx.objectStore("events" as never);
+  payload.events.forEach((event, index) => {
+    void eventsStore.put({ ...event, id: `${event.at}.${(index + 1).toString(36)}` });
+  });
+
+  const putAll = (storeName: string, values: readonly unknown[]) => {
+    const store = tx.objectStore(storeName as never);
+    for (const value of values) void store.put(value as never);
+  };
+
+  putAll("skillStates", projectedStates);
+  putAll("goals", payload.snapshot.goals);
+  putAll("simulations", payload.snapshot.simulations);
+  putAll("evaluations", payload.snapshot.evaluations);
+  putAll("attempts", payload.snapshot.challengeAttempts);
+  putAll("reflections", payload.snapshot.reflections);
+  putAll("signals", payload.snapshot.reflectionSignals);
+  putAll("sessions", payload.snapshot.sessions);
+  putAll("insights", payload.snapshot.insights);
+  putAll("experiments", payload.snapshot.experiments);
+  putAll("observations", payload.snapshot.observations);
+  putAll("reviews", payload.snapshot.reviews);
+  putAll("achievements", payload.snapshot.achievements);
+  putAll("exercises", payload.snapshot.generatedExercises);
+  putAll("challenges", payload.snapshot.generatedChallenges);
+  putAll("scenarios", payload.snapshot.savedScenarios);
+
   await tx.done;
-  await refreshStates(now);
+  learnedHalfLivesCache = null;
 }
 
 /** Close and drop the cached connection (tests / wipe flow). */
