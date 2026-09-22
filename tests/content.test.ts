@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LESSONS, authoredLessonFor, lessonFor, lessonsWithSources } from "@/domain/lessons";
 import { CHALLENGES, deriveChallenge, objectiveText, selectChallenge } from "@/domain/challenges";
-import { SCENARIOS, atDifficulty, browseScenarios, buildScenario, selectScenario } from "@/domain/scenarios";
+import { SCENARIOS, atDifficulty, browseScenarios, buildScenario, recentCompletedScenarioIds, selectScenario } from "@/domain/scenarios";
 import { SKILLS, getSkill } from "@/domain/skills";
 import { initialSkillState } from "@/domain/mastery";
 import { COMMUNICATION_STYLES } from "@/domain/types";
@@ -220,6 +220,49 @@ describe("scenarios", () => {
         expect(result.scenario.skillIds[0]).toBe(template?.skillIds[0]);
       }
     }
+  });
+
+  it("derives recent scenario history from completion time rather than simulation id order", () => {
+    const scenario = SCENARIOS[0]!;
+    const simulations = [
+      {
+        id: "sim.zzz.old",
+        userId: "u",
+        scenarioId: "sc-old",
+        scenario,
+        mode: "text" as const,
+        startedAt: "2026-03-01T09:00:00.000Z",
+        endedAt: "2026-03-01T09:05:00.000Z",
+        deliveredDifficulty: 2,
+        assistLevel: "full" as const,
+        turns: [],
+      },
+      {
+        id: "sim.aaa.new",
+        userId: "u",
+        scenarioId: "sc-new",
+        scenario,
+        mode: "text" as const,
+        startedAt: "2026-03-10T09:00:00.000Z",
+        endedAt: "2026-03-10T09:05:00.000Z",
+        deliveredDifficulty: 3,
+        assistLevel: "partial" as const,
+        turns: [],
+      },
+      {
+        id: "sim.unfinished",
+        userId: "u",
+        scenarioId: "sc-draft",
+        scenario,
+        mode: "text" as const,
+        startedAt: "2026-03-20T09:00:00.000Z",
+        deliveredDifficulty: 3,
+        assistLevel: "partial" as const,
+        turns: [],
+      },
+    ];
+
+    expect(recentCompletedScenarioIds(simulations, 2)).toEqual(["sc-new", "sc-old"]);
   });
 
   it("orders the library around current focus and nudges recent repeats down", () => {
