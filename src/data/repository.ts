@@ -636,6 +636,7 @@ export async function exportAll(now: string): Promise<{
     dismissedInsightIds(),
     getEvaluatorCapabilityConfig(),
     getDeletionTombstones(),
+    getPreference(),
   ]);
   return {
     exportedAt: now,
@@ -771,9 +772,20 @@ function latestMutationAt(item: unknown): string {
 
 function mergeHumanEvidence(local: HumanEvidenceState, remote: HumanEvidenceState): HumanEvidenceState {
   const mergeById = <T extends { id: Id }>(left: T[], right: T[]): T[] => {
-    const merged = new Map(left.map((item) => [item.id, item]));
-    for (const item of right) merged.set(item.id, item);
-    return [...merged.values()];
+    const rightById = new Map(right.map((item) => [item.id, item]));
+    const merged: T[] = [];
+    for (const item of left) {
+      const remoteItem = rightById.get(item.id);
+      if (!remoteItem) {
+        merged.push(item);
+        continue;
+      }
+      merged.push(latestMutationAt(remoteItem) > latestMutationAt(item) ? remoteItem : item);
+    }
+    for (const item of right) {
+      if (!left.some((localItem) => localItem.id === item.id)) merged.push(item);
+    }
+    return merged.sort((a, b) => a.id.localeCompare(b.id));
   };
 
   return {
@@ -817,6 +829,7 @@ export async function mergeImport(
     localDismissed,
     localCapabilities,
     localTombstones,
+    localPreference,
   ] = await Promise.all([
     all("goals"),
     all("simulations"),
@@ -897,7 +910,11 @@ export async function mergeImport(
   }
   const meta = tx.objectStore("meta" as never);
   void meta.put(payload.snapshot.user, "user");
-  void meta.put(payload.snapshot.preference, "preference");
+  const mergedPreference =
+    payload.snapshot.preference.updatedAt > localPreference.updatedAt
+      ? payload.snapshot.preference
+      : localPreference;
+  void meta.put(mergedPreference, "preference");
   void meta.put(SCORING_MODEL_VERSION, "scoringVersion");
 
   const mergedEvidence = payload.humanEvidence
