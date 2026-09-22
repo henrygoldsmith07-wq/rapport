@@ -6,7 +6,17 @@
  * happens offline. API calls are never cached.
  */
 
-const CACHE_NAME = "rapport-shell-v2";
+const CACHE_NAME = "rapport-shell-v3";
+const CORE_ROUTE_PATHS = [
+  "",
+  "onboarding",
+  "settings",
+  "practise",
+  "skills",
+  "progress",
+  "coach",
+  "evidence",
+];
 
 self.addEventListener("install", (event) => {
   const scopeRoot = new URL("./", self.registration.scope).toString();
@@ -14,31 +24,32 @@ self.addEventListener("install", (event) => {
     Promise.all([
       self.skipWaiting(),
       caches.open(CACHE_NAME).then(async (cache) => {
-        try {
-          const response = await fetch(scopeRoot, { cache: "reload" });
-          if (!response.ok) return;
+        const assetUrls = new Set();
 
-          await cache.put(scopeRoot, response.clone());
+        await Promise.allSettled(
+          CORE_ROUTE_PATHS.map(async (path) => {
+            const routeUrl = new URL(path, scopeRoot).toString();
+            const response = await fetch(routeUrl, { cache: "reload" });
+            if (!response.ok) return;
 
-          const html = await response.text();
-          const assetUrls = Array.from(
-            html.matchAll(/(?:src|href)=["']([^"']+)["']/g),
-            (match) => match[1],
-          )
-            .filter((value) => value && value.includes("/_next/static/"))
-            .map((value) => new URL(value, scopeRoot).toString())
-            .filter((value) => new URL(value).origin === self.location.origin);
+            await cache.put(routeUrl, response.clone());
 
-          await Promise.allSettled(
-            [...new Set(assetUrls)].map(async (assetUrl) => {
-              const asset = await fetch(assetUrl, { cache: "reload" });
-              if (asset.ok) await cache.put(assetUrl, asset);
-            }),
-          );
-        } catch {
-          // First install can still complete if the network disappears halfway
-          // through; runtime caching will fill any missing pieces later.
-        }
+            const html = await response.text();
+            for (const match of html.matchAll(/(?:src|href)=["']([^"']+)["']/g)) {
+              const value = match[1];
+              if (!value || !value.includes("/_next/static/")) continue;
+              const assetUrl = new URL(value, routeUrl);
+              if (assetUrl.origin === self.location.origin) assetUrls.add(assetUrl.toString());
+            }
+          }),
+        );
+
+        await Promise.allSettled(
+          [...assetUrls].map(async (assetUrl) => {
+            const asset = await fetch(assetUrl, { cache: "reload" });
+            if (asset.ok) await cache.put(assetUrl, asset);
+          }),
+        );
       }),
     ]),
   );
