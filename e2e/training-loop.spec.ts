@@ -110,6 +110,17 @@ test.describe("core training loop", () => {
     await expect(page.getByText("Real-world attempts")).toBeVisible();
   });
 
+  test("not today closes the mission without immediately replacing it", async ({ page }) => {
+    await completeOnboarding(page);
+
+    await page.getByRole("button", { name: "Take this one" }).click();
+    await page.getByRole("button", { name: "Not today" }).click();
+
+    await expect(page.getByText("Closed today")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Take this one" })).toBeHidden();
+    await expect(page.getByText(/without treating a skip as failure/i)).toBeVisible();
+  });
+
   test("the evidence workspace exposes source-separated behaviour evidence", async ({ page }) => {
     await completeOnboarding(page);
     await page.goto("/evidence");
