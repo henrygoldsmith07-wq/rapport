@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   browseScenarios,
   buildScenario,
   PRACTICE_REQUEST_EXAMPLES,
+  SCENARIOS,
   type ScenarioDifficultyBand,
 } from "@/domain/scenarios";
 import { getSkill } from "@/domain/skills";
@@ -34,12 +35,34 @@ export default function PractisePage() {
   const [libraryMode, setLibraryMode] = useState<"recommended" | "all">("recommended");
   const [libraryQuery, setLibraryQuery] = useState("");
   const [difficultyBand, setDifficultyBand] = useState<ScenarioDifficultyBand>("any");
+  const [savedScenarios, setSavedScenarios] = useState<SimulationScenario[]>([]);
+  const [savedLoadError, setSavedLoadError] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    repo
+      .all("scenarios")
+      .then((items) => {
+        if (!cancelled) setSavedScenarios(items);
+      })
+      .catch(() => {
+        if (!cancelled) setSavedLoadError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const focusSkillId = store.todayPlan?.session.focusSkillId;
   const focusState = store.states.find((item) => item.skillId === focusSkillId);
   const recentScenarioIds = store.simulations.slice(-6).map((simulation) => simulation.scenarioId);
+  const scenarioLibrary = [
+    ...SCENARIOS,
+    ...savedScenarios.filter((scenario) => !SCENARIOS.some((builtIn) => builtIn.id === scenario.id)),
+  ];
   const visibleScenarios = browseScenarios({
     query: libraryQuery,
+    library: scenarioLibrary,
     difficultyBand,
     focusSkillId: libraryMode === "recommended" ? focusSkillId : undefined,
     focusDifficulty: libraryMode === "recommended" ? focusState?.difficultyTolerance : undefined,
@@ -56,7 +79,17 @@ export default function PractisePage() {
       return;
     }
     await repo.put("scenarios", result.scenario);
+    setSavedScenarios((current) => [
+      result.scenario,
+      ...current.filter((scenario) => scenario.id !== result.scenario.id),
+    ]);
     setBuiltScenario(result.scenario);
+  };
+
+  const removeSavedScenario = async (scenarioId: string) => {
+    await repo.remove("scenarios", scenarioId);
+    setSavedScenarios((current) => current.filter((scenario) => scenario.id !== scenarioId));
+    setBuiltScenario((current) => (current?.id === scenarioId ? null : current));
   };
 
   return (
@@ -160,11 +193,11 @@ export default function PractisePage() {
       <section className="mt-8" aria-labelledby="scenario-library-heading">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 id="scenario-library-heading" className="text-base font-semibold">Ready-made scenarios</h2>
+            <h2 id="scenario-library-heading" className="text-base font-semibold">Scenario library</h2>
             <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
               {libraryMode === "recommended" && focusSkillId
                 ? `Ordered around ${getSkill(focusSkillId)?.name ?? "your current focus"}, your current difficulty and recent practice.`
-                : "Browse the full library without personalised ordering."}
+                : "Browse built-in and saved scenarios without personalised ordering."}
             </p>
           </div>
           <div className="flex gap-2" aria-label="Scenario ordering">
@@ -186,6 +219,12 @@ export default function PractisePage() {
             </Button>
           </div>
         </div>
+
+        {savedLoadError ? (
+          <p className="mt-3 text-xs" style={{ color: "var(--warn)" }} role="status">
+            Saved scenarios could not be loaded. Built-in practice is still available.
+          </p>
+        ) : null}
 
         <Card className="mt-3">
           <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
@@ -240,6 +279,7 @@ export default function PractisePage() {
               <div className="flex flex-wrap items-center gap-2">
                 <Badge>Difficulty {scenario.difficulty}/5</Badge>
                 {skill ? <Badge tone="accent">{skill.name}</Badge> : null}
+                {scenario.authoredBy === "user" ? <Badge tone="accent">Saved by you</Badge> : null}
                 {libraryMode === "recommended" && focusMatch ? <Badge tone="accent">Current focus</Badge> : null}
                 {recentSet.has(scenario.id) ? <Badge>Recently practised</Badge> : null}
                 {state && state.attemptCount > 0 ? <Badge>{state.attemptCount} practised</Badge> : null}
@@ -249,10 +289,20 @@ export default function PractisePage() {
                 {scenario.context}
               </p>
               <p className="mt-2 text-sm">{scenario.objective}</p>
-              <div className="mt-3">
+              <div className="mt-3 flex flex-wrap gap-2">
                 <Link href={`/practise/${encodeURIComponent(scenario.id)}`}>
                   <Button size="sm" variant="secondary">Start</Button>
                 </Link>
+                {scenario.authoredBy === "user" ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void removeSavedScenario(scenario.id)}
+                    aria-label={`Delete saved scenario: ${scenario.title}`}
+                  >
+                    Delete saved scenario
+                  </Button>
+                ) : null}
               </div>
             </Card>
           );
