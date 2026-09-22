@@ -31,7 +31,13 @@ export function ThemeShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!ready) return;
     const onboardingSafe = pathname === "/onboarding" || pathname === "/settings";
-    if (needsOnboarding && !onboardingSafe) router.replace("/onboarding");
+    if (needsOnboarding && !onboardingSafe) {
+      router.replace("/onboarding");
+      return;
+    }
+    if (!needsOnboarding && pathname === "/onboarding") {
+      router.replace("/");
+    }
   }, [ready, needsOnboarding, pathname, router]);
 
   return <>{children}</>;
