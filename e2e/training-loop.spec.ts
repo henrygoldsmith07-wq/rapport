@@ -69,6 +69,24 @@ test.describe("core training loop", () => {
     await expect(page.getByText(/Computed on your device/)).toBeVisible();
   });
 
+  test("a custom practice scenario remains discoverable after reload", async ({ page }) => {
+    await completeOnboarding(page);
+
+    await page.getByRole("link", { name: "Practise" }).first().click();
+    await page.getByLabel("What do you want to practise?").fill(
+      "I have an interview and want to answer behavioural questions clearly.",
+    );
+    await page.getByRole("button", { name: "Build it" }).click();
+
+    await expect(page.getByText("Matched practice")).toBeVisible();
+    await expect(page.getByText("Saved by you")).toBeVisible();
+
+    await page.reload();
+
+    await expect(page.getByText("Saved by you")).toBeVisible();
+    await expect(page.getByRole("button", { name: /Delete saved scenario:/ })).toBeVisible();
+  });
+
   test("unfinished practice resumes after a refresh", async ({ page }) => {
     await completeOnboarding(page);
 
