@@ -15,6 +15,7 @@ import { applyUserCorrection } from "@/domain/mastery";
 import { extractSignals, performanceFromReflection, screenReflection } from "@/domain/reflection";
 import { todayIso } from "@/domain/scheduling";
 import { buildSession, markStepComplete, restoreSessionProgress } from "@/domain/session";
+import { activeChallengeAttempt } from "@/domain/training";
 import type { SessionPlan } from "@/domain/session";
 import { buildWeeklyReview, weekStartFor } from "@/domain/weekly-review";
 import type {
@@ -483,6 +484,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [applyEvent, todayPlan]);
 
   const assignChallenge = useCallback<StoreValue["assignChallenge"]>(async (skillId) => {
+    const existing = activeChallengeAttempt(attempts);
+    if (existing) return existing;
+
     const at = new Date().toISOString();
     const state = states.find((item) => item.skillId === skillId);
     const selection = selectChallenge(
