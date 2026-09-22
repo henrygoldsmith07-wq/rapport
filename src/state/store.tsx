@@ -258,7 +258,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ...recommendationInput,
       userId: LOCAL_USER_ID,
       date,
-      recentScenarioIds: simulations.slice(-4).map((simulation) => simulation.scenarioId),
+      recentScenarioIds: simulations
+        .filter((simulation) => simulation.endedAt)
+        .slice(-4)
+        .map((simulation) => simulation.scenarioId),
       challengeHistory: attempts,
       evaluations,
       focusSkillId: focusOverride ?? existingSession?.focusSkillId,
