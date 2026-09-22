@@ -326,6 +326,45 @@ export async function exportNormalExcludingBenchmark(now: string): Promise<{ exp
 
 let eventCounter = 0;
 
+export async function saveOnboardingSetup(
+  input: {
+    user: User;
+    preference: Preference;
+    goal: Goal;
+    assessmentEvent: DomainEvent;
+  },
+  now: string,
+): Promise<{ states: UserSkillState[]; events: DomainEvent[] }> {
+  const states = recomputeStates(LOCAL_USER_ID, [input.assessmentEvent], now, {
+    halfLives: getLearnedHalfLivesCache(),
+  });
+  const database = await db();
+  eventCounter += 1;
+  const eventId = `${input.assessmentEvent.at}.${eventCounter.toString(36)}.${Math.random()
+    .toString(36)
+    .slice(2, 8)}`;
+
+  const tx = database.transaction(["meta", "goals", "events", "skillStates"] as never, "readwrite");
+  const goals = tx.objectStore("goals" as never);
+  const events = tx.objectStore("events" as never);
+  const skillStates = tx.objectStore("skillStates" as never);
+  const meta = tx.objectStore("meta" as never);
+
+  void goals.clear();
+  void events.clear();
+  void skillStates.clear();
+
+  void meta.put(input.user, "user");
+  void meta.put(input.preference, "preference");
+  void meta.put(SCORING_MODEL_VERSION, "scoringVersion");
+  void goals.put(input.goal as never);
+  void events.put({ ...input.assessmentEvent, id: eventId } as never);
+  for (const state of states) void skillStates.put(state as never);
+
+  await tx.done;
+  return { states, events: [input.assessmentEvent] };
+}
+
 /** Append an event and return the refreshed skill-state projection. */
 export async function appendEvent(event: DomainEvent, now: string): Promise<UserSkillState[]> {
   const database = await db();
