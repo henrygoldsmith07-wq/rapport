@@ -368,9 +368,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       createdAt: at,
       timezoneOffsetMinutes: new Date().getTimezoneOffset(),
     };
-    await repo.saveUser(newUser);
-    setUser(newUser);
-
     const newPreference: Preference = {
       ...preference,
       intensity: result.intensity,
@@ -378,34 +375,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       contexts: result.contexts,
       updatedAt: at,
     };
-    await repo.savePreference(newPreference);
-    setPreference(newPreference);
-
-    if (statement.trim()) {
-      const goal: Goal = {
-        id: `goal.${at}`,
-        userId: LOCAL_USER_ID,
-        statement: statement.trim(),
-        skillIds: result.prioritySkillIds,
-        contexts: result.contexts,
-        createdAt: at,
-      };
-      await repo.put("goals", goal);
-      setGoals([goal]);
-    } else {
-      const goal: Goal = {
-        id: `goal.${at}`,
-        userId: LOCAL_USER_ID,
-        statement: result.goalDomains.length ? `Get better at ${result.goalDomains.join(", ")}` : "General practice",
-        skillIds: result.prioritySkillIds,
-        contexts: result.contexts,
-        createdAt: at,
-      };
-      await repo.put("goals", goal);
-      setGoals([goal]);
-    }
-
-    await applyEvent({
+    const goal: Goal = {
+      id: `goal.${at}`,
+      userId: LOCAL_USER_ID,
+      statement: statement.trim()
+        ? statement.trim()
+        : result.goalDomains.length
+          ? `Get better at ${result.goalDomains.join(", ")}`
+          : "General practice",
+      skillIds: result.prioritySkillIds,
+      contexts: result.contexts,
+      createdAt: at,
+    };
+    const assessmentEvent: DomainEvent = {
       kind: "assessment-completed",
       at,
       assessmentId: assessment.id,
@@ -414,8 +396,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         mastery: state.mastery,
         confidence: state.confidence,
       })),
-    });
-  }, [preference, applyEvent]);
+    };
+
+    const committed = await repo.saveOnboardingSetup(
+      {
+        user: newUser,
+        preference: newPreference,
+        goal,
+        assessmentEvent,
+      },
+      at,
+    );
+
+    setUser(newUser);
+    setPreference(newPreference);
+    setGoals([goal]);
+    setStates(committed.states);
+    setEvents(committed.events);
+  }, [preference]);
 
   const setFocus = useCallback<StoreValue["setFocus"]>(async (skillId) => {
     setFocusOverride(skillId);
