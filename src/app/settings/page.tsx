@@ -261,7 +261,7 @@ export default function SettingsPage() {
         </fieldset>
 
         <div className="mt-5 flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={download}>Export everything (JSON)</Button>
+          <Button variant="secondary" onClick={download}>Export personal backup (JSON)</Button>
           <label
             htmlFor="restore-file"
             className="inline-flex cursor-pointer items-center justify-center rounded-[10px] border px-3 py-2 text-sm font-medium"
@@ -283,6 +283,7 @@ export default function SettingsPage() {
         </div>
         <p className="mt-2 text-xs" style={{ color: "var(--text-faint)" }}>
           Restore replaces all current local Rapport data. Export first if you need a copy of what is here now.
+          Research benchmark data stays separate from this personal backup by design.
         </p>
         {restoreCandidate ? (
           <div className="mt-3 rounded-[10px] border p-3" style={{ borderColor: "var(--warn)", background: "var(--warn-soft)" }}>
