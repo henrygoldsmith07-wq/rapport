@@ -246,6 +246,42 @@ describe("repository", () => {
     expect((await repo.all("reflections")).some((item) => item.id === "reflection-delete-me")).toBe(false);
   });
 
+  it("keeps a local deletion from being resurrected by an older remote copy", async () => {
+    const reflection = {
+      id: "reflection-local-delete",
+      userId: "local",
+      subject: { kind: "freeform" as const },
+      attempted: "yes" as const,
+      difficulty: 3,
+      wentWell: "This should stay deleted.",
+      skillIds: [],
+      createdAt: "2026-03-18T09:00:00.000Z",
+    };
+    await repo.put("reflections", reflection);
+    const beforeDelete = await repo.exportAll(NOW);
+
+    await repo.deleteReflection(reflection.id);
+    expect((await repo.all("reflections")).some((item) => item.id === reflection.id)).toBe(false);
+
+    await repo.mergeImport(
+      {
+        snapshot: beforeDelete.snapshot,
+        events: beforeDelete.events,
+        humanEvidence: beforeDelete.humanEvidence,
+        meta: beforeDelete.meta,
+        tombstones: beforeDelete.tombstones,
+      },
+      NOW,
+    );
+
+    expect((await repo.all("reflections")).some((item) => item.id === reflection.id)).toBe(false);
+    expect(
+      (await repo.getDeletionTombstones()).some(
+        (item) => item.collection === "reflections" && item.id === reflection.id,
+      ),
+    ).toBe(true);
+  });
+
   it("takes the newer same-id sync record using its real mutation timestamp", async () => {
     const challenge = {
       id: "ch-sync",
