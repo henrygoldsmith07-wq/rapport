@@ -98,6 +98,11 @@ export async function refreshLearnedRetention(now: string): Promise<Record<strin
   return learned.halfLives;
 }
 
+export async function getLearnedRetentionMeta(): Promise<LearnedRetentionMeta | undefined> {
+  const database = await db();
+  return (await database.get("meta", LEARNED_RETENTION_KEY)) as LearnedRetentionMeta | undefined;
+}
+
 export async function getEvaluatorCapabilityConfig(): Promise<Record<string, boolean>> {
   try {
     const database = await db();
@@ -486,9 +491,16 @@ export async function snapshot(now: string): Promise<Snapshot> {
   };
 }
 
+export interface LearnedRetentionMeta {
+  halfLives: Record<string, number>;
+  pooled?: number;
+  fittedAt?: string;
+}
+
 export interface BackupMeta {
   dismissedInsightIds: string[];
   evaluatorCapabilities: Record<string, boolean>;
+  learnedRetention?: LearnedRetentionMeta;
 }
 
 export interface ImportPayload {
@@ -599,9 +611,39 @@ export function parseImportPayload(value: unknown): ImportPayload {
     ) {
       throw new Error("The backup has invalid evaluator settings.");
     }
+    let learnedRetention: LearnedRetentionMeta | undefined;
+    if (value.meta.learnedRetention !== undefined) {
+      if (!recordLike(value.meta.learnedRetention)) {
+        throw new Error("The backup has invalid learned-retention metadata.");
+      }
+      const halfLives = value.meta.learnedRetention.halfLives;
+      if (
+        !recordLike(halfLives) ||
+        Object.values(halfLives).some(
+          (halfLife) => typeof halfLife !== "number" || !Number.isFinite(halfLife) || halfLife <= 0,
+        )
+      ) {
+        throw new Error("The backup has invalid retention half-lives.");
+      }
+      const pooled = value.meta.learnedRetention.pooled;
+      const fittedAt = value.meta.learnedRetention.fittedAt;
+      if (pooled !== undefined && (typeof pooled !== "number" || !Number.isFinite(pooled) || pooled <= 0)) {
+        throw new Error("The backup has an invalid pooled retention value.");
+      }
+      if (fittedAt !== undefined && typeof fittedAt !== "string") {
+        throw new Error("The backup has an invalid retention fit timestamp.");
+      }
+      learnedRetention = {
+        halfLives: halfLives as Record<string, number>,
+        ...(pooled === undefined ? {} : { pooled }),
+        ...(fittedAt === undefined ? {} : { fittedAt }),
+      };
+    }
+
     meta = {
       dismissedInsightIds: dismissed as string[],
       evaluatorCapabilities: capabilities as Record<string, boolean>,
+      ...(learnedRetention ? { learnedRetention } : {}),
     };
   }
 
@@ -632,6 +674,7 @@ export async function exportAll(now: string): Promise<{
     getHumanEvidence(),
     dismissedInsightIds(),
     getEvaluatorCapabilityConfig(),
+    getLearnedRetentionMeta(),
     getDeletionTombstones(),
     getPreference(),
   ]);
@@ -641,7 +684,11 @@ export async function exportAll(now: string): Promise<{
     snapshot: data,
     events,
     humanEvidence,
-    meta: { dismissedInsightIds: dismissed, evaluatorCapabilities },
+    meta: {
+      dismissedInsightIds: dismissed,
+      evaluatorCapabilities,
+      ...(learnedRetention ? { learnedRetention } : {}),
+    },
     tombstones,
   };
 }
@@ -828,6 +875,7 @@ export async function mergeImport(
     localHumanEvidence,
     localDismissed,
     localCapabilities,
+    localLearnedRetention,
     localTombstones,
     localPreference,
   ] = await Promise.all([
@@ -931,6 +979,16 @@ export async function mergeImport(
       { ...localCapabilities, ...payload.meta.evaluatorCapabilities },
       EVALUATOR_CAPABILITIES_KEY,
     );
+    const remoteRetention = payload.meta.learnedRetention;
+    const chosenRetention =
+      remoteRetention &&
+      (!localLearnedRetention ||
+        (remoteRetention.fittedAt ?? "") > (localLearnedRetention.fittedAt ?? ""))
+        ? remoteRetention
+        : localLearnedRetention;
+    if (chosenRetention) void meta.put(chosenRetention, LEARNED_RETENTION_KEY);
+  } else if (localLearnedRetention) {
+    void meta.put(localLearnedRetention, LEARNED_RETENTION_KEY);
   }
   void meta.put(mergedTombstones, DELETION_TOMBSTONES_KEY);
 
@@ -983,6 +1041,9 @@ export async function importAll(payload: ImportPayload, now: string): Promise<vo
   if (payload.meta) {
     void meta.put(payload.meta.dismissedInsightIds, "dismissedInsights");
     void meta.put(payload.meta.evaluatorCapabilities, EVALUATOR_CAPABILITIES_KEY);
+    if (payload.meta.learnedRetention) {
+      void meta.put(payload.meta.learnedRetention, LEARNED_RETENTION_KEY);
+    }
   }
   if (payload.tombstones) {
     void meta.put(compactTombstones(payload.tombstones), DELETION_TOMBSTONES_KEY);
