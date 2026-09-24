@@ -74,6 +74,43 @@ test.describe("offline", () => {
     expect(cacheNames).toContain("host-feature-cache-v1");
     expect(cacheNames.some((name) => name.startsWith("rapport-shell-"))).toBe(true);
   });
+
+  test("embedded Rapport scopes cannot evict another Rapport deployment's shell", async ({ page }) => {
+    await page.goto("/");
+    const result = await page.evaluate(async () => {
+      if (!("serviceWorker" in navigator)) throw new Error("Service workers are unavailable");
+      await navigator.serviceWorker.ready;
+
+      const rootCacheName = `rapport-shell-${encodeURIComponent("/")}-v6`;
+      const rootCache = await caches.open(rootCacheName);
+      await rootCache.put("/scope-isolation-sentinel", new Response("root deployment"));
+
+      // Cache Storage is origin-wide. A second Rapport registration at a nested
+      // scope must only retire caches belonging to that nested deployment.
+      const registration = await navigator.serviceWorker.register(`/sw.js?embedded=${Date.now()}`, {
+        scope: "/embedded/",
+      });
+      const worker = registration.installing ?? registration.waiting ?? registration.active;
+      if (worker && worker.state !== "activated") {
+        await new Promise<void>((resolve, reject) => {
+          const timeout = window.setTimeout(() => reject(new Error("Embedded worker activation timed out")), 15_000);
+          worker.addEventListener("statechange", () => {
+            if (worker.state === "activated") {
+              window.clearTimeout(timeout);
+              resolve();
+            }
+          });
+        });
+      }
+
+      const preserved = await caches.match("/scope-isolation-sentinel", { cacheName: rootCacheName });
+      return { cacheNames: await caches.keys(), preserved: preserved ? await preserved.text() : null };
+    });
+
+    expect(result.preserved).toBe("root deployment");
+    expect(result.cacheNames).toContain(`rapport-shell-${encodeURIComponent("/")}-v6`);
+    expect(result.cacheNames).toContain(`rapport-shell-${encodeURIComponent("/embedded/")}-v6`);
+  });
 });
 
 test.describe("AI provider failures", () => {
