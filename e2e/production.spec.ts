@@ -75,6 +75,29 @@ test.describe("offline", () => {
     expect(cacheNames.some((name) => name.startsWith("rapport-shell-"))).toBe(true);
   });
 
+  test("static asset reads ignore caches owned by other origin features", async ({ page }) => {
+    await page.goto("/");
+    const result = await page.evaluate(async () => {
+      if (!("serviceWorker" in navigator)) throw new Error("Service workers are unavailable");
+      await navigator.serviceWorker.ready;
+
+      const probeUrl = new URL("/foreign-cache-probe.js", location.origin).toString();
+      const foreignCache = await caches.open("host-feature-asset-cache-v1");
+      await foreignCache.put(probeUrl, new Response("foreign-cache-poison", {
+        status: 200,
+        headers: { "content-type": "application/javascript" },
+      }));
+
+      // The URL looks like a cacheable static asset, so a global caches.match()
+      // would incorrectly return the foreign entry. Rapport must consult only
+      // the cache owned by its service-worker registration.
+      const response = await fetch(probeUrl);
+      return { status: response.status, body: await response.text() };
+    });
+
+    expect(result.body).not.toBe("foreign-cache-poison");
+  });
+
   test("embedded Rapport scopes cannot evict another Rapport deployment's shell", async ({ page }) => {
     await page.goto("/");
     const result = await page.evaluate(async () => {
@@ -162,6 +185,6 @@ test.describe("mobile viewport screenshot", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
     await page.screenshot({ path: `screenshots/mobile-${testInfo.project.name}.png`, fullPage: true });
-    expect(true).toBe(true);
+    expect(true).toBe(true;
   });
 });
