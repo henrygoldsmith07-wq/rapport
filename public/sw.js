@@ -12,7 +12,7 @@ const scopePath = new URL(self.registration.scope).pathname;
 // are not. Include the registration scope so /rapport/ and /preview/ cannot
 // evict or serve each other's app shells.
 const CACHE_PREFIX = `${LEGACY_CACHE_PREFIX}${encodeURIComponent(scopePath)}-`;
-const CACHE_NAME = `${CACHE_PREFIX}v6`;
+const CACHE_NAME = `${CACHE_PREFIX}v7`;
 const CORE_ROUTE_PATHS = [
   "",
   "onboarding",
@@ -27,6 +27,15 @@ const PUBLIC_SHELL_ASSET_PATHS = new Set([
   new URL("logo.svg", self.registration.scope).pathname,
   new URL("apple-touch-icon.png", self.registration.scope).pathname,
 ]);
+const API_PATH = new URL("api", self.registration.scope).pathname.replace(/\/$/, "");
+
+function isApiPath(pathname) {
+  // Match both the API root itself and its descendants. The previous
+  // `/api/` substring check missed an exact `/api` navigation, which meant a
+  // cached response at that URL could be replayed while offline. Deriving the
+  // path from the registration scope also keeps embedded deployments correct.
+  return pathname === API_PATH || pathname.startsWith(`${API_PATH}/`);
+}
 
 self.addEventListener("install", (event) => {
   const scopeRoot = new URL("./", self.registration.scope).toString();
@@ -101,7 +110,7 @@ function isCacheable(request, response) {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return false;
-  if (url.pathname.includes("/api/")) return false;
+  if (isApiPath(url.pathname)) return false;
 
   if (request.mode === "navigate") {
     // Query-string navigations can contain one-time auth or recovery tokens.
@@ -123,7 +132,7 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin || url.pathname.includes("/api/")) return;
+  if (url.origin !== self.location.origin || isApiPath(url.pathname)) return;
 
   if (request.mode === "navigate") {
     event.respondWith(
