@@ -104,7 +104,7 @@ test.describe("offline", () => {
       if (!("serviceWorker" in navigator)) throw new Error("Service workers are unavailable");
       await navigator.serviceWorker.ready;
 
-      const rootCacheName = `rapport-shell-${encodeURIComponent("/")}-v6`;
+      const rootCacheName = `rapport-shell-${encodeURIComponent("/")}-v7`;
       const rootCache = await caches.open(rootCacheName);
       await rootCache.put("/scope-isolation-sentinel", new Response("root deployment"));
 
@@ -131,8 +131,8 @@ test.describe("offline", () => {
     });
 
     expect(result.preserved).toBe("root deployment");
-    expect(result.cacheNames).toContain(`rapport-shell-${encodeURIComponent("/")}-v6`);
-    expect(result.cacheNames).toContain(`rapport-shell-${encodeURIComponent("/embedded/")}-v6`);
+    expect(result.cacheNames).toContain(`rapport-shell-${encodeURIComponent("/")}-v7`);
+    expect(result.cacheNames).toContain(`rapport-shell-${encodeURIComponent("/embedded/")}-v7`);
   });
 });
 
