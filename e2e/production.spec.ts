@@ -18,6 +18,29 @@ test.describe("offline", () => {
       await context.setOffline(false);
     }
   });
+
+  test("offline navigation restores the requested cached route, not another page", async ({ page, context }) => {
+    await page.goto("/settings");
+    await page.evaluate(async () => {
+      if (!("serviceWorker" in navigator)) throw new Error("Service workers are unavailable");
+      await navigator.serviceWorker.ready;
+    });
+    await expect(page.getByRole("heading", { name: "Settings & privacy" })).toBeVisible();
+
+    // Visit another route after Settings so a broken "most recent HTML" fallback
+    // would return the wrong screen when Settings is requested offline.
+    await page.goto("/coach");
+    await expect(page).toHaveURL(/\/coach$/);
+
+    await context.setOffline(true);
+    try {
+      await page.goto("/settings");
+      await expect(page).toHaveURL(/\/settings$/);
+      await expect(page.getByRole("heading", { name: "Settings & privacy" })).toBeVisible();
+    } finally {
+      await context.setOffline(false);
+    }
+  });
 });
 
 test.describe("AI provider failures", () => {
