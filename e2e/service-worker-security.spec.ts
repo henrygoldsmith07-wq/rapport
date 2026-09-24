@@ -14,7 +14,7 @@ test.describe("service-worker cache boundary", () => {
       }
 
       const scopePath = new URL(registration.scope).pathname;
-      const cacheName = `rapport-shell-${encodeURIComponent(scopePath)}-v7`;
+      const cacheName = `rapport-shell-${encodeURIComponent(scopePath)}-v6`;
       const cache = await caches.open(cacheName);
       const probeUrl = new URL("/private-export.png", location.origin).toString();
 
