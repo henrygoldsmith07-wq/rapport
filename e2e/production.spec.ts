@@ -185,6 +185,6 @@ test.describe("mobile viewport screenshot", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
     await page.screenshot({ path: `screenshots/mobile-${testInfo.project.name}.png`, fullPage: true });
-    expect(true).toBe(true;
+    expect(true).toBe(true);
   });
 });
