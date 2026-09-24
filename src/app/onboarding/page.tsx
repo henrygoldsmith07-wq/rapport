@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { ONBOARDING_QUESTIONS, buildInitialProfile, describeProfile } from "@/domain/assessment";
 import { Badge, Button, Card, Field, TextArea } from "@/components/ui";
+import { clearOnboardingDraft, ONBOARDING_DRAFT_KEY } from "@/data/local-drafts";
 import { useStore } from "@/state/store";
 import type { AssessmentAnswer } from "@/domain/types";
 
@@ -21,8 +22,6 @@ import type { AssessmentAnswer } from "@/domain/types";
 // first week will correct them. That framing is the point: nothing here is a
 // verdict.
 // ---------------------------------------------------------------------------
-
-const ONBOARDING_DRAFT_KEY = "rapport:onboarding-draft:v1";
 
 export default function OnboardingPage() {
   const store = useStore();
@@ -51,11 +50,7 @@ export default function OnboardingPage() {
       }
     } catch {
       // A corrupt or unavailable session store should never block onboarding.
-      try {
-        sessionStorage.removeItem(ONBOARDING_DRAFT_KEY);
-      } catch {
-        // Best-effort recovery only.
-      }
+      clearOnboardingDraft();
     } finally {
       setDraftReady(true);
     }
