@@ -721,7 +721,7 @@ export async function exportAll(now: string): Promise<{
   meta: BackupMeta;
   tombstones: DeletionTombstone[];
 }> {
-  const [data, events, humanEvidence, dismissed, evaluatorCapabilities, tombstones] = await Promise.all([
+  const [data, events, humanEvidence, dismissed, evaluatorCapabilities, learnedRetention, tombstones] = await Promise.all([
     snapshot(now),
     allEvents(),
     getHumanEvidence(),
@@ -950,7 +950,9 @@ export async function mergeImport(
     getHumanEvidence(),
     dismissedInsightIds(),
     getEvaluatorCapabilityConfig(),
+    getLearnedRetentionMeta(),
     getDeletionTombstones(),
+    getPreference(),
   ]);
 
   const { merged } = mergeEventLogs(localEvents, payload.events);
