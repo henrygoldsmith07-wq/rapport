@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { ONBOARDING_QUESTIONS, buildInitialProfile, describeProfile } from "@/domain/assessment";
 import { Badge, Button, Card, Field, TextArea } from "@/components/ui";
-import { clearOnboardingDraft, ONBOARDING_DRAFT_KEY } from "@/data/local-drafts";
+import { clearOnboardingDraft, ONBOARDING_DRAFT_KEY, parseOnboardingDraft } from "@/data/local-drafts";
 import { useStore } from "@/state/store";
 import type { AssessmentAnswer } from "@/domain/types";
 
@@ -37,15 +37,13 @@ export default function OnboardingPage() {
     try {
       const raw = sessionStorage.getItem(ONBOARDING_DRAFT_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw) as {
-          index?: number;
-          answers?: Record<string, string[]>;
-          statement?: string;
-        };
-        if (parsed.answers && typeof parsed.answers === "object") setAnswers(parsed.answers);
-        if (typeof parsed.statement === "string") setStatement(parsed.statement);
-        if (typeof parsed.index === "number" && Number.isInteger(parsed.index)) {
-          setIndex(Math.min(Math.max(parsed.index, 0), ONBOARDING_QUESTIONS.length - 1));
+        const draft = parseOnboardingDraft(raw, ONBOARDING_QUESTIONS.length);
+        if (draft) {
+          setAnswers(draft.answers);
+          setStatement(draft.statement);
+          setIndex(draft.index);
+        } else {
+          clearOnboardingDraft();
         }
       }
     } catch {
@@ -124,7 +122,7 @@ export default function OnboardingPage() {
   return (
     <div className="mx-auto max-w-xl">
       <div className="mb-6 flex items-center justify-between">
-        <span className="text-sm font-medium" style={{ color: "var(--text-muted)" }}>
+        <span className="text-sm font-medium" style={{ color: "var(--text-muted)" }} aria-live="polite">
           {index + 1} of {total}
         </span>
         <div className="flex gap-1" aria-hidden="true">
