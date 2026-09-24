@@ -41,6 +41,39 @@ test.describe("offline", () => {
       await context.setOffline(false);
     }
   });
+
+  test("service worker upgrades preserve caches owned by other origin features", async ({ page }) => {
+    await page.goto("/");
+    const cacheNames = await page.evaluate(async () => {
+      if (!("serviceWorker" in navigator)) throw new Error("Service workers are unavailable");
+      await navigator.serviceWorker.ready;
+
+      const foreignCache = await caches.open("host-feature-cache-v1");
+      await foreignCache.put("/host-feature-sentinel", new Response("keep me"));
+
+      // A distinct script URL forces an install/activate cycle without changing
+      // the worker scope. Activation may retire old Rapport caches, but must not
+      // remove Cache Storage entries it does not own.
+      const registration = await navigator.serviceWorker.register(`/sw.js?upgrade=${Date.now()}`, { scope: "/" });
+      const worker = registration.installing ?? registration.waiting ?? registration.active;
+      if (worker && worker.state !== "activated") {
+        await new Promise<void>((resolve, reject) => {
+          const timeout = window.setTimeout(() => reject(new Error("Service worker activation timed out")), 15_000);
+          worker.addEventListener("statechange", () => {
+            if (worker.state === "activated") {
+              window.clearTimeout(timeout);
+              resolve();
+            }
+          });
+        });
+      }
+
+      return caches.keys();
+    });
+
+    expect(cacheNames).toContain("host-feature-cache-v1");
+    expect(cacheNames.some((name) => name.startsWith("rapport-shell-"))).toBe(true);
+  });
 });
 
 test.describe("AI provider failures", () => {
