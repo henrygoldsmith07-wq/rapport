@@ -12,7 +12,7 @@ const scopePath = new URL(self.registration.scope).pathname;
 // are not. Include the registration scope so /rapport/ and /preview/ cannot
 // evict or serve each other's app shells.
 const CACHE_PREFIX = `${LEGACY_CACHE_PREFIX}${encodeURIComponent(scopePath)}-`;
-const CACHE_NAME = `${CACHE_PREFIX}v7`;
+const CACHE_NAME = `${CACHE_PREFIX}v6`;
 const CORE_ROUTE_PATHS = [
   "",
   "onboarding",
