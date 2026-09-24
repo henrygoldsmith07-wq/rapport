@@ -6,7 +6,8 @@
  * offline. API calls are never cached.
  */
 
-const CACHE_NAME = "rapport-shell-v4";
+const CACHE_PREFIX = "rapport-shell-";
+const CACHE_NAME = `${CACHE_PREFIX}v5`;
 const CORE_ROUTE_PATHS = [
   "",
   "onboarding",
@@ -60,7 +61,14 @@ self.addEventListener("activate", (event) => {
     Promise.all([
       self.clients.claim(),
       caches.keys().then((keys) =>
-        Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))),
+        // Only Rapport owns rapport-shell-* caches. Never delete unrelated
+        // Cache Storage entries: the app can share an origin with other PWAs,
+        // host integrations, or test/support tooling that owns its own cache.
+        Promise.all(
+          keys
+            .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+            .map((key) => caches.delete(key)),
+        ),
       ),
     ]),
   );
