@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildInitialProfile, ONBOARDING_QUESTIONS, sessionMinutesFor } from "@/domain/assessment";
-import { buildSession, estimatedMinutes, homeSummary, markStepComplete } from "@/domain/session";
+import { buildSession, estimatedMinutes, homeSummary, markStepComplete, restoreSessionProgress } from "@/domain/session";
 import { recomputeStates, focusHistoryFrom, recentEvidence, SCORING_MODEL_VERSION } from "@/domain/events";
 import type { DomainEvent } from "@/domain/events";
 import { extractSignals, performanceFromReflection, redact, shouldRedact } from "@/domain/reflection";
@@ -157,6 +157,35 @@ describe("daily session", () => {
     }
     expect(session.startedAt).toBe(NOW);
     expect(session.completedAt).toBe(NOW);
+  });
+
+  it("restores completed stages when today's plan is derived again", () => {
+    const first = plan()!;
+    const lessonDone = markStepComplete(first.session, "lesson", NOW);
+    const rebuilt = plan()!;
+    const restored = restoreSessionProgress(rebuilt, lessonDone);
+    expect(restored.session.steps.find((step) => step.kind === "lesson")?.completedAt).toBe(NOW);
+    expect(homeSummary(restored, states.find((state) => state.skillId === restored.session.focusSkillId)).next)
+      .not.toMatch(/principle/i);
+  });
+
+  it("does not carry progress into a different day's session", () => {
+    const first = plan()!;
+    const lessonDone = markStepComplete(first.session, "lesson", NOW);
+    const nextDay = buildSession({
+      userId: "u",
+      states,
+      goals: [],
+      preference,
+      focusHistory: [],
+      recentEvidence: [],
+      now: at(1),
+      recentScenarioIds: [],
+      challengeHistory: [],
+      focusSkillId: first.session.focusSkillId,
+    })!;
+    const restored = restoreSessionProgress(nextDay, lessonDone);
+    expect(restored.session.steps.some((step) => step.completedAt)).toBe(false);
   });
 });
 

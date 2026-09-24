@@ -2,7 +2,7 @@ import { openDB } from "idb";
 import type { DBSchema, IDBPDatabase } from "idb";
 import { SCORING_MODEL_VERSION, recomputeStates } from "@/domain/events";
 import type { DomainEvent } from "@/domain/events";
-import { mergeEventLogs, mergeWithTombstones } from "@/domain/event-merge";
+import { mergeEventLogs, mergeWithTombstones, type DeletionTombstone } from "@/domain/event-merge";
 import { emptyHumanEvidence } from "@/domain/human-evidence";
 import type { HumanEvidenceState } from "@/domain/human-evidence";
 import { redact, shouldRedact } from "@/domain/reflection";
@@ -48,12 +48,31 @@ export const CORPUS_BENCHMARK_META_KEY = "corpusBenchmark";
 export const BENCHMARK_CONSENT_KEY = "benchmarkConsent";
 const DB_NAME = "rapport";
 const LEARNED_RETENTION_KEY = "learnedRetention.v1";
+const DAILY_FOCUS_KEY = "dailyFocus.v1";
+const DELETION_TOMBSTONES_KEY = "deletionTombstones.v1";
 
 /** Write an out-of-line-keyed meta row (used by migration fixtures too). */
 export async function putMeta(key: string, value: unknown): Promise<void> {
   const database = await db();
   await database.put("meta", value as never, key);
 }
+
+function compactTombstones(tombstones: DeletionTombstone[]): DeletionTombstone[] {
+  const latest = new Map<string, DeletionTombstone>();
+  for (const tombstone of tombstones) {
+    const key = `${tombstone.collection}:${tombstone.id}`;
+    const previous = latest.get(key);
+    if (!previous || tombstone.deletedAt > previous.deletedAt) latest.set(key, tombstone);
+  }
+  return [...latest.values()].sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
+}
+
+export async function getDeletionTombstones(): Promise<DeletionTombstone[]> {
+  const database = await db();
+  const stored = (await database.get("meta", DELETION_TOMBSTONES_KEY)) as DeletionTombstone[] | undefined;
+  return compactTombstones(stored ?? []);
+}
+
 const EVALUATOR_CAPABILITIES_KEY = "evaluatorCapabilities.v1";
 
 /** In-process cache of fitted per-skill half-lives (see calibration-study). */
@@ -78,6 +97,11 @@ export async function refreshLearnedRetention(now: string): Promise<Record<strin
     await database.put("meta", { halfLives: learned.halfLives, pooled: learned.pooledHalfLife, fittedAt: now }, LEARNED_RETENTION_KEY);
   }
   return learned.halfLives;
+}
+
+export async function getLearnedRetentionMeta(): Promise<LearnedRetentionMeta | undefined> {
+  const database = await db();
+  return (await database.get("meta", LEARNED_RETENTION_KEY)) as LearnedRetentionMeta | undefined;
 }
 
 export async function getEvaluatorCapabilityConfig(): Promise<Record<string, boolean>> {
@@ -201,6 +225,19 @@ export async function savePreference(preference: Preference): Promise<void> {
   await database.put("meta", preference, "preference");
 }
 
+export async function getDailyFocusOverride(date: string): Promise<Id | null> {
+  const database = await db();
+  const stored = (await database.get("meta", DAILY_FOCUS_KEY)) as
+    | { skillId?: Id; date?: string }
+    | undefined;
+  return stored?.date === date && stored.skillId ? stored.skillId : null;
+}
+
+export async function saveDailyFocusOverride(skillId: Id, date: string): Promise<void> {
+  const database = await db();
+  await database.put("meta", { skillId, date }, DAILY_FOCUS_KEY);
+}
+
 /**
  * Insights are derived from the event log on every load, so the only thing
  * worth persisting about them is which ones the user has dismissed — storing
@@ -303,6 +340,45 @@ export async function exportNormalExcludingBenchmark(now: string): Promise<{ exp
 
 let eventCounter = 0;
 
+export async function saveOnboardingSetup(
+  input: {
+    user: User;
+    preference: Preference;
+    goal: Goal;
+    assessmentEvent: DomainEvent;
+  },
+  now: string,
+): Promise<{ states: UserSkillState[]; events: DomainEvent[] }> {
+  const states = recomputeStates(LOCAL_USER_ID, [input.assessmentEvent], now, {
+    halfLives: getLearnedHalfLivesCache(),
+  });
+  const database = await db();
+  eventCounter += 1;
+  const eventId = `${input.assessmentEvent.at}.${eventCounter.toString(36)}.${Math.random()
+    .toString(36)
+    .slice(2, 8)}`;
+
+  const tx = database.transaction(["meta", "goals", "events", "skillStates"] as never, "readwrite");
+  const goals = tx.objectStore("goals" as never);
+  const events = tx.objectStore("events" as never);
+  const skillStates = tx.objectStore("skillStates" as never);
+  const meta = tx.objectStore("meta" as never);
+
+  void goals.clear();
+  void events.clear();
+  void skillStates.clear();
+
+  void meta.put(input.user, "user");
+  void meta.put(input.preference, "preference");
+  void meta.put(SCORING_MODEL_VERSION, "scoringVersion");
+  void goals.put(input.goal as never);
+  void events.put({ ...input.assessmentEvent, id: eventId } as never);
+  for (const state of states) void skillStates.put(state as never);
+
+  await tx.done;
+  return { states, events: [input.assessmentEvent] };
+}
+
 /** Append an event and return the refreshed skill-state projection. */
 export async function appendEvent(event: DomainEvent, now: string): Promise<UserSkillState[]> {
   const database = await db();
@@ -388,7 +464,14 @@ export async function get<K extends Collection>(collection: K, key: Id): Promise
 
 export async function remove(collection: Collection, key: Id): Promise<void> {
   const database = await db();
-  await database.delete(collection, key);
+  const tombstones = compactTombstones([
+    ...(await getDeletionTombstones()),
+    { collection, id: key, deletedAt: new Date().toISOString() },
+  ]);
+  const tx = database.transaction([collection, "meta"] as never, "readwrite");
+  void tx.objectStore(collection as never).delete(key);
+  void tx.objectStore("meta" as never).put(tombstones, DELETION_TOMBSTONES_KEY);
+  await tx.done;
 }
 
 /** Everything for this user, in one object. The unit of export and of sync. */
@@ -461,6 +544,173 @@ export async function snapshot(now: string): Promise<Snapshot> {
   };
 }
 
+export interface LearnedRetentionMeta {
+  halfLives: Record<string, number>;
+  pooled?: number;
+  fittedAt?: string;
+}
+
+export interface BackupMeta {
+  dismissedInsightIds: string[];
+  evaluatorCapabilities: Record<string, boolean>;
+  learnedRetention?: LearnedRetentionMeta;
+}
+
+export interface ImportPayload {
+  snapshot: Snapshot;
+  events: DomainEvent[];
+  humanEvidence?: HumanEvidenceState;
+  meta?: BackupMeta;
+  tombstones?: DeletionTombstone[];
+}
+
+const SNAPSHOT_ARRAY_FIELDS = [
+  "goals",
+  "skillStates",
+  "assessments",
+  "simulations",
+  "evaluations",
+  "challengeAttempts",
+  "reflections",
+  "reflectionSignals",
+  "sessions",
+  "insights",
+  "experiments",
+  "observations",
+  "reviews",
+  "achievements",
+  "generatedExercises",
+  "generatedChallenges",
+  "savedScenarios",
+] as const;
+
+function recordLike(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Runtime guard for user-supplied backup files. It deliberately validates the
+ * envelope and collection shapes before IndexedDB is touched; domain scoring
+ * then validates the event log by successfully projecting it before commit.
+ */
+export function parseImportPayload(value: unknown): ImportPayload {
+  if (!recordLike(value)) throw new Error("This is not a Rapport backup.");
+  if (!recordLike(value.snapshot)) throw new Error("The backup is missing its snapshot.");
+  if (!Array.isArray(value.events)) throw new Error("The backup is missing its event history.");
+
+  const snapshot = { ...value.snapshot };
+  if (!recordLike(snapshot.user) || typeof snapshot.user.id !== "string") {
+    throw new Error("The backup has an invalid user record.");
+  }
+  if (!recordLike(snapshot.preference) || typeof snapshot.preference.userId !== "string") {
+    throw new Error("The backup has invalid preferences.");
+  }
+
+  for (const field of SNAPSHOT_ARRAY_FIELDS) {
+    const current = snapshot[field];
+    if (current === undefined) {
+      // Older Rapport exports may predate a collection. Missing newer
+      // collections are safely treated as empty rather than making backups
+      // needlessly unrecoverable.
+      snapshot[field] = [];
+      continue;
+    }
+    if (!Array.isArray(current)) {
+      throw new Error(`The backup field "${field}" is invalid.`);
+    }
+  }
+
+  for (const event of value.events) {
+    if (!recordLike(event) || typeof event.kind !== "string" || typeof event.at !== "string") {
+      throw new Error("The backup contains an invalid event.");
+    }
+  }
+
+  if (value.humanEvidence !== undefined && !recordLike(value.humanEvidence)) {
+    throw new Error("The backup has an invalid human-evidence workspace.");
+  }
+
+  let tombstones: DeletionTombstone[] | undefined;
+  if (value.tombstones !== undefined) {
+    if (!Array.isArray(value.tombstones)) throw new Error("The backup has invalid deletion history.");
+    tombstones = value.tombstones.map((tombstone) => {
+      if (
+        !recordLike(tombstone) ||
+        typeof tombstone.collection !== "string" ||
+        typeof tombstone.id !== "string" ||
+        typeof tombstone.deletedAt !== "string"
+      ) {
+        throw new Error("The backup contains an invalid deletion record.");
+      }
+      return {
+        collection: tombstone.collection,
+        id: tombstone.id,
+        deletedAt: tombstone.deletedAt,
+      };
+    });
+  }
+
+  let meta: BackupMeta | undefined;
+  if (value.meta !== undefined) {
+    if (!recordLike(value.meta)) throw new Error("The backup has invalid metadata.");
+    const dismissed = value.meta.dismissedInsightIds ?? [];
+    const capabilities = value.meta.evaluatorCapabilities ?? {};
+    if (!Array.isArray(dismissed) || dismissed.some((id) => typeof id !== "string")) {
+      throw new Error("The backup has invalid dismissed-insight metadata.");
+    }
+    if (
+      !recordLike(capabilities) ||
+      Object.values(capabilities).some((enabled) => typeof enabled !== "boolean")
+    ) {
+      throw new Error("The backup has invalid evaluator settings.");
+    }
+    let learnedRetention: LearnedRetentionMeta | undefined;
+    if (value.meta.learnedRetention !== undefined) {
+      if (!recordLike(value.meta.learnedRetention)) {
+        throw new Error("The backup has invalid learned-retention metadata.");
+      }
+      const halfLives = value.meta.learnedRetention.halfLives;
+      if (
+        !recordLike(halfLives) ||
+        Object.values(halfLives).some(
+          (halfLife) => typeof halfLife !== "number" || !Number.isFinite(halfLife) || halfLife <= 0,
+        )
+      ) {
+        throw new Error("The backup has invalid retention half-lives.");
+      }
+      const pooled = value.meta.learnedRetention.pooled;
+      const fittedAt = value.meta.learnedRetention.fittedAt;
+      if (pooled !== undefined && (typeof pooled !== "number" || !Number.isFinite(pooled) || pooled <= 0)) {
+        throw new Error("The backup has an invalid pooled retention value.");
+      }
+      if (fittedAt !== undefined && typeof fittedAt !== "string") {
+        throw new Error("The backup has an invalid retention fit timestamp.");
+      }
+      learnedRetention = {
+        halfLives: halfLives as Record<string, number>,
+        ...(pooled === undefined ? {} : { pooled }),
+        ...(fittedAt === undefined ? {} : { fittedAt }),
+      };
+    }
+
+    meta = {
+      dismissedInsightIds: dismissed as string[],
+      evaluatorCapabilities: capabilities as Record<string, boolean>,
+      ...(learnedRetention ? { learnedRetention } : {}),
+    };
+  }
+
+  return {
+    snapshot: snapshot as unknown as Snapshot,
+    events: value.events as DomainEvent[],
+    ...(value.humanEvidence === undefined
+      ? {}
+      : { humanEvidence: value.humanEvidence as unknown as HumanEvidenceState }),
+    ...(meta ? { meta } : {}),
+    ...(tombstones ? { tombstones: compactTombstones(tombstones) } : {}),
+  };
+}
+
 /** Full export: the snapshot plus the raw event log, so a copy is self-sufficient. */
 export async function exportAll(now: string): Promise<{
   exportedAt: string;
@@ -468,9 +718,32 @@ export async function exportAll(now: string): Promise<{
   snapshot: Snapshot;
   events: DomainEvent[];
   humanEvidence: HumanEvidenceState;
+  meta: BackupMeta;
+  tombstones: DeletionTombstone[];
 }> {
-  const [data, events, humanEvidence] = await Promise.all([snapshot(now), allEvents(), getHumanEvidence()]);
-  return { exportedAt: now, version: SCORING_MODEL_VERSION, snapshot: data, events, humanEvidence };
+  const [data, events, humanEvidence, dismissed, evaluatorCapabilities, tombstones] = await Promise.all([
+    snapshot(now),
+    allEvents(),
+    getHumanEvidence(),
+    dismissedInsightIds(),
+    getEvaluatorCapabilityConfig(),
+    getLearnedRetentionMeta(),
+    getDeletionTombstones(),
+    getPreference(),
+  ]);
+  return {
+    exportedAt: now,
+    version: SCORING_MODEL_VERSION,
+    snapshot: data,
+    events,
+    humanEvidence,
+    meta: {
+      dismissedInsightIds: dismissed,
+      evaluatorCapabilities,
+      ...(learnedRetention ? { learnedRetention } : {}),
+    },
+    tombstones,
+  };
 }
 
 /**
@@ -479,7 +752,7 @@ export async function exportAll(now: string): Promise<{
  */
 export async function wipe(): Promise<void> {
   const database = await db();
-  const stores: (Collection | "meta" | "events" | "skillStates")[] = [
+  const stores = [
     "meta",
     "events",
     "skillStates",
@@ -498,17 +771,29 @@ export async function wipe(): Promise<void> {
     "exercises",
     "challenges",
     "scenarios",
-  ];
+  ] as const;
+  const tx = database.transaction(stores as never, "readwrite");
   for (const store of stores) {
-    await database.clear(store as never);
+    void tx.objectStore(store as never).clear();
   }
+  await tx.done;
+  learnedHalfLivesCache = null;
 }
 
 /** Delete one reflection and its derived signal. Available from the UI on every entry. */
 export async function deleteReflection(id: Id): Promise<void> {
   const database = await db();
-  await database.delete("reflections", id);
-  await database.delete("signals", id);
+  const deletedAt = new Date().toISOString();
+  const tombstones = compactTombstones([
+    ...(await getDeletionTombstones()),
+    { collection: "reflections", id, deletedAt },
+    { collection: "signals", id, deletedAt },
+  ]);
+  const tx = database.transaction(["reflections", "signals", "meta"] as never, "readwrite");
+  void tx.objectStore("reflections" as never).delete(id);
+  void tx.objectStore("signals" as never).delete(id);
+  void tx.objectStore("meta" as never).put(tombstones, DELETION_TOMBSTONES_KEY);
+  await tx.done;
 }
 
 /**
@@ -537,9 +822,17 @@ export async function purgeOldTranscripts(retentionDays: number, now: string): P
   const database = await db();
   const sims = await database.getAll("simulations");
   const stale = sims.filter((sim) => Date.parse(sim.endedAt ?? sim.startedAt) < cutoffMs);
-  for (const sim of stale) {
-    await database.delete("simulations", sim.id);
-  }
+  if (stale.length === 0) return 0;
+
+  const tombstones = compactTombstones([
+    ...(await getDeletionTombstones()),
+    ...stale.map((sim) => ({ collection: "simulations", id: sim.id, deletedAt: now })),
+  ]);
+  const tx = database.transaction(["simulations", "meta"] as never, "readwrite");
+  const simulationsStore = tx.objectStore("simulations" as never);
+  for (const sim of stale) void simulationsStore.delete(sim.id);
+  void tx.objectStore("meta" as never).put(tombstones, DELETION_TOMBSTONES_KEY);
+  await tx.done;
   return stale.length;
 }
 
@@ -549,8 +842,65 @@ export async function purgeOldTranscripts(retentionDays: number, now: string): P
  * This is the sync-path counterpart of importAll (which stays full-replace
  * for explicit user restore).
  */
+const SYNC_MUTATION_TIME_FIELDS = [
+  "updatedAt",
+  "completedAt",
+  "endedAt",
+  "redactedAt",
+  "skippedAt",
+  "reminderAt",
+  "createdAt",
+  "assignedAt",
+  "startedAt",
+  "plannedAt",
+  "occurredAt",
+  "ratedAt",
+  "resolvedAt",
+  "weekStart",
+  "date",
+] as const;
+
+function latestMutationAt(item: unknown): string {
+  if (!recordLike(item)) return "";
+  let latest = "";
+  for (const key of SYNC_MUTATION_TIME_FIELDS) {
+    const value = item[key];
+    if (typeof value === "string" && value > latest) latest = value;
+  }
+  return latest;
+}
+
+function mergeHumanEvidence(local: HumanEvidenceState, remote: HumanEvidenceState): HumanEvidenceState {
+  const mergeById = <T extends { id: Id }>(left: T[], right: T[]): T[] => {
+    const rightById = new Map(right.map((item) => [item.id, item]));
+    const merged: T[] = [];
+    for (const item of left) {
+      const remoteItem = rightById.get(item.id);
+      if (!remoteItem) {
+        merged.push(item);
+        continue;
+      }
+      merged.push(latestMutationAt(remoteItem) > latestMutationAt(item) ? remoteItem : item);
+    }
+    for (const item of right) {
+      if (!left.some((localItem) => localItem.id === item.id)) merged.push(item);
+    }
+    return merged.sort((a, b) => a.id.localeCompare(b.id));
+  };
+
+  return {
+    raters: mergeById(local.raters, remote.raters),
+    items: mergeById(local.items, remote.items),
+    ratings: mergeById(local.ratings, remote.ratings),
+    disagreements: mergeById(local.disagreements, remote.disagreements),
+    adjudications: mergeById(local.adjudications, remote.adjudications),
+    studies: mergeById(local.studies, remote.studies),
+    outcomes: mergeById(local.outcomes, remote.outcomes),
+  };
+}
+
 export async function mergeImport(
-  payload: { snapshot: Snapshot; events: DomainEvent[]; humanEvidence?: HumanEvidenceState; tombstones?: { collection: string; id: Id; deletedAt: string }[] },
+  payload: ImportPayload,
   now: string,
 ): Promise<{ mergedEvents: number }> {
   const database = await db();
@@ -559,55 +909,98 @@ export async function mergeImport(
   // Read every local collection BEFORE opening the write transaction:
   // IndexedDB transactions auto-commit when the event loop idles, so any
   // await inside would invalidate the writes below.
-  const [localGoals, localSimulations, localEvaluations, localAttempts, localReflections, localSignals, localSessions, localInsights, localExperiments, localObservations, localReviews, localAchievements, localExercises, localChallenges, localScenarios] = await Promise.all([
-    all("goals"), all("simulations"), all("evaluations"), all("attempts"), all("reflections"),
-    all("signals"), all("sessions"), all("insights"), all("experiments"), all("observations"),
-    all("reviews"), all("achievements"), all("exercises"), all("challenges"), all("scenarios"),
+  const [
+    localGoals,
+    localSimulations,
+    localEvaluations,
+    localAttempts,
+    localReflections,
+    localSignals,
+    localSessions,
+    localInsights,
+    localExperiments,
+    localObservations,
+    localReviews,
+    localAchievements,
+    localExercises,
+    localChallenges,
+    localScenarios,
+    localHumanEvidence,
+    localDismissed,
+    localCapabilities,
+    localLearnedRetention,
+    localTombstones,
+    localPreference,
+  ] = await Promise.all([
+    all("goals"),
+    all("simulations"),
+    all("evaluations"),
+    all("attempts"),
+    all("reflections"),
+    all("signals"),
+    all("sessions"),
+    all("insights"),
+    all("experiments"),
+    all("observations"),
+    all("reviews"),
+    all("achievements"),
+    all("exercises"),
+    all("challenges"),
+    all("scenarios"),
+    getHumanEvidence(),
+    dismissedInsightIds(),
+    getEvaluatorCapabilityConfig(),
+    getDeletionTombstones(),
   ]);
 
   const { merged } = mergeEventLogs(localEvents, payload.events);
-
-  type Item = { id: Id; updatedAt?: string };
-  const tombstonedAt = new Map<string, string>();
-  for (const t of payload.tombstones ?? []) tombstonedAt.set(`${t.collection}:${t.id}`, t.deletedAt);
-  const newerWins = <T extends { id: Id }>(local: T[], remote: T[]): T[] => {
-    const remoteById = new Map(remote.map((item) => [item.id, item]));
-    const out: T[] = [];
-    for (const item of local) {
-      const remoteItem = remoteById.get(item.id);
-      if (!remoteItem) { out.push(item); continue; }
-      const lt = (item as { updatedAt?: string }).updatedAt ?? "";
-      const rt = (remoteItem as { updatedAt?: string }).updatedAt ?? "";
-      out.push(rt > lt ? remoteItem : item);
-    }
-    for (const remoteItem of remote) if (!local.some((l) => l.id === remoteItem.id)) out.push(remoteItem);
-    return out;
-  };
+  const mergedTombstones = compactTombstones([
+    ...localTombstones,
+    ...(payload.tombstones ?? []),
+  ]);
+  const projectedStates = recomputeStates(LOCAL_USER_ID, merged, now);
+  const mergeItems = <T extends { id: Id }>(collection: string, local: T[], remote: T[]): T[] =>
+    mergeWithTombstones(
+      local,
+      remote,
+      (item) => latestMutationAt(item),
+      mergedTombstones.filter(
+        (tombstone) => tombstone.collection === collection || tombstone.collection === "*",
+      ),
+    );
 
   // Write phase: everything is prepared above, so this block never awaits.
-  const storeNames = ["events", "skillStates", ...Object.keys({}) ? [] : (["meta"] as const), "goals","simulations","evaluations","attempts","reflections","signals","sessions","insights","experiments","observations","reviews","achievements","exercises","challenges","scenarios"] as unknown as Parameters<typeof database.transaction>[0];
-  void storeNames;
-
   const mergedItemsByStore: Record<string, unknown[]> = {
     events: merged.map((event, index) => ({ ...event, id: `${event.at}.${(index + 1).toString(36)}` })),
-    goals: newerWins(localGoals, payload.snapshot.goals),
-    simulations: newerWins(localSimulations, payload.snapshot.simulations),
-    evaluations: newerWins(localEvaluations, payload.snapshot.evaluations),
-    attempts: newerWins(localAttempts, payload.snapshot.challengeAttempts),
-    reflections: newerWins(localReflections, payload.snapshot.reflections),
-    signals: newerWins(localSignals.map((s) => ({ ...s, id: s.reflectionId })), payload.snapshot.reflectionSignals.map((s) => ({ ...s, id: s.reflectionId }))).map(({ id: _signalId, ...rest }) => rest),
-    sessions: newerWins(localSessions, payload.snapshot.sessions),
-    insights: newerWins(localInsights, payload.snapshot.insights),
-    experiments: newerWins(localExperiments, payload.snapshot.experiments),
-    observations: newerWins(localObservations, payload.snapshot.observations),
-    reviews: newerWins(localReviews, payload.snapshot.reviews),
-    achievements: newerWins(localAchievements, payload.snapshot.achievements),
-    exercises: newerWins(localExercises, payload.snapshot.generatedExercises),
-    challenges: newerWins(localChallenges, payload.snapshot.generatedChallenges),
-    scenarios: newerWins(localScenarios, payload.snapshot.savedScenarios),
+    goals: mergeItems("goals", localGoals, payload.snapshot.goals),
+    simulations: mergeItems("simulations", localSimulations, payload.snapshot.simulations),
+    evaluations: mergeItems("evaluations", localEvaluations, payload.snapshot.evaluations),
+    attempts: mergeItems("attempts", localAttempts, payload.snapshot.challengeAttempts),
+    reflections: mergeItems("reflections", localReflections, payload.snapshot.reflections),
+    signals: mergeItems(
+      "signals",
+      localSignals.map((s) => ({ ...s, id: s.reflectionId })),
+      payload.snapshot.reflectionSignals.map((s) => ({ ...s, id: s.reflectionId })),
+    ).map(({ id, ...rest }) => {
+      void id;
+      return rest;
+    }),
+    sessions: mergeItems("sessions", localSessions, payload.snapshot.sessions),
+    insights: mergeItems("insights", localInsights, payload.snapshot.insights),
+    experiments: mergeItems("experiments", localExperiments, payload.snapshot.experiments),
+    observations: mergeItems("observations", localObservations, payload.snapshot.observations),
+    reviews: mergeItems("reviews", localReviews, payload.snapshot.reviews),
+    achievements: mergeItems("achievements", localAchievements, payload.snapshot.achievements),
+    exercises: mergeItems("exercises", localExercises, payload.snapshot.generatedExercises),
+    challenges: mergeItems("challenges", localChallenges, payload.snapshot.generatedChallenges),
+    scenarios: mergeItems("scenarios", localScenarios, payload.snapshot.savedScenarios),
   };
 
   const tx = database.transaction(["events","skillStates","meta","goals","simulations","evaluations","attempts","reflections","signals","sessions","insights","experiments","observations","reviews","achievements","exercises","challenges","scenarios"] as never, "readwrite");
+  const statesStore = tx.objectStore("skillStates" as never);
+  void statesStore.clear();
+  for (const state of projectedStates) void statesStore.put(state as never);
+
   for (const [storeName, items] of Object.entries(mergedItemsByStore)) {
     const store = tx.objectStore(storeName as never);
     void store.clear();
@@ -617,11 +1010,43 @@ export async function mergeImport(
     }
   }
   const meta = tx.objectStore("meta" as never);
-  meta.put(payload.snapshot.user, "user");
-  meta.put(payload.snapshot.preference, "preference");
-  if (payload.humanEvidence) meta.put(payload.humanEvidence, HUMAN_EVIDENCE_META_KEY);
+  void meta.put(payload.snapshot.user, "user");
+  const mergedPreference =
+    payload.snapshot.preference.updatedAt > localPreference.updatedAt
+      ? payload.snapshot.preference
+      : localPreference;
+  void meta.put(mergedPreference, "preference");
+  void meta.put(SCORING_MODEL_VERSION, "scoringVersion");
+
+  const mergedEvidence = payload.humanEvidence
+    ? mergeHumanEvidence(localHumanEvidence, payload.humanEvidence)
+    : localHumanEvidence;
+  void meta.put(mergedEvidence, HUMAN_EVIDENCE_META_KEY);
+
+  if (payload.meta) {
+    void meta.put(
+      [...new Set([...localDismissed, ...payload.meta.dismissedInsightIds])],
+      "dismissedInsights",
+    );
+    void meta.put(
+      { ...localCapabilities, ...payload.meta.evaluatorCapabilities },
+      EVALUATOR_CAPABILITIES_KEY,
+    );
+    const remoteRetention = payload.meta.learnedRetention;
+    const chosenRetention =
+      remoteRetention &&
+      (!localLearnedRetention ||
+        (remoteRetention.fittedAt ?? "") > (localLearnedRetention.fittedAt ?? ""))
+        ? remoteRetention
+        : localLearnedRetention;
+    if (chosenRetention) void meta.put(chosenRetention, LEARNED_RETENTION_KEY);
+  } else if (localLearnedRetention) {
+    void meta.put(localLearnedRetention, LEARNED_RETENTION_KEY);
+  }
+  void meta.put(mergedTombstones, DELETION_TOMBSTONES_KEY);
+
   await tx.done;
-  await refreshStates(now);
+  learnedHalfLivesCache = null;
   return { mergedEvents: merged.length };
 }
 
@@ -630,25 +1055,82 @@ export async function mergeImport(
  * Full-replace restore for EXPLICIT user imports (settings -> import file).
  * The sync path must use mergeImport instead — see its header.
  */
-export async function importAll(
-  payload: { snapshot: Snapshot; events: DomainEvent[]; humanEvidence?: HumanEvidenceState },
-  now: string,
-): Promise<void> {
+export async function importAll(payload: ImportPayload, now: string): Promise<void> {
+  // Project the event log before opening the destructive transaction. If a
+  // malformed backup cannot be scored, nothing currently on the device moves.
+  const projectedStates = recomputeStates(LOCAL_USER_ID, payload.events, now);
   const database = await db();
-  await wipe();
-  let counter = 0;
-  const tx = database.transaction(["events", "skillStates", "meta"], "readwrite");
-  const eventsStore = tx.objectStore("events" as never);
-  for (const event of payload.events) {
-    counter += 1;
-    void eventsStore.put({ ...event, id: `${event.at}.${counter.toString(36)}` });
+  const stores = [
+    "meta",
+    "events",
+    "skillStates",
+    "goals",
+    "simulations",
+    "evaluations",
+    "attempts",
+    "reflections",
+    "signals",
+    "sessions",
+    "insights",
+    "experiments",
+    "observations",
+    "reviews",
+    "achievements",
+    "exercises",
+    "challenges",
+    "scenarios",
+  ] as const;
+
+  const tx = database.transaction(stores as never, "readwrite");
+  for (const storeName of stores) {
+    void tx.objectStore(storeName as never).clear();
   }
+
   const meta = tx.objectStore("meta" as never);
-  meta.put(payload.snapshot.user, "user");
-  meta.put(payload.snapshot.preference, "preference");
-  if (payload.humanEvidence) meta.put(payload.humanEvidence, HUMAN_EVIDENCE_META_KEY);
+  void meta.put(payload.snapshot.user, "user");
+  void meta.put(payload.snapshot.preference, "preference");
+  void meta.put(SCORING_MODEL_VERSION, "scoringVersion");
+  if (payload.humanEvidence) void meta.put(payload.humanEvidence, HUMAN_EVIDENCE_META_KEY);
+  if (payload.meta) {
+    void meta.put(payload.meta.dismissedInsightIds, "dismissedInsights");
+    void meta.put(payload.meta.evaluatorCapabilities, EVALUATOR_CAPABILITIES_KEY);
+    if (payload.meta.learnedRetention) {
+      void meta.put(payload.meta.learnedRetention, LEARNED_RETENTION_KEY);
+    }
+  }
+  if (payload.tombstones) {
+    void meta.put(compactTombstones(payload.tombstones), DELETION_TOMBSTONES_KEY);
+  }
+
+  const eventsStore = tx.objectStore("events" as never);
+  payload.events.forEach((event, index) => {
+    void eventsStore.put({ ...event, id: `${event.at}.${(index + 1).toString(36)}` });
+  });
+
+  const putAll = (storeName: string, values: readonly unknown[]) => {
+    const store = tx.objectStore(storeName as never);
+    for (const value of values) void store.put(value as never);
+  };
+
+  putAll("skillStates", projectedStates);
+  putAll("goals", payload.snapshot.goals);
+  putAll("simulations", payload.snapshot.simulations);
+  putAll("evaluations", payload.snapshot.evaluations);
+  putAll("attempts", payload.snapshot.challengeAttempts);
+  putAll("reflections", payload.snapshot.reflections);
+  putAll("signals", payload.snapshot.reflectionSignals);
+  putAll("sessions", payload.snapshot.sessions);
+  putAll("insights", payload.snapshot.insights);
+  putAll("experiments", payload.snapshot.experiments);
+  putAll("observations", payload.snapshot.observations);
+  putAll("reviews", payload.snapshot.reviews);
+  putAll("achievements", payload.snapshot.achievements);
+  putAll("exercises", payload.snapshot.generatedExercises);
+  putAll("challenges", payload.snapshot.generatedChallenges);
+  putAll("scenarios", payload.snapshot.savedScenarios);
+
   await tx.done;
-  await refreshStates(now);
+  learnedHalfLivesCache = null;
 }
 
 /** Close and drop the cached connection (tests / wipe flow). */

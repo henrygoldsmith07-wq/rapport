@@ -8,6 +8,7 @@ import { scheduleFor } from "@/domain/scheduling";
 import { lessonFor } from "@/domain/lessons";
 import { scenariosForSkill } from "@/domain/scenarios";
 import { challengesForSkill } from "@/domain/challenges";
+import { activeChallengeAttempt } from "@/domain/training";
 import { Badge, Button, Card, Evidence, Hedged, Meter, PageHeader } from "@/components/ui";
 import { LessonPanel } from "@/components/lesson-panel";
 import { useStore } from "@/state/store";
@@ -26,6 +27,7 @@ export default function SkillPage({ params }: { params: Promise<{ skillId: strin
   const store = useStore();
   const [showLesson, setShowLesson] = useState(false);
   const [correcting, setCorrecting] = useState(false);
+  const activeMission = activeChallengeAttempt(store.attempts);
 
   const id = decodeURIComponent(skillId);
   const skill = getSkill(id);
@@ -192,10 +194,21 @@ export default function SkillPage({ params }: { params: Promise<{ skillId: strin
             ))}
           </ul>
           <div className="mt-3">
-            <Button size="sm" variant="secondary" onClick={() => void store.assignChallenge(id)}>
-              Take one today
-            </Button>
+            {activeMission ? (
+              <Link href="/">
+                <Button size="sm" variant="secondary">Continue active mission</Button>
+              </Link>
+            ) : (
+              <Button size="sm" variant="secondary" onClick={() => void store.assignChallenge(id)}>
+                Take one today
+              </Button>
+            )}
           </div>
+          {activeMission ? (
+            <p className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>
+              One mission is already active: {activeMission.challenge.objective}
+            </p>
+          ) : null}
         </Card>
       ) : null}
     </>

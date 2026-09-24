@@ -103,19 +103,330 @@ describe("repository", () => {
     expect((await repo.getHumanEvidence()).raters[0]?.id).toBe("r1");
   });
 
-  it("round-trips an export through import", async () => {
+  it("round-trips an export through import without dropping collection data", async () => {
     await repo.appendEvent(evidenceEvent, NOW);
     await repo.saveUser({ id: "local", displayName: "Test", createdAt: NOW, timezoneOffsetMinutes: 0 });
+    await repo.saveDismissedInsightIds(["insight.keep-dismissed"]);
+    await repo.saveEvaluatorCapabilityConfig({ semanticLite: true });
+    await repo.putMeta("learnedRetention.v1", {
+      halfLives: { "conv.follow-up": 19 },
+      pooled: 16,
+      fittedAt: "2026-03-19T12:00:00.000Z",
+    });
+
+    const scenario = {
+      id: "sc.saved",
+      title: "Saved scenario",
+      context: "A saved practice situation.",
+      skillIds: ["conv.follow-up"],
+      objective: "Ask one relevant follow-up.",
+      difficulty: 3 as const,
+      characters: [],
+      branches: [],
+      evaluationCriteria: [],
+      authoredBy: "user" as const,
+    };
+    const challenge = {
+      id: "ch.saved",
+      skillId: "conv.follow-up",
+      difficulty: 2 as const,
+      objective: "Ask one follow-up.",
+      context: "Any conversation.",
+      completionCriteria: ["Ask one follow-up"],
+      reflectionPrompt: "How did it go?",
+      contexts: ["social" as const],
+    };
+
+    await repo.put("scenarios", scenario);
+    await repo.put("simulations", {
+      id: "sim.saved",
+      userId: "local",
+      scenarioId: scenario.id,
+      scenario,
+      mode: "text",
+      startedAt: NOW,
+      endedAt: NOW,
+      deliveredDifficulty: 3,
+      assistLevel: "partial",
+      turns: [],
+    });
+    await repo.put("attempts", {
+      id: "attempt.saved",
+      userId: "local",
+      challengeId: challenge.id,
+      challenge,
+      assignedAt: NOW,
+    });
+    await repo.put("reflections", {
+      id: "reflection.saved",
+      userId: "local",
+      subject: { kind: "freeform" },
+      attempted: "yes",
+      difficulty: 3,
+      wentWell: "A detail worth keeping.",
+      skillIds: ["conv.follow-up"],
+      createdAt: NOW,
+    });
+    await repo.put("sessions", {
+      id: "session.saved",
+      userId: "local",
+      date: NOW.slice(0, 10),
+      focusSkillId: "conv.follow-up",
+      focusReason: "Test restore continuity.",
+      steps: [],
+      startedAt: NOW,
+    });
+
     const exported = await repo.exportAll(NOW);
 
     await freshDatabase();
-    await repo.importAll({ snapshot: exported.snapshot, events: exported.events }, NOW);
+    await repo.importAll(repo.parseImportPayload(exported), NOW);
 
-    const events = await repo.allEvents();
-    expect(events.length).toBe(1);
+    expect(await repo.allEvents()).toHaveLength(1);
     const states = await repo.getSkillStates(NOW);
     expect(states.find((state) => state.skillId === "conv.follow-up")?.attemptCount).toBe(1);
     expect((await repo.getUser())?.displayName).toBe("Test");
+    expect((await repo.all("scenarios")).map((item) => item.id)).toContain("sc.saved");
+    expect((await repo.all("simulations")).map((item) => item.id)).toContain("sim.saved");
+    expect((await repo.all("attempts")).map((item) => item.id)).toContain("attempt.saved");
+    expect((await repo.all("reflections")).map((item) => item.id)).toContain("reflection.saved");
+    expect((await repo.all("sessions")).map((item) => item.id)).toContain("session.saved");
+    expect(await repo.dismissedInsightIds()).toEqual(["insight.keep-dismissed"]);
+    expect(await repo.getEvaluatorCapabilityConfig()).toEqual({ semanticLite: true });
+    expect(await repo.getLearnedRetentionMeta()).toEqual({
+      halfLives: { "conv.follow-up": 19 },
+      pooled: 16,
+      fittedAt: "2026-03-19T12:00:00.000Z",
+    });
+  });
+
+  it("accepts older backup envelopes that predate newer collection arrays", () => {
+    const parsed = repo.parseImportPayload({
+      snapshot: {
+        user: { id: "local", displayName: "Older backup", createdAt: NOW, timezoneOffsetMinutes: 0 },
+        preference: { ...repo.DEFAULT_PREFERENCE, userId: "local", updatedAt: NOW },
+      },
+      events: [],
+    });
+
+    expect(parsed.snapshot.savedScenarios).toEqual([]);
+    expect(parsed.snapshot.generatedChallenges).toEqual([]);
+    expect(parsed.snapshot.sessions).toEqual([]);
+  });
+
+  it("rejects malformed backup envelopes before anything is restored", async () => {
+    await repo.saveUser({ id: "local", displayName: "Keep me", createdAt: NOW, timezoneOffsetMinutes: 0 });
+
+    expect(() => repo.parseImportPayload({ snapshot: {}, events: "not-an-array" })).toThrow();
+
+    expect((await repo.getUser())?.displayName).toBe("Keep me");
+  });
+
+  it("applies newer remote deletion tombstones during sync merge", async () => {
+    await repo.put("reflections", {
+      id: "reflection-delete-me",
+      userId: "local",
+      subject: { kind: "freeform" },
+      attempted: "yes",
+      difficulty: 3,
+      wentWell: "Local text",
+      skillIds: [],
+      createdAt: "2026-03-18T09:00:00.000Z",
+    });
+
+    const exported = await repo.exportAll(NOW);
+    await repo.mergeImport(
+      {
+        snapshot: {
+          ...exported.snapshot,
+          reflections: [],
+        },
+        events: exported.events,
+        tombstones: [
+          {
+            collection: "reflections",
+            id: "reflection-delete-me",
+            deletedAt: "2026-03-20T08:00:00.000Z",
+          },
+        ],
+      },
+      NOW,
+    );
+
+    expect((await repo.all("reflections")).some((item) => item.id === "reflection-delete-me")).toBe(false);
+  });
+
+  it("keeps a local deletion from being resurrected by an older remote copy", async () => {
+    const reflection = {
+      id: "reflection-local-delete",
+      userId: "local",
+      subject: { kind: "freeform" as const },
+      attempted: "yes" as const,
+      difficulty: 3,
+      wentWell: "This should stay deleted.",
+      skillIds: [],
+      createdAt: "2026-03-18T09:00:00.000Z",
+    };
+    await repo.put("reflections", reflection);
+    const beforeDelete = await repo.exportAll(NOW);
+
+    await repo.deleteReflection(reflection.id);
+    expect((await repo.all("reflections")).some((item) => item.id === reflection.id)).toBe(false);
+
+    await repo.mergeImport(
+      {
+        snapshot: beforeDelete.snapshot,
+        events: beforeDelete.events,
+        humanEvidence: beforeDelete.humanEvidence,
+        meta: beforeDelete.meta,
+        tombstones: beforeDelete.tombstones,
+      },
+      NOW,
+    );
+
+    expect((await repo.all("reflections")).some((item) => item.id === reflection.id)).toBe(false);
+    expect(
+      (await repo.getDeletionTombstones()).some(
+        (item) => item.collection === "reflections" && item.id === reflection.id,
+      ),
+    ).toBe(true);
+  });
+
+  it("takes the newer same-id sync record using its real mutation timestamp", async () => {
+    const challenge = {
+      id: "ch-sync",
+      skillId: "conv.follow-up",
+      difficulty: 2 as const,
+      objective: "Ask one follow-up.",
+      context: "Any conversation.",
+      completionCriteria: ["Ask one follow-up"],
+      reflectionPrompt: "How did it go?",
+      contexts: ["social" as const],
+    };
+    const localAttempt = {
+      id: "attempt-sync",
+      userId: "local",
+      challengeId: challenge.id,
+      challenge,
+      assignedAt: "2026-03-19T09:00:00.000Z",
+    };
+    await repo.put("attempts", localAttempt);
+
+    const exported = await repo.exportAll(NOW);
+    const remoteSnapshot = {
+      ...exported.snapshot,
+      challengeAttempts: [
+        {
+          ...localAttempt,
+          completedAt: "2026-03-20T08:00:00.000Z",
+          outcome: "yes" as const,
+        },
+      ],
+    };
+
+    await repo.mergeImport({ snapshot: remoteSnapshot, events: exported.events }, NOW);
+
+    const merged = (await repo.all("attempts")).find((item) => item.id === "attempt-sync");
+    expect(merged?.completedAt).toBe("2026-03-20T08:00:00.000Z");
+    expect(merged?.outcome).toBe("yes");
+  });
+
+  it("keeps newer local preferences and human-evidence state during sync", async () => {
+    const localPreference = {
+      ...(await repo.getPreference()),
+      retentionDays: 7,
+      updatedAt: "2026-03-20T08:30:00.000Z",
+    };
+    await repo.savePreference(localPreference);
+
+    const localEvidence = {
+      ...emptyHumanEvidence(),
+      studies: [
+        {
+          id: "study-sync",
+          title: "Transfer study",
+          skillId: "conv.follow-up",
+          targetMeasure: "follow-up quality",
+          status: "complete" as const,
+          plannedAt: "2026-03-10T09:00:00.000Z",
+          startedAt: "2026-03-12T09:00:00.000Z",
+          endedAt: "2026-03-20T08:00:00.000Z",
+        },
+      ],
+    };
+    await repo.saveHumanEvidence(localEvidence);
+
+    const exported = await repo.exportAll(NOW);
+    await repo.mergeImport(
+      {
+        snapshot: {
+          ...exported.snapshot,
+          preference: {
+            ...localPreference,
+            retentionDays: 90,
+            updatedAt: "2026-03-19T08:30:00.000Z",
+          },
+        },
+        events: exported.events,
+        humanEvidence: {
+          ...emptyHumanEvidence(),
+          studies: [
+            {
+              id: "study-sync",
+              title: "Transfer study",
+              skillId: "conv.follow-up",
+              targetMeasure: "follow-up quality",
+              status: "active",
+              plannedAt: "2026-03-10T09:00:00.000Z",
+              startedAt: "2026-03-12T09:00:00.000Z",
+            },
+          ],
+        },
+      },
+      NOW,
+    );
+
+    expect((await repo.getPreference()).retentionDays).toBe(7);
+    expect((await repo.getHumanEvidence()).studies[0]?.status).toBe("complete");
+  });
+
+  it("merges synced human evidence and ordinary metadata without dropping local work", async () => {
+    const localEvidence = {
+      ...emptyHumanEvidence(),
+      raters: [{ id: "local-rater", displayName: "Local", role: "rater" as const, createdAt: NOW, active: true }],
+    };
+    await repo.saveHumanEvidence(localEvidence);
+    await repo.saveDismissedInsightIds(["local-dismissed"]);
+    await repo.saveEvaluatorCapabilityConfig({ semanticLite: false });
+
+    const exported = await repo.exportAll(NOW);
+    const remoteEvidence = {
+      ...emptyHumanEvidence(),
+      raters: [{ id: "remote-rater", displayName: "Remote", role: "rater" as const, createdAt: NOW, active: true }],
+    };
+
+    await repo.mergeImport(
+      {
+        snapshot: exported.snapshot,
+        events: exported.events,
+        humanEvidence: remoteEvidence,
+        meta: {
+          dismissedInsightIds: ["remote-dismissed"],
+          evaluatorCapabilities: { discourseAdjacency: true },
+        },
+      },
+      NOW,
+    );
+
+    expect((await repo.getHumanEvidence()).raters.map((item) => item.id).sort()).toEqual([
+      "local-rater",
+      "remote-rater",
+    ]);
+    expect((await repo.dismissedInsightIds()).sort()).toEqual(["local-dismissed", "remote-dismissed"]);
+    expect(await repo.getEvaluatorCapabilityConfig()).toEqual({
+      semanticLite: false,
+      discourseAdjacency: true,
+    });
   });
 
   it("deletes everything irreversibly on wipe", async () => {
@@ -196,6 +507,13 @@ describe("repository", () => {
     expect(recent?.wentWell).toBe("this week");
   });
 
+  it("persists an explicit focus only for the selected day", async () => {
+    await repo.saveDailyFocusOverride("asrt.no", "2026-03-20");
+
+    expect(await repo.getDailyFocusOverride("2026-03-20")).toBe("asrt.no");
+    expect(await repo.getDailyFocusOverride("2026-03-21")).toBeNull();
+  });
+
   it("persists dismissed insights rather than the insights themselves", async () => {
     expect(await repo.dismissedInsightIds()).toEqual([]);
     await repo.saveDismissedInsightIds(["insight.a"]);
@@ -243,6 +561,11 @@ describe("repository", () => {
 
     const purged = await repo.purgeOldTranscripts(30, NOW);
     expect(purged).toBe(1);
+    expect(
+      (await repo.getDeletionTombstones()).some(
+        (item) => item.collection === "simulations" && item.id === "sim-old",
+      ),
+    ).toBe(true);
 
     const sims = await repo.all("simulations");
     expect(sims.map((s) => s.id)).toEqual(["sim-recent"]);

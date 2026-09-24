@@ -4,7 +4,9 @@ import { open, seal } from "./crypto";
 import type { SealedPayload } from "./crypto";
 import * as repo from "./repository";
 import type { DomainEvent } from "@/domain/events";
+import type { HumanEvidenceState } from "@/domain/human-evidence";
 import type { Snapshot } from "@/domain/types";
+import type { BackupMeta } from "./repository";
 
 // ---------------------------------------------------------------------------
 // Optional sync.
@@ -14,10 +16,11 @@ import type { Snapshot } from "@/domain/types";
 // or goal, and the row-level security policy means it cannot serve them to
 // anyone but the row's owner either.
 //
-// Conflict handling is last-writer-wins on the whole blob, which is the honest
-// choice for this data: there is no field-level merge that produces a coherent
-// training history, and pretending otherwise would silently corrupt it. The UI
-// shows both timestamps and asks, rather than resolving quietly.
+// Conflict handling is deterministic and local-first. Immutable domain events
+// merge by content identity; id-keyed records use their latest mutation time;
+// human-evidence arrays merge by stable id; and deletion tombstones stop old
+// copies from resurrecting data the user removed. The server still sees only
+// ciphertext and never performs the merge itself.
 // ---------------------------------------------------------------------------
 
 export interface SyncRow {
@@ -87,8 +90,8 @@ export async function push(passphrase: string, now: string): Promise<SyncOutcome
 }
 
 /**
- * Pull remote state down. Refuses silently to clobber newer local data —
- * `force` exists so the user can make that choice explicitly.
+ * Pull remote state down. Callers may still request a coarse timestamp conflict
+ * guard, but the payload merge itself is loss-preserving and deletion-aware.
  */
 export async function pull(passphrase: string, now: string, options: { force?: boolean; localUpdatedAt?: string } = {}): Promise<SyncOutcome> {
   const supabase = getClient();
@@ -113,12 +116,18 @@ export async function pull(passphrase: string, now: string, options: { force?: b
     const decrypted = await open<{
       snapshot: Snapshot;
       events: DomainEvent[];
+      humanEvidence?: HumanEvidenceState;
+      meta?: BackupMeta;
       tombstones?: { collection: string; id: string; deletedAt: string }[];
     }>(row.payload, passphrase);
+    const parsed = repo.parseImportPayload(decrypted);
     // Event-level merge instead of whole-blob LWW: union the logs, dedupe by
     // content identity, recompute projections. Local-only events survive a pull.
     const result = await repo.mergeImport(
-      { snapshot: decrypted.snapshot, events: decrypted.events, humanEvidence: undefined, tombstones: decrypted.tombstones ?? [] },
+      {
+        ...parsed,
+        tombstones: decrypted.tombstones ?? [],
+      },
       now,
     );
     return { status: "pulled", at: now, mergedEvents: result.mergedEvents };

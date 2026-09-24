@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Badge, Button, Card, Field, PageHeader, TextInput, Toggle } from "@/components/ui";
 import { useStore } from "@/state/store";
 import { sessionMinutesFor } from "@/domain/assessment";
@@ -21,11 +22,15 @@ import type { TrainingIntensity } from "@/domain/types";
 
 export default function SettingsPage() {
   const store = useStore();
+  const router = useRouter();
   const [passphrase, setPassphrase] = useState("");
   const [email, setEmail] = useState("");
   const [signedInAs, setSignedInAs] = useState<string | null>(null);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [confirmWipe, setConfirmWipe] = useState(false);
+  const [restoreCandidate, setRestoreCandidate] = useState<{ name: string; json: string } | null>(null);
+  const [restoreMessage, setRestoreMessage] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const [aiStatus, setAiStatus] = useState<{ provider: { available: boolean; name: string | null }; stats: { calls: number; fallbackRate: number; estimatedCostUsd: number } } | null>(null);
   // Start false and read after mount: localStorage differs between server and
   // client, and reading it during the hydration render would mismatch markup.
@@ -53,6 +58,41 @@ export default function SettingsPage() {
     link.download = `rapport-export-${new Date().toISOString().slice(0, 10)}.json`;
     link.click();
     URL.revokeObjectURL(url);
+  };
+
+  const chooseRestoreFile = async (file: File | undefined) => {
+    setRestoreMessage(null);
+    setRestoreCandidate(null);
+    if (!file) return;
+    if (file.size > 50 * 1024 * 1024) {
+      setRestoreMessage("That backup is larger than 50 MB. Choose a smaller Rapport JSON export.");
+      return;
+    }
+    if (!file.name.toLowerCase().endsWith(".json")) {
+      setRestoreMessage("Choose a Rapport JSON export.");
+      return;
+    }
+    try {
+      setRestoreCandidate({ name: file.name, json: await file.text() });
+    } catch {
+      setRestoreMessage("Rapport could not read that file.");
+    }
+  };
+
+  const restoreBackup = async () => {
+    if (!restoreCandidate || restoring) return;
+    setRestoring(true);
+    setRestoreMessage(null);
+    try {
+      await store.importData(restoreCandidate.json);
+      setRestoreCandidate(null);
+      setRestoreMessage("Backup restored.");
+      router.replace("/");
+    } catch (error) {
+      setRestoreMessage(error instanceof Error ? error.message : "Rapport could not restore that backup.");
+    } finally {
+      setRestoring(false);
+    }
   };
 
   const strength = passphrase ? passphraseStrength(passphrase) : null;
@@ -221,9 +261,49 @@ export default function SettingsPage() {
         </fieldset>
 
         <div className="mt-5 flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={download}>Export everything (JSON)</Button>
+          <Button variant="secondary" onClick={download}>Export personal backup (JSON)</Button>
+          <label
+            htmlFor="restore-file"
+            className="inline-flex cursor-pointer items-center justify-center rounded-[10px] border px-3 py-2 text-sm font-medium"
+            style={{ borderColor: "var(--border-strong)", color: "var(--text)" }}
+          >
+            Select backup to restore
+          </label>
+          <input
+            id="restore-file"
+            className="sr-only"
+            type="file"
+            accept=".json,application/json"
+            onChange={(event) => {
+              void chooseRestoreFile(event.target.files?.[0]);
+              event.currentTarget.value = "";
+            }}
+          />
           <Button variant="danger" onClick={() => setConfirmWipe(true)}>Delete everything</Button>
         </div>
+        <p className="mt-2 text-xs" style={{ color: "var(--text-faint)" }}>
+          Restore replaces all current local Rapport data. Export first if you need a copy of what is here now.
+          Research benchmark data stays separate from this personal backup by design.
+        </p>
+        {restoreCandidate ? (
+          <div className="mt-3 rounded-[10px] border p-3" style={{ borderColor: "var(--warn)", background: "var(--warn-soft)" }}>
+            <p className="text-sm font-medium">Restore {restoreCandidate.name}?</p>
+            <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
+              This is a full replacement of the data currently stored on this device.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button size="sm" variant="danger" onClick={() => void restoreBackup()} disabled={restoring}>
+                {restoring ? "Restoring…" : "Restore this backup"}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setRestoreCandidate(null)} disabled={restoring}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        {restoreMessage ? (
+          <p className="mt-3 text-sm" role="status" style={{ color: "var(--text-muted)" }}>{restoreMessage}</p>
+        ) : null}
         {confirmWipe ? (
           <div className="mt-3 rounded-[10px] border p-3" style={{ borderColor: "var(--danger)", background: "var(--danger-soft)" }}>
             <p className="text-sm">
@@ -236,7 +316,7 @@ export default function SettingsPage() {
                 onClick={async () => {
                   await store.wipeData();
                   setConfirmWipe(false);
-                  window.location.href = "/onboarding";
+                  router.replace("/onboarding");
                 }}
               >
                 Yes, delete it all

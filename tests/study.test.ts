@@ -6,7 +6,6 @@ import {
   MIN_PARTICIPANTS_FOR_CLAIM,
   type ParticipantStudyRecord,
   type ScenarioAttempt,
-  type Timepoint,
 } from "../src/domain/study";
 
 const BEHAVIOUR = "tb-listening";
@@ -126,14 +125,14 @@ describe("prospective cohort analysis", () => {
 
 
 describe("analyseRCT", () => {
-  function makeRCTParticipant(id: number, group: "rapport" | "active-control", improvement: number) {
+  function makeRCTParticipant(id: number, group: "rapport" | "active-control") {
     const p = studyParticipant(id);
     return { ...p, group, rct: { studyVersion: "rapport-rct-v2" as const, randomisedAt: NOW, allocationId: `alloc-${id}` } };
   }
 
   it("splits participants by group and computes per-arm outcomes", () => {
-    const rapport = Array.from({ length: 35 }, (_, i) => makeRCTParticipant(i, "rapport", 0));
-    const control = Array.from({ length: 30 }, (_, i) => makeRCTParticipant(100 + i, "active-control", 0));
+    const rapport = Array.from({ length: 35 }, (_, i) => makeRCTParticipant(i, "rapport"));
+    const control = Array.from({ length: 30 }, (_, i) => makeRCTParticipant(100 + i, "active-control"));
     const records = [...rapport, ...control];
 
     const report = analyseRCT(records);
@@ -143,8 +142,8 @@ describe("analyseRCT", () => {
   });
 
   it("produces between-arm differences with bootstrap CIs", () => {
-    const rapport = Array.from({ length: 35 }, (_, i) => makeRCTParticipant(i, "rapport", 0));
-    const control = Array.from({ length: 30 }, (_, i) => makeRCTParticipant(100 + i, "active-control", 0));
+    const rapport = Array.from({ length: 35 }, (_, i) => makeRCTParticipant(i, "rapport"));
+    const control = Array.from({ length: 30 }, (_, i) => makeRCTParticipant(100 + i, "active-control"));
     const report = analyseRCT([...rapport, ...control]);
     expect(report.betweenArm.length).toBeGreaterThan(0);
     // CIs are computed at the cohort level; null when denominators are zero.
@@ -158,9 +157,9 @@ describe("analyseRCT", () => {
 
   it("reports insufficient-data when either arm has too few participants", () => {
     const records = [
-      makeRCTParticipant(1, "rapport", 0),
-      makeRCTParticipant(2, "rapport", 0),
-      makeRCTParticipant(3, "active-control", 0),
+      makeRCTParticipant(1, "rapport"),
+      makeRCTParticipant(2, "rapport"),
+      makeRCTParticipant(3, "active-control"),
     ];
     // analyseCohort requires MIN_PARTICIPANTS_FOR_CLAIM; with 3 total the RCT should refuse.
     const report = analyseRCT(records);

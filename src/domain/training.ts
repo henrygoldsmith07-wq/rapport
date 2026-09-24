@@ -383,6 +383,17 @@ export interface ChallengeReminder {
   detail: string;
 }
 
+/**
+ * Rapport deliberately has one real-world mission in flight at a time.
+ * When older data contains more than one open attempt, surface the oldest one
+ * first rather than quietly abandoning it in favour of a newer assignment.
+ */
+export function activeChallengeAttempt(attempts: readonly ChallengeAttempt[]): ChallengeAttempt | null {
+  return [...attempts]
+    .filter((attempt) => !attempt.completedAt && !attempt.skippedAt && !attempt.replacedByAttemptId)
+    .sort((a, b) => a.assignedAt.localeCompare(b.assignedAt))[0] ?? null;
+}
+
 export function challengeReminder(attempt: ChallengeAttempt, now: IsoInstant): ChallengeReminder {
   if (attempt.postponedUntil && attempt.postponedUntil > now.slice(0, 10)) {
     return {

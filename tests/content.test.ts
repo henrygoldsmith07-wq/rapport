@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LESSONS, authoredLessonFor, lessonFor, lessonsWithSources } from "@/domain/lessons";
 import { CHALLENGES, deriveChallenge, objectiveText, selectChallenge } from "@/domain/challenges";
-import { SCENARIOS, atDifficulty, buildScenario, selectScenario } from "@/domain/scenarios";
+import { SCENARIOS, atDifficulty, browseScenarios, buildScenario, recentCompletedScenarioIds, selectScenario } from "@/domain/scenarios";
 import { SKILLS, getSkill } from "@/domain/skills";
 import { initialSkillState } from "@/domain/mastery";
 import { COMMUNICATION_STYLES } from "@/domain/types";
@@ -193,5 +193,109 @@ describe("scenarios", () => {
       expect(result.ok, description).toBe(true);
       if (result.ok) expect(result.scenario.skillIds, description).toContain(expected);
     }
+  });
+
+  it("does not silently turn an unknown request into small talk", () => {
+    const result = buildScenario({
+      description: "I need to navigate a complicated conversation about a topic this library has no template for.",
+      difficulty: 3,
+      now: NOW,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reasons).toContain("no-confident-match");
+  });
+
+  it("routes additional common requests to a relevant authored scenario", () => {
+    const cases: [string, string][] = [
+      ["I have an interview and want to answer behavioural questions clearly", "sc.interview-behavioural"],
+      ["At networking events I know nobody and struggle to start", "sc.networking-conference"],
+      ["Someone talks too much and I can't get a word in", "sc.talkative"],
+    ];
+    for (const [description, expectedTemplate] of cases) {
+      const result = buildScenario({ description, difficulty: 3, now: NOW });
+      expect(result.ok, description).toBe(true);
+      if (result.ok) {
+        const template = SCENARIOS.find((item) => item.id === expectedTemplate);
+        expect(template).toBeDefined();
+        expect(result.scenario.skillIds[0]).toBe(template?.skillIds[0]);
+      }
+    }
+  });
+
+  it("derives recent scenario history from completion time rather than simulation id order", () => {
+    const scenario = SCENARIOS[0]!;
+    const simulations = [
+      {
+        id: "sim.zzz.old",
+        userId: "u",
+        scenarioId: "sc-old",
+        scenario,
+        mode: "text" as const,
+        startedAt: "2026-03-01T09:00:00.000Z",
+        endedAt: "2026-03-01T09:05:00.000Z",
+        deliveredDifficulty: 2,
+        assistLevel: "full" as const,
+        turns: [],
+      },
+      {
+        id: "sim.aaa.new",
+        userId: "u",
+        scenarioId: "sc-new",
+        scenario,
+        mode: "text" as const,
+        startedAt: "2026-03-10T09:00:00.000Z",
+        endedAt: "2026-03-10T09:05:00.000Z",
+        deliveredDifficulty: 3,
+        assistLevel: "partial" as const,
+        turns: [],
+      },
+      {
+        id: "sim.unfinished",
+        userId: "u",
+        scenarioId: "sc-draft",
+        scenario,
+        mode: "text" as const,
+        startedAt: "2026-03-20T09:00:00.000Z",
+        deliveredDifficulty: 3,
+        assistLevel: "partial" as const,
+        turns: [],
+      },
+    ];
+
+    expect(recentCompletedScenarioIds(simulations, 2)).toEqual(["sc-new", "sc-old"]);
+  });
+
+  it("orders the library around current focus and nudges recent repeats down", () => {
+    const focused = browseScenarios({
+      focusSkillId: "conv.start",
+      focusDifficulty: 2,
+      recentScenarioIds: ["sc.new-person"],
+    });
+    expect(focused[0]?.skillIds).toContain("conv.start");
+    expect(focused.findIndex((item) => item.id === "sc.new-person")).toBeGreaterThan(0);
+  });
+
+  it("filters the scenario library by searchable skill text and difficulty", () => {
+    const results = browseScenarios({ query: "interview", difficultyBand: "challenging" });
+    expect(results.length).toBeGreaterThan(0);
+    expect(results.every((item) => item.difficulty >= 4)).toBe(true);
+    expect(results.some((item) => item.id === "sc.interview-behavioural")).toBe(true);
+  });
+
+  it("can browse user-saved scenarios alongside the authored library", () => {
+    const custom = buildScenario({
+      description: "I want to say no to a request without over-explaining.",
+      difficulty: 2,
+      now: NOW,
+    });
+    expect(custom.ok).toBe(true);
+    if (!custom.ok) return;
+
+    const results = browseScenarios({
+      query: "say no",
+      library: [...SCENARIOS, custom.scenario],
+    });
+    expect(results.some((item) => item.id === custom.scenario.id)).toBe(true);
+    expect(results.find((item) => item.id === custom.scenario.id)?.authoredBy).toBe("user");
   });
 });

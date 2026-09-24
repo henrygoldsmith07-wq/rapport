@@ -11,7 +11,7 @@ import {
   semanticallyRelated,
 } from "@/domain/semantic-relatedness";
 import { scoreWithCapabilities } from "@/domain/evaluation";
-import type { BehaviourKey, Simulation, SimulationTurn } from "@/domain/types";
+import type { Simulation, SimulationTurn } from "@/domain/types";
 
 // --- semantic-relatedness primitives ----------------------------------------
 

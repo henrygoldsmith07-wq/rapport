@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  activeChallengeAttempt,
   assistancePlan,
   buildTrainingGuidance,
   challengeReminder,
@@ -11,7 +12,7 @@ import {
   trainingStageFor,
 } from "@/domain/training";
 import { initialSkillState } from "@/domain/mastery";
-import { selectChallenge } from "@/domain/challenges";
+import { recentCompletedChallengeIds, selectChallenge } from "@/domain/challenges";
 import { extractSignals, performanceFromReflection, REFLECTION_PROMPTS } from "@/domain/reflection";
 import { SCENARIOS } from "@/domain/scenarios";
 import type { ChallengeAttempt, Reflection, SimulationEvaluation } from "@/domain/types";
@@ -58,6 +59,46 @@ describe("adaptive training policy", () => {
     const stage = trainingStageFor(state, assistancePlan({ ...state, mastery: 0.8 }), null, [0.8, 0.85]);
     expect(stage.stage).toBe("real-world-mission");
     expect(stage.next).toMatch(/real-world mission|outside the simulator/i);
+  });
+
+  it("derives recent mission history from completion time rather than array order", () => {
+    const challenge = {
+      id: "ch.test",
+      skillId: "conv.follow-up",
+      difficulty: 2 as const,
+      objective: "Ask a follow-up.",
+      context: "Any conversation.",
+      completionCriteria: ["Ask one"],
+      reflectionPrompt: "How did it go?",
+      contexts: ["social" as const],
+    };
+    const attempts: ChallengeAttempt[] = [
+      {
+        id: "zzz-old",
+        userId: "u",
+        challengeId: "old",
+        challenge: { ...challenge, id: "old" },
+        assignedAt: "2026-03-01T09:00:00.000Z",
+        completedAt: "2026-03-01T10:00:00.000Z",
+      },
+      {
+        id: "aaa-new",
+        userId: "u",
+        challengeId: "new",
+        challenge: { ...challenge, id: "new" },
+        assignedAt: "2026-03-09T09:00:00.000Z",
+        completedAt: "2026-03-09T10:00:00.000Z",
+      },
+      {
+        id: "draft",
+        userId: "u",
+        challengeId: "unfinished",
+        challenge: { ...challenge, id: "unfinished" },
+        assignedAt: "2026-03-10T09:00:00.000Z",
+      },
+    ];
+
+    expect(recentCompletedChallengeIds(attempts, 2)).toEqual(["new", "old"]);
   });
 
   it("marks a mission with the behaviour it is meant to transfer", () => {
@@ -134,6 +175,26 @@ describe("adaptive training policy", () => {
     const options = REFLECTION_PROMPTS[0]?.options?.map((item) => item.value);
     expect(options).toContain("no-opportunity");
     expect(options).toContain("wrong-situation");
+  });
+
+  it("keeps one active mission and surfaces the oldest unfinished one", () => {
+    const challenge: ChallengeAttempt["challenge"] = {
+      id: "ch1",
+      skillId: "conv.follow-up",
+      difficulty: 2,
+      objective: "Ask one follow-up.",
+      context: "Any conversation.",
+      completionCriteria: ["Ask one", "Use a detail"],
+      reflectionPrompt: "How did it go?",
+      contexts: ["social"],
+    };
+    const attempts: ChallengeAttempt[] = [
+      { id: "newer", userId: "u", challengeId: "ch1", challenge, assignedAt: "2026-03-10T10:00:00.000Z" },
+      { id: "done", userId: "u", challengeId: "ch1", challenge, assignedAt: "2026-03-08T10:00:00.000Z", completedAt: NOW },
+      { id: "older", userId: "u", challengeId: "ch1", challenge, assignedAt: "2026-03-09T10:00:00.000Z" },
+    ];
+    expect(activeChallengeAttempt(attempts)?.id).toBe("older");
+    expect(activeChallengeAttempt(attempts.filter((item) => item.id === "done"))).toBeNull();
   });
 
   it("makes postponement visible without calling it a failure", () => {

@@ -32,6 +32,7 @@ export default defineConfig({
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"], launchOptions: { executablePath } } },
     { name: "mobile", use: { ...devices["Pixel 7"], launchOptions: { executablePath } } },
+    { name: "webkit", use: { ...devices["Desktop Safari"] } },
   ],
 });
 

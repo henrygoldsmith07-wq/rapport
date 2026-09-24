@@ -61,6 +61,15 @@ describe("mergeWithTombstones", () => {
     expect(mergeWithTombstones(local, remote, (i) => i.updatedAt, tombs)).toHaveLength(1);
   });
 
+  it("lets a newer tombstone win even when both devices still contain the item", () => {
+    const local = [{ id: "r1", updatedAt: "2026-06-01" }];
+    const remote = [{ id: "r1", updatedAt: "2026-06-10" }];
+    const tombs: DeletionTombstone[] = [
+      { collection: "reflections", id: "r1", deletedAt: "2026-06-20" },
+    ];
+    expect(mergeWithTombstones(local, remote, (item) => item.updatedAt, tombs)).toEqual([]);
+  });
+
   it("takes the newer of local/remote when both exist", () => {
     const local = [{ id: "x", updatedAt: "2026-06-10" }];
     const remote = [{ id: "x", updatedAt: "2026-06-20" }];

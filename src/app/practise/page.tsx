@@ -1,10 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { buildScenario, SCENARIOS } from "@/domain/scenarios";
+import { useEffect, useState } from "react";
+import {
+  browseScenarios,
+  buildScenario,
+  PRACTICE_REQUEST_EXAMPLES,
+  recentCompletedScenarioIds,
+  SCENARIOS,
+  type ScenarioDifficultyBand,
+} from "@/domain/scenarios";
 import { getSkill } from "@/domain/skills";
-import { Badge, Button, Card, Field, PageHeader, TextArea } from "@/components/ui";
+import type { SimulationScenario } from "@/domain/types";
+import { Badge, Button, Card, EmptyState, Field, PageHeader, TextArea, TextInput } from "@/components/ui";
 import { TrainingPlan } from "@/components/training-plan";
 import { useStore } from "@/state/store";
 import * as repo from "@/data/repository";
@@ -24,17 +32,65 @@ export default function PractisePage() {
   const [description, setDescription] = useState("");
   const [difficulty, setDifficulty] = useState<1 | 2 | 3 | 4 | 5>(3);
   const [refusal, setRefusal] = useState<string | null>(null);
-  const [builtId, setBuiltId] = useState<string | null>(null);
+  const [builtScenario, setBuiltScenario] = useState<SimulationScenario | null>(null);
+  const [libraryMode, setLibraryMode] = useState<"recommended" | "all">("recommended");
+  const [libraryQuery, setLibraryQuery] = useState("");
+  const [difficultyBand, setDifficultyBand] = useState<ScenarioDifficultyBand>("any");
+  const [savedScenarios, setSavedScenarios] = useState<SimulationScenario[]>([]);
+  const [savedLoadError, setSavedLoadError] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    repo
+      .all("scenarios")
+      .then((items) => {
+        if (!cancelled) setSavedScenarios(items);
+      })
+      .catch(() => {
+        if (!cancelled) setSavedLoadError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const focusSkillId = store.todayPlan?.session.focusSkillId;
+  const focusState = store.states.find((item) => item.skillId === focusSkillId);
+  const recentScenarioIds = recentCompletedScenarioIds(store.simulations, 6);
+  const scenarioLibrary = [
+    ...SCENARIOS,
+    ...savedScenarios.filter((scenario) => !SCENARIOS.some((builtIn) => builtIn.id === scenario.id)),
+  ];
+  const visibleScenarios = browseScenarios({
+    query: libraryQuery,
+    library: scenarioLibrary,
+    difficultyBand,
+    focusSkillId: libraryMode === "recommended" ? focusSkillId : undefined,
+    focusDifficulty: libraryMode === "recommended" ? focusState?.difficultyTolerance : undefined,
+    recentScenarioIds: libraryMode === "recommended" ? recentScenarioIds : [],
+  });
+  const recentSet = new Set(recentScenarioIds);
 
   const build = async () => {
     setRefusal(null);
+    setBuiltScenario(null);
     const result = buildScenario({ description, difficulty, now: new Date().toISOString() });
     if (!result.ok) {
       setRefusal(result.message);
       return;
     }
     await repo.put("scenarios", result.scenario);
-    setBuiltId(result.scenario.id);
+    setSavedScenarios((current) => [
+      result.scenario,
+      ...current.filter((scenario) => scenario.id !== result.scenario.id),
+    ]);
+    setBuiltScenario(result.scenario);
+  };
+
+  const removeSavedScenario = async (scenarioId: string) => {
+    await repo.remove("scenarios", scenarioId);
+    setSavedScenarios((current) => current.filter((scenario) => scenario.id !== scenarioId));
+    setBuiltScenario((current) => (current?.id === scenarioId ? null : current));
   };
 
   return (
@@ -57,7 +113,11 @@ export default function PractisePage() {
               id="description"
               rows={3}
               value={description}
-              onChange={(event) => setDescription(event.target.value)}
+              onChange={(event) => {
+                setDescription(event.target.value);
+                setBuiltScenario(null);
+                setRefusal(null);
+              }}
             />
           </Field>
         </div>
@@ -80,12 +140,31 @@ export default function PractisePage() {
         </fieldset>
         <div className="mt-4 flex flex-wrap gap-2">
           <Button onClick={build} disabled={description.trim().length < 8}>Build it</Button>
-          {builtId ? (
-            <Link href={`/practise/${encodeURIComponent(builtId)}`}>
-              <Button variant="secondary">Start</Button>
-            </Link>
-          ) : null}
         </div>
+        {builtScenario ? (
+          <div
+            className="mt-4 rounded-[10px] border p-4"
+            style={{ borderColor: "var(--accent)", background: "var(--accent-soft)" }}
+            role="status"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone="accent">Matched practice</Badge>
+              <Badge>Difficulty {builtScenario.difficulty}/5</Badge>
+              {builtScenario.skillIds.slice(0, 2).map((skillId) => (
+                <Badge key={skillId}>{getSkill(skillId)?.name ?? skillId}</Badge>
+              ))}
+            </div>
+            <h3 className="mt-2.5 text-sm font-semibold">{builtScenario.title}</h3>
+            <p className="mt-1.5 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+              {builtScenario.objective}
+            </p>
+            <div className="mt-3">
+              <Link href={`/practise/${encodeURIComponent(builtScenario.id)}`}>
+                <Button size="sm">Start this practice</Button>
+              </Link>
+            </div>
+          </div>
+        ) : null}
         {refusal ? (
           <div
             className="mt-4 rounded-[10px] border px-3 py-2.5 text-sm leading-relaxed"
@@ -93,20 +172,117 @@ export default function PractisePage() {
             role="status"
           >
             {refusal}
+            <div className="mt-3 flex flex-wrap gap-2">
+              {PRACTICE_REQUEST_EXAMPLES.slice(0, 3).map((example) => (
+                <Button
+                  key={example}
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setDescription(example);
+                    setRefusal(null);
+                  }}
+                >
+                  {example.replace(/^I (?:need|want|have) to /i, "")}
+                </Button>
+              ))}
+            </div>
           </div>
         ) : null}
       </Card>
 
-      <h2 className="mt-8 mb-3 text-base font-semibold">Ready-made scenarios</h2>
-      <ul className="space-y-3">
-        {SCENARIOS.map((scenario) => {
+      <section className="mt-8" aria-labelledby="scenario-library-heading">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 id="scenario-library-heading" className="text-base font-semibold">Scenario library</h2>
+            <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
+              {libraryMode === "recommended" && focusSkillId
+                ? `Ordered around ${getSkill(focusSkillId)?.name ?? "your current focus"}, your current difficulty and recent practice.`
+                : "Browse built-in and saved scenarios without personalised ordering."}
+            </p>
+          </div>
+          <div className="flex gap-2" aria-label="Scenario ordering">
+            <Button
+              size="sm"
+              variant={libraryMode === "recommended" ? "primary" : "secondary"}
+              aria-pressed={libraryMode === "recommended"}
+              onClick={() => setLibraryMode("recommended")}
+            >
+              Recommended
+            </Button>
+            <Button
+              size="sm"
+              variant={libraryMode === "all" ? "primary" : "secondary"}
+              aria-pressed={libraryMode === "all"}
+              onClick={() => setLibraryMode("all")}
+            >
+              All
+            </Button>
+          </div>
+        </div>
+
+        {savedLoadError ? (
+          <p className="mt-3 text-xs" style={{ color: "var(--warn)" }} role="status">
+            Saved scenarios could not be loaded. Built-in practice is still available.
+          </p>
+        ) : null}
+
+        <Card className="mt-3">
+          <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+            <Field id="scenario-search" label="Find a situation" hint="Search by situation, skill or objective.">
+              <TextInput
+                id="scenario-search"
+                type="search"
+                value={libraryQuery}
+                placeholder="e.g. disagreement, interview, short answers"
+                onChange={(event) => setLibraryQuery(event.target.value)}
+              />
+            </Field>
+            <div>
+              <p className="text-sm font-medium">Difficulty</p>
+              <div className="mt-1.5 flex flex-wrap gap-2">
+                {([
+                  ["any", "Any"],
+                  ["approachable", "1–2"],
+                  ["moderate", "3"],
+                  ["challenging", "4–5"],
+                ] as const).map(([value, label]) => (
+                  <Button
+                    key={value}
+                    size="sm"
+                    variant={difficultyBand === value ? "primary" : "secondary"}
+                    aria-pressed={difficultyBand === value}
+                    onClick={() => setDifficultyBand(value)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </Card>
+
+        {visibleScenarios.length === 0 ? (
+          <div className="mt-3">
+            <EmptyState
+              title="No scenarios match those filters"
+              body="Try a broader search or a different difficulty range. Your custom situation builder above can also create a matched practice scenario."
+            />
+          </div>
+        ) : (
+          <ul className="mt-3 space-y-3">
+          {visibleScenarios.map((scenario) => {
           const skill = getSkill(scenario.skillIds[0] ?? "");
           const state = store.states.find((item) => item.skillId === scenario.skillIds[0]);
+          const focusMatch = focusSkillId ? scenario.skillIds.includes(focusSkillId) : false;
           return (
             <Card as="li" key={scenario.id}>
               <div className="flex flex-wrap items-center gap-2">
                 <Badge>Difficulty {scenario.difficulty}/5</Badge>
                 {skill ? <Badge tone="accent">{skill.name}</Badge> : null}
+                {scenario.authoredBy === "user" ? <Badge tone="accent">Saved by you</Badge> : null}
+                {libraryMode === "recommended" && focusMatch ? <Badge tone="accent">Current focus</Badge> : null}
+                {recentSet.has(scenario.id) ? <Badge>Recently practised</Badge> : null}
                 {state && state.attemptCount > 0 ? <Badge>{state.attemptCount} practised</Badge> : null}
               </div>
               <h3 className="mt-2.5 text-base font-semibold">{scenario.title}</h3>
@@ -114,15 +290,27 @@ export default function PractisePage() {
                 {scenario.context}
               </p>
               <p className="mt-2 text-sm">{scenario.objective}</p>
-              <div className="mt-3">
+              <div className="mt-3 flex flex-wrap gap-2">
                 <Link href={`/practise/${encodeURIComponent(scenario.id)}`}>
                   <Button size="sm" variant="secondary">Start</Button>
                 </Link>
+                {scenario.authoredBy === "user" ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void removeSavedScenario(scenario.id)}
+                    aria-label={`Delete saved scenario: ${scenario.title}`}
+                  >
+                    Delete saved scenario
+                  </Button>
+                ) : null}
               </div>
             </Card>
           );
-        })}
-      </ul>
+          })}
+          </ul>
+        )}
+      </section>
     </>
   );
 }

@@ -14,7 +14,9 @@ import { buildContext, newlyUnlocked } from "@/domain/gamification";
 import { applyUserCorrection } from "@/domain/mastery";
 import { extractSignals, performanceFromReflection, screenReflection } from "@/domain/reflection";
 import { todayIso } from "@/domain/scheduling";
-import { buildSession, markStepComplete } from "@/domain/session";
+import { buildSession, markStepComplete, restoreSessionProgress } from "@/domain/session";
+import { recentCompletedScenarioIds } from "@/domain/scenarios";
+import { activeChallengeAttempt } from "@/domain/training";
 import type { SessionPlan } from "@/domain/session";
 import { buildWeeklyReview, weekStartFor } from "@/domain/weekly-review";
 import type {
@@ -40,6 +42,7 @@ import * as repo from "@/data/repository";
 import { LOCAL_USER_ID } from "@/data/repository";
 import { useNow } from "@/state/clock";
 import { publishRapportPulseHistory, setRapportPulseOptIn } from "@/data/pulse-history";
+import { clearOnboardingDraft } from "@/data/local-drafts";
 
 // ---------------------------------------------------------------------------
 // One store for the whole app.
@@ -96,6 +99,7 @@ interface StoreValue {
   endExperiment(experimentId: Id): Promise<void>;
   dismissInsight(insightId: Id): Promise<void>;
   exportData(): Promise<string>;
+  importData(json: string): Promise<void>;
   wipeData(): Promise<void>;
 }
 
@@ -130,6 +134,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // that contains it), and both would otherwise read the same stale closure
   // and unlock the same milestone twice.
   const achievementsRef = useRef<Achievement[]>([]);
+  const challengeAssignmentRef = useRef<Promise<ChallengeAttempt> | null>(null);
   const [focusOverride, setFocusOverride] = useState<Id | null>(null);
 
   const load = useCallback(async () => {
@@ -150,6 +155,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         loadedExperiments,
         loadedObservations,
         loadedAchievements,
+        loadedFocusOverride,
       ] = await Promise.all([
         repo.getUser(),
         repo.getPreference(),
@@ -165,6 +171,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         repo.all("experiments"),
         repo.all("observations"),
         repo.all("achievements"),
+        repo.getDailyFocusOverride(todayIso(new Date(now))),
       ]);
 
       setUser(loadedUser);
@@ -182,19 +189,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setObservations(loadedObservations);
       setAchievements(loadedAchievements);
       achievementsRef.current = loadedAchievements;
+      setFocusOverride(loadedFocusOverride);
 
       if (loadedPreference.retentionDays > 0) {
         const redacted = await repo.applyRetention(loadedPreference.retentionDays, now);
         if (redacted > 0) setReflections(await repo.all("reflections"));
       }
       // Fit per-skill retention half-lives from realised performance so decay
-      // projections track observed forgetting, not the assumed curve. Runs
-      // before getSkillStates on cold start; failures are silent because the
-      // built-in curve remains a valid fallback.
+      // projections track observed forgetting, not the assumed curve. Fitting
+      // changes the projection inputs without changing the scoring-version
+      // stamp, so force a re-fold here instead of reading the cached states.
       try {
-        await repo.getSkillStates(now); // ensures projection + learned cache load
+        await repo.getSkillStates(now); // ensures any persisted learned cache is loaded first
         await repo.refreshLearnedRetention(now);
-        const refreshed = await repo.getSkillStates(now).catch(() => null);
+        const refreshed = await repo.refreshStates(now).catch(() => null);
         if (refreshed) setStates(refreshed);
       } catch {
         /* calibration is best-effort */
@@ -251,15 +259,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const todayPlan = useMemo(() => {
     if (!ready || states.length === 0) return null;
-    return buildSession({
+    const date = todayIso(new Date(now));
+    const existingSession = sessions.find((session) => session.userId === LOCAL_USER_ID && session.date === date);
+    const built = buildSession({
       ...recommendationInput,
       userId: LOCAL_USER_ID,
-      recentScenarioIds: simulations.slice(-4).map((simulation) => simulation.scenarioId),
+      date,
+      recentScenarioIds: recentCompletedScenarioIds(simulations, 4),
       challengeHistory: attempts,
       evaluations,
-      focusSkillId: focusOverride ?? undefined,
+      focusSkillId: focusOverride ?? existingSession?.focusSkillId,
     });
-  }, [ready, states, recommendationInput, simulations, attempts, evaluations, focusOverride]);
+    const canRestore =
+      !focusOverride || !existingSession || focusOverride === existingSession.focusSkillId;
+    return built ? restoreSessionProgress(built, canRestore ? existingSession : undefined) : null;
+  }, [ready, states, recommendationInput, simulations, attempts, evaluations, focusOverride, sessions, now]);
 
   // Insights and weekly reviews are derived from the event log rather than
   // accumulated and stored. Two consequences, both wanted: they can never go
@@ -357,9 +371,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       createdAt: at,
       timezoneOffsetMinutes: new Date().getTimezoneOffset(),
     };
-    await repo.saveUser(newUser);
-    setUser(newUser);
-
     const newPreference: Preference = {
       ...preference,
       intensity: result.intensity,
@@ -367,34 +378,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       contexts: result.contexts,
       updatedAt: at,
     };
-    await repo.savePreference(newPreference);
-    setPreference(newPreference);
-
-    if (statement.trim()) {
-      const goal: Goal = {
-        id: `goal.${at}`,
-        userId: LOCAL_USER_ID,
-        statement: statement.trim(),
-        skillIds: result.prioritySkillIds,
-        contexts: result.contexts,
-        createdAt: at,
-      };
-      await repo.put("goals", goal);
-      setGoals([goal]);
-    } else {
-      const goal: Goal = {
-        id: `goal.${at}`,
-        userId: LOCAL_USER_ID,
-        statement: result.goalDomains.length ? `Get better at ${result.goalDomains.join(", ")}` : "General practice",
-        skillIds: result.prioritySkillIds,
-        contexts: result.contexts,
-        createdAt: at,
-      };
-      await repo.put("goals", goal);
-      setGoals([goal]);
-    }
-
-    await applyEvent({
+    const goal: Goal = {
+      id: `goal.${at}`,
+      userId: LOCAL_USER_ID,
+      statement: statement.trim()
+        ? statement.trim()
+        : result.goalDomains.length
+          ? `Get better at ${result.goalDomains.join(", ")}`
+          : "General practice",
+      skillIds: result.prioritySkillIds,
+      contexts: result.contexts,
+      createdAt: at,
+    };
+    const assessmentEvent: DomainEvent = {
       kind: "assessment-completed",
       at,
       assessmentId: assessment.id,
@@ -403,10 +399,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         mastery: state.mastery,
         confidence: state.confidence,
       })),
-    });
-  }, [preference, applyEvent]);
+    };
+
+    const committed = await repo.saveOnboardingSetup(
+      {
+        user: newUser,
+        preference: newPreference,
+        goal,
+        assessmentEvent,
+      },
+      at,
+    );
+
+    setUser(newUser);
+    setPreference(newPreference);
+    setGoals([goal]);
+    setStates(committed.states);
+    setEvents(committed.events);
+  }, [preference]);
 
   const setFocus = useCallback<StoreValue["setFocus"]>(async (skillId) => {
+    const date = todayIso(new Date());
+    await repo.saveDailyFocusOverride(skillId, date);
     setFocusOverride(skillId);
   }, []);
 
@@ -478,40 +492,59 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return evaluation;
   }, [applyEvent, todayPlan]);
 
-  const assignChallenge = useCallback<StoreValue["assignChallenge"]>(async (skillId) => {
-    const at = new Date().toISOString();
-    const state = states.find((item) => item.skillId === skillId);
-    const selection = selectChallenge(
-      skillId,
-      state ?? {
-        userId: LOCAL_USER_ID,
+  const assignChallenge = useCallback<StoreValue["assignChallenge"]>((skillId) => {
+    if (challengeAssignmentRef.current) return challengeAssignmentRef.current;
+
+    const task = (async () => {
+      const history = await repo.all("attempts").catch(() => attempts);
+      const existing = activeChallengeAttempt(history);
+      if (existing) return existing;
+
+      const at = new Date().toISOString();
+      const state = states.find((item) => item.skillId === skillId);
+      const selection = selectChallenge(
         skillId,
-        mastery: 0.4,
-        masteryUncertainty: 0.3,
-        confidence: 0.4,
-        confidenceUncertainty: 0.3,
-        attemptCount: 0,
-        successEvidence: 0,
-        difficultyTolerance: 2,
-        retentionEstimate: 0.5,
-        updatedAt: at,
+        state ?? {
+          userId: LOCAL_USER_ID,
+          skillId,
+          mastery: 0.4,
+          masteryUncertainty: 0.3,
+          confidence: 0.4,
+          confidenceUncertainty: 0.3,
+          attemptCount: 0,
+          successEvidence: 0,
+          difficultyTolerance: 2,
+          retentionEstimate: 0.5,
+          updatedAt: at,
+        },
+        history,
+        preference.contexts,
+        todayPlan?.challenge?.challenge.behaviour,
+      );
+      const attempt: ChallengeAttempt = {
+        id: `attempt.${at}`,
+        userId: LOCAL_USER_ID,
+        challengeId: selection.challenge.id,
+        challenge: selection.challenge,
+        assignedAt: at,
+        reminderAt: at,
+      };
+      await repo.put("attempts", attempt);
+      if (selection.challenge.generated) await repo.put("challenges", selection.challenge);
+      setAttempts((current) => [...current.filter((item) => item.id !== attempt.id), attempt]);
+      return attempt;
+    })();
+
+    challengeAssignmentRef.current = task;
+    void task.then(
+      () => {
+        if (challengeAssignmentRef.current === task) challengeAssignmentRef.current = null;
       },
-      attempts,
-      preference.contexts,
-      todayPlan?.challenge?.challenge.behaviour,
+      () => {
+        if (challengeAssignmentRef.current === task) challengeAssignmentRef.current = null;
+      },
     );
-    const attempt: ChallengeAttempt = {
-      id: `attempt.${at}`,
-      userId: LOCAL_USER_ID,
-      challengeId: selection.challenge.id,
-      challenge: selection.challenge,
-      assignedAt: at,
-      reminderAt: at,
-    };
-    await repo.put("attempts", attempt);
-    if (selection.challenge.generated) await repo.put("challenges", selection.challenge);
-    setAttempts((current) => [...current, attempt]);
-    return attempt;
+    return task;
   }, [states, attempts, preference.contexts, todayPlan]);
 
   const completeChallenge = useCallback<StoreValue["completeChallenge"]>(async (attemptId, input) => {
@@ -594,7 +627,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     await repo.put("attempts", updated);
     setAttempts((current) => current.map((item) => (item.id === attemptId ? updated : item)));
     await applyEvent({ kind: "challenge-skipped", at, attemptId, skillId: attempt.challenge.skillId, reason });
-  }, [attempts, applyEvent]);
+
+    // "Not today" closes today's optional mission without treating it as a
+    // failed attempt. A swap is different: the replacement remains the active
+    // mission, so the daily stage stays open.
+    if (reason !== "swapped" && todayPlan) {
+      const closed = markStepComplete(
+        markStepComplete(todayPlan.session, "challenge", at),
+        "reflection",
+        at,
+      );
+      await repo.put("sessions", closed);
+      setSessions((current) => [...current.filter((item) => item.id !== closed.id), closed]);
+      if (closed.completedAt) {
+        await applyEvent({ kind: "session-completed", at, sessionId: closed.id, focusSkillId: closed.focusSkillId });
+      }
+    }
+  }, [attempts, applyEvent, todayPlan]);
 
   const swapChallenge = useCallback<StoreValue["swapChallenge"]>(async (attemptId) => {
     const attempt = attempts.find((item) => item.id === attemptId);
@@ -661,12 +710,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return JSON.stringify(payload, null, 2);
   }, []);
 
+  const importData = useCallback<StoreValue["importData"]>(async (json) => {
+    let decoded: unknown;
+    try {
+      decoded = JSON.parse(json);
+    } catch {
+      throw new Error("This file is not valid JSON.");
+    }
+    const payload = repo.parseImportPayload(decoded);
+    await repo.importAll(payload, new Date().toISOString());
+    await load();
+  }, [load]);
+
   const wipeData = useCallback<StoreValue["wipeData"]>(async () => {
     await repo.wipe();
     // "Delete everything" must include the Pulse share: the opt-in flag lives
     // in localStorage, outside the IndexedDB wipe, and a surviving flag would
     // silently re-publish a fresh mirror without ever asking again.
     setRapportPulseOptIn(false);
+    clearOnboardingDraft();
     setUser(null);
     setStates([]);
     setEvents([]);
@@ -725,6 +787,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       endExperiment,
       dismissInsight,
       exportData,
+      importData,
       wipeData,
     }),
     [
@@ -733,20 +796,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       completeOnboarding, setFocus, recordLessonRead, recordExercise, saveSimulation, assignChallenge,
       completeChallenge, skipChallenge, swapChallenge, postponeChallenge, correctSkill, updatePreference,
       startExperiment, recordObservation, recordEvidenceEvent,
-      endExperiment, dismissInsight, exportData, wipeData,
+      endExperiment, dismissInsight, exportData, importData, wipeData,
     ],
   );
 
-  return (
-    <StoreContext.Provider value={value}>
-      {loadError ? (
-        <p role="alert" className="border-b border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm text-amber-200">
-          {loadError}
-        </p>
-      ) : null}
-      {children}
-    </StoreContext.Provider>
-  );
+  return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
 
 function shiftDays(date: string, days: number): string {

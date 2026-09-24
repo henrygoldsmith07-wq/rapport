@@ -6,36 +6,164 @@ import { test, expect } from "@playwright/test";
 test.describe("offline", () => {
   test("app shell renders from the client bundle with no network", async ({ page, context }) => {
     await page.goto("/");
+    await page.evaluate(async () => {
+      if (!("serviceWorker" in navigator)) throw new Error("Service workers are unavailable");
+      await navigator.serviceWorker.ready;
+    });
     await context.setOffline(true);
-    await page.reload();
-    await expect(page.getByRole("heading", { name: /Rapport|Today/i }).first()).toBeVisible();
-    await context.setOffline(false);
+    try {
+      await page.reload();
+      await expect(page.getByRole("heading", { name: /Rapport|Today/i }).first()).toBeVisible();
+    } finally {
+      await context.setOffline(false);
+    }
+  });
+
+  test("offline navigation restores the requested cached route, not another page", async ({ page, context }) => {
+    await page.goto("/settings");
+    await page.evaluate(async () => {
+      if (!("serviceWorker" in navigator)) throw new Error("Service workers are unavailable");
+      await navigator.serviceWorker.ready;
+    });
+    await expect(page.getByRole("heading", { name: "Settings & privacy" })).toBeVisible();
+
+    // Visit another route after Settings so a broken "most recent HTML" fallback
+    // would return the wrong screen when Settings is requested offline.
+    await page.goto("/coach");
+    await expect(page).toHaveURL(/\/coach$/);
+
+    await context.setOffline(true);
+    try {
+      await page.goto("/settings");
+      await expect(page).toHaveURL(/\/settings$/);
+      await expect(page.getByRole("heading", { name: "Settings & privacy" })).toBeVisible();
+    } finally {
+      await context.setOffline(false);
+    }
+  });
+
+  test("service worker upgrades preserve caches owned by other origin features", async ({ page }) => {
+    await page.goto("/");
+    const cacheNames = await page.evaluate(async () => {
+      if (!("serviceWorker" in navigator)) throw new Error("Service workers are unavailable");
+      await navigator.serviceWorker.ready;
+
+      const foreignCache = await caches.open("host-feature-cache-v1");
+      await foreignCache.put("/host-feature-sentinel", new Response("keep me"));
+
+      // A distinct script URL forces an install/activate cycle without changing
+      // the worker scope. Activation may retire old Rapport caches, but must not
+      // remove Cache Storage entries it does not own.
+      const registration = await navigator.serviceWorker.register(`/sw.js?upgrade=${Date.now()}`, { scope: "/" });
+      const worker = registration.installing ?? registration.waiting ?? registration.active;
+      if (worker && worker.state !== "activated") {
+        await new Promise<void>((resolve, reject) => {
+          const timeout = window.setTimeout(() => reject(new Error("Service worker activation timed out")), 15_000);
+          worker.addEventListener("statechange", () => {
+            if (worker.state === "activated") {
+              window.clearTimeout(timeout);
+              resolve();
+            }
+          });
+        });
+      }
+
+      return caches.keys();
+    });
+
+    expect(cacheNames).toContain("host-feature-cache-v1");
+    expect(cacheNames.some((name) => name.startsWith("rapport-shell-"))).toBe(true);
+  });
+
+  test("static asset reads ignore caches owned by other origin features", async ({ page }) => {
+    await page.goto("/");
+    const result = await page.evaluate(async () => {
+      if (!("serviceWorker" in navigator)) throw new Error("Service workers are unavailable");
+      await navigator.serviceWorker.ready;
+
+      const probeUrl = new URL("/foreign-cache-probe.js", location.origin).toString();
+      const foreignCache = await caches.open("host-feature-asset-cache-v1");
+      await foreignCache.put(probeUrl, new Response("foreign-cache-poison", {
+        status: 200,
+        headers: { "content-type": "application/javascript" },
+      }));
+
+      // The URL looks like a cacheable static asset, so a global caches.match()
+      // would incorrectly return the foreign entry. Rapport must consult only
+      // the cache owned by its service-worker registration.
+      const response = await fetch(probeUrl);
+      return { status: response.status, body: await response.text() };
+    });
+
+    expect(result.body).not.toBe("foreign-cache-poison");
+  });
+
+  test("embedded Rapport scopes cannot evict another Rapport deployment's shell", async ({ page }) => {
+    await page.goto("/");
+    const result = await page.evaluate(async () => {
+      if (!("serviceWorker" in navigator)) throw new Error("Service workers are unavailable");
+      await navigator.serviceWorker.ready;
+
+      const rootCacheName = `rapport-shell-${encodeURIComponent("/")}-v7`;
+      const rootCache = await caches.open(rootCacheName);
+      await rootCache.put("/scope-isolation-sentinel", new Response("root deployment"));
+
+      // Cache Storage is origin-wide. A second Rapport registration at a nested
+      // scope must only retire caches belonging to that nested deployment.
+      const registration = await navigator.serviceWorker.register(`/sw.js?embedded=${Date.now()}`, {
+        scope: "/embedded/",
+      });
+      const worker = registration.installing ?? registration.waiting ?? registration.active;
+      if (worker && worker.state !== "activated") {
+        await new Promise<void>((resolve, reject) => {
+          const timeout = window.setTimeout(() => reject(new Error("Embedded worker activation timed out")), 15_000);
+          worker.addEventListener("statechange", () => {
+            if (worker.state === "activated") {
+              window.clearTimeout(timeout);
+              resolve();
+            }
+          });
+        });
+      }
+
+      const preserved = await caches.match("/scope-isolation-sentinel", { cacheName: rootCacheName });
+      return { cacheNames: await caches.keys(), preserved: preserved ? await preserved.text() : null };
+    });
+
+    expect(result.preserved).toBe("root deployment");
+    expect(result.cacheNames).toContain(`rapport-shell-${encodeURIComponent("/")}-v7`);
+    expect(result.cacheNames).toContain(`rapport-shell-${encodeURIComponent("/embedded/")}-v7`);
   });
 });
 
 test.describe("AI provider failures", () => {
   test("provider outage falls back to deterministic content", async ({ page }) => {
     await page.route("**/api/ai", (route) => route.abort("connectionrefused"));
-    await page.goto("/coach");
-    await page.getByLabel(/What is happening/i).fill("I freeze up in group conversations.");
-    await page.getByRole("button", { name: /ask/i }).click();
-    await expect(page.locator("text=/built-in|deterministic/i").first()).toBeVisible({ timeout: 20_000 });
+    try {
+      await page.goto("/coach");
+      await page.getByLabel(/What is happening/i).fill("I freeze up in group conversations.");
+      await page.getByRole("button", { name: /ask/i }).click();
+      await expect(page.locator("text=/built-in|deterministic/i").first()).toBeVisible({ timeout: 20_000 });
+    } finally {
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    }
   });
 
   test("malformed provider response falls back instead of crashing", async ({ page }) => {
-    await page.route("**/api/ai", async (route) => {
-      const response = await route.fetch();
-      const body = await response.text();
-      // Replace the whole envelope with garbage — schema validation must reject it.
-      await route.fulfill({ status: 200, contentType: "application/json", body: body.replace(/\{/, "[") });
-    });
-    await page.goto("/coach");
-    await page.getByLabel(/What is happening/i).fill("I freeze up in group conversations.");
-    await page.getByRole("button", { name: /ask/i }).click();
-    await expect(page.locator("body")).toContainText(/./); // renders *something*
-    const errors = [];
-    page.on("pageerror", (e) => errors.push(e));
-    expect(errors).toHaveLength(0);
+    const errors: Error[] = [];
+    page.on("pageerror", (error) => errors.push(error));
+    await page.route("**/api/ai", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: "[" }),
+    );
+    try {
+      await page.goto("/coach");
+      await page.getByLabel(/What is happening/i).fill("I freeze up in group conversations.");
+      await page.getByRole("button", { name: /ask/i }).click();
+      await expect(page.locator("body")).toContainText(/./);
+      expect(errors).toHaveLength(0);
+    } finally {
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    }
   });
 });
 

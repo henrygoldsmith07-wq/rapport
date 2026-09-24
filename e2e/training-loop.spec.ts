@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 
 // ---------------------------------------------------------------------------
@@ -23,6 +24,19 @@ async function completeOnboarding(page: import("@playwright/test").Page): Promis
 }
 
 test.describe("core training loop", () => {
+  test("onboarding resumes after an accidental reload", async ({ page }) => {
+    await page.goto("/onboarding");
+    await expect(page.getByText("1 of 7")).toBeVisible();
+
+    const options = page.locator("button[aria-pressed]");
+    if ((await options.count()) > 0) await options.first().click();
+    await page.getByRole("button", { name: "Next" }).click();
+    await expect(page.getByText("2 of 7")).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByText("2 of 7")).toBeVisible();
+  });
+
   test("a new user is routed into onboarding and lands on Today", async ({ page }) => {
     await page.goto("/");
     await page.waitForURL("**/onboarding");
@@ -69,6 +83,46 @@ test.describe("core training loop", () => {
     await expect(page.getByText(/Computed on your device/)).toBeVisible();
   });
 
+  test("a custom practice scenario remains discoverable after reload", async ({ page }) => {
+    await completeOnboarding(page);
+
+    await page.getByRole("link", { name: "Practise" }).first().click();
+    await page.getByLabel("What do you want to practise?").fill(
+      "I have an interview and want to answer behavioural questions clearly.",
+    );
+    await page.getByRole("button", { name: "Build it" }).click();
+
+    await expect(page.getByText("Matched practice")).toBeVisible();
+    await expect(page.getByText("Saved by you")).toBeVisible();
+
+    await page.reload();
+
+    await expect(page.getByText("Saved by you")).toBeVisible();
+    await expect(page.getByRole("button", { name: /Delete saved scenario:/ })).toBeVisible();
+  });
+
+  test("unfinished practice resumes after a refresh", async ({ page }) => {
+    await completeOnboarding(page);
+
+    await page.getByRole("link", { name: "Practise" }).first().click();
+    await page.getByRole("button", { name: "Start" }).first().click();
+
+    const reply = page.getByLabel("Your reply");
+    const line = "How has your week been?";
+    await reply.fill(line);
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.locator('[role="log"]').getByText(line)).toBeVisible();
+
+    // The draft write is local and asynchronous. Give IndexedDB a moment to
+    // commit before simulating an accidental refresh.
+    await page.waitForTimeout(250);
+    await page.reload();
+
+    await expect(page.getByText("Resumed draft")).toBeVisible();
+    await expect(page.locator('[role="log"]').getByText(line)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Discard saved draft" })).toBeVisible();
+  });
+
   test("a real-world challenge can be taken, reflected on and recorded", async ({ page }) => {
     await completeOnboarding(page);
 
@@ -86,6 +140,17 @@ test.describe("core training loop", () => {
     // The attempt should now show up in progress.
     await page.getByRole("link", { name: "Progress" }).first().click();
     await expect(page.getByText("Real-world attempts")).toBeVisible();
+  });
+
+  test("not today closes the mission without immediately replacing it", async ({ page }) => {
+    await completeOnboarding(page);
+
+    await page.getByRole("button", { name: "Take this one" }).click();
+    await page.getByRole("button", { name: "Not today" }).click();
+
+    await expect(page.getByText("Closed today")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Take this one" })).toBeHidden();
+    await expect(page.getByText(/without treating a skip as failure/i)).toBeVisible();
   });
 
   test("the evidence workspace exposes source-separated behaviour evidence", async ({ page }) => {
@@ -112,6 +177,34 @@ test.describe("core training loop", () => {
     await expect(page.getByRole("button", { name: /Practise this now|Open the skill/ }).first()).toBeVisible();
   });
 
+  test("rapid mission assignment still creates only one open attempt", async ({ page }) => {
+    await completeOnboarding(page);
+
+    await page.getByRole("link", { name: "Coach" }).first().click();
+    await page.getByRole("button", { name: /My conversations keep dying/ }).click();
+    const assign = page.getByRole("button", { name: "Give me a real-world version" });
+    await assign.dblclick();
+
+    await expect(page.getByRole("button", { name: "Continue active mission" })).toBeVisible();
+
+    await page.goto("/settings");
+    const downloadPromise = page.waitForEvent("download");
+    await page.getByRole("button", { name: /Export personal backup/ }).click();
+    const download = await downloadPromise;
+    const path = await download.path();
+    expect(path).not.toBeNull();
+
+    const payload = JSON.parse(await readFile(path!, "utf8")) as {
+      snapshot: {
+        challengeAttempts: Array<{ completedAt?: string; skippedAt?: string; replacedByAttemptId?: string }>;
+      };
+    };
+    const open = payload.snapshot.challengeAttempts.filter(
+      (attempt) => !attempt.completedAt && !attempt.skippedAt && !attempt.replacedByAttemptId,
+    );
+    expect(open).toHaveLength(1);
+  });
+
   test("the coach refuses a manipulation request and says why", async ({ page }) => {
     await completeOnboarding(page);
 
@@ -123,7 +216,7 @@ test.describe("core training loop", () => {
     await expect(page.getByText(/Underlying skill:/)).toBeHidden();
   });
 
-  test("data can be exported and deleted from settings", async ({ page }) => {
+  test("data can be exported, deleted and restored on a fresh device", async ({ page }) => {
     await completeOnboarding(page);
     await page.goto("/settings");
 
@@ -134,13 +227,25 @@ test.describe("core training loop", () => {
     );
     await expect(page.getByRole("switch", { name: /improve models/ })).toHaveAttribute("aria-checked", "false");
 
-    const download = page.waitForEvent("download");
-    await page.getByRole("button", { name: /Export everything/ }).click();
-    expect((await download).suggestedFilename()).toContain("rapport-export");
+    const downloadPromise = page.waitForEvent("download");
+    await page.getByRole("button", { name: /Export personal backup/ }).click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toContain("rapport-export");
+    const path = await download.path();
+    expect(path).not.toBeNull();
 
     await page.getByRole("button", { name: "Delete everything" }).click();
     await page.getByRole("button", { name: "Yes, delete it all" }).click();
     await page.waitForURL("**/onboarding");
+
+    await page.getByRole("link", { name: "Restore it instead" }).click();
+    await page.waitForURL("**/settings");
+    await page.getByLabel("Select backup to restore").setInputFiles(path!);
+    await expect(page.getByText(/Restore rapport-export-/)).toBeVisible();
+    await page.getByRole("button", { name: "Restore this backup" }).click();
+
+    await page.waitForURL(/\/$/);
+    await expect(page.getByRole("heading", { name: "Today" })).toBeVisible();
   });
 });
 

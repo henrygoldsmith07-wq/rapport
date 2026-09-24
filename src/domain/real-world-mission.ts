@@ -51,6 +51,10 @@ export interface MissionRecord {
 }
 
 export function newMission(attempt: ChallengeAttempt, now: string): MissionRecord {
+  // Kept in the signature so callers can stamp mission creation consistently
+  // when the record gains time-derived fields; assignment time remains the
+  // challenge's actual persisted timestamp.
+  void now;
   return {
     id: `mission:${attempt.id}`,
     attemptId: attempt.id,

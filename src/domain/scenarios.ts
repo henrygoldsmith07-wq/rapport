@@ -557,6 +557,89 @@ export function scenariosForSkill(skillId: Id): SimulationScenario[] {
   return SCENARIOS.filter((item) => item.skillIds.includes(skillId));
 }
 
+/** Most recent completed scenario ids by actual session time, never storage-key order. */
+export function recentCompletedScenarioIds(
+  simulations: readonly Simulation[],
+  limit: number,
+): Id[] {
+  return simulations
+    .filter((simulation) => simulation.endedAt)
+    .slice()
+    .sort((a, b) =>
+      (b.endedAt ?? b.startedAt).localeCompare(a.endedAt ?? a.startedAt),
+    )
+    .slice(0, Math.max(0, limit))
+    .map((simulation) => simulation.scenarioId);
+}
+
+export type ScenarioDifficultyBand = "any" | "approachable" | "moderate" | "challenging";
+
+export interface BrowseScenariosInput {
+  query?: string;
+  /** Optional source library, used to include the user's saved scenarios. */
+  library?: readonly SimulationScenario[];
+  focusSkillId?: Id;
+  /** The level the user currently tolerates for the focus skill. */
+  focusDifficulty?: number;
+  recentScenarioIds?: Id[];
+  difficultyBand?: ScenarioDifficultyBand;
+}
+
+/**
+ * Browse the authored scenario library without turning discovery into another
+ * opaque recommender. The ordering is deliberately small and inspectable:
+ * current skill first, then the same skill domain, then difficulty fit, while
+ * recently used situations are nudged down so the library does not feel stuck.
+ */
+export function browseScenarios(input: BrowseScenariosInput = {}): SimulationScenario[] {
+  const queryTokens = normaliseSearch(input.query ?? "").split(" ").filter(Boolean);
+  const focus = input.focusSkillId ? getSkill(input.focusSkillId) : undefined;
+  const recent = new Set(input.recentScenarioIds ?? []);
+
+  const library = input.library ?? SCENARIOS;
+
+  return library.filter((scenario) => {
+    if (!matchesDifficultyBand(scenario.difficulty, input.difficultyBand ?? "any")) return false;
+    if (queryTokens.length === 0) return true;
+    const searchable = normaliseSearch([
+      scenario.title,
+      scenario.context,
+      scenario.objective,
+      ...scenario.skillIds.flatMap((skillId) => {
+        const skill = getSkill(skillId);
+        return skill ? [skill.name, skill.summary] : [];
+      }),
+    ].join(" "));
+    return queryTokens.every((token) => searchable.includes(token));
+  }).sort((left, right) => {
+    const score = (scenario: SimulationScenario) => {
+      let value = 0;
+      if (input.focusSkillId && scenario.skillIds.includes(input.focusSkillId)) value += 100;
+      if (focus && scenario.skillIds.some((skillId) => getSkill(skillId)?.domain === focus.domain)) value += 30;
+      if (typeof input.focusDifficulty === "number") {
+        value += Math.max(0, 15 - Math.abs(scenario.difficulty - input.focusDifficulty) * 5);
+      }
+      if (recent.has(scenario.id)) value -= 20;
+      return value;
+    };
+
+    const scoreDiff = score(right) - score(left);
+    if (scoreDiff !== 0) return scoreDiff;
+    return left.title.localeCompare(right.title);
+  });
+}
+
+function normaliseSearch(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function matchesDifficultyBand(difficulty: number, band: ScenarioDifficultyBand): boolean {
+  if (band === "any") return true;
+  if (band === "approachable") return difficulty <= 2;
+  if (band === "moderate") return difficulty === 3;
+  return difficulty >= 4;
+}
+
 /**
  * Pick a scenario for a skill at the right level, and adapt its characters to
  * the delivered difficulty: at high difficulty the same scenario runs with a
@@ -596,20 +679,34 @@ function clamp01(value: number): number {
 
 const DESCRIPTION_RULES: { pattern: RegExp; skillIds: Id[]; criteria: BehaviourKey[]; template: Id }[] = [
   { pattern: /\bgroup project|team meeting|contribute more|speak up in (?:a )?(?:group|meeting)\b/i, skillIds: ["conf.groups", "grp.contributing"], criteria: ["contribution", "assertiveness", "relevance"], template: "sc.group-project" },
+  { pattern: /\bseminar|class discussion|speak(?:ing)? up in class|answer(?:ing)? in class\b/i, skillIds: ["conf.groups", "grp.contributing"], criteria: ["contribution", "clarity", "relevance"], template: "sc.seminar" },
   { pattern: /\bsay no|turn (?:them|it) down|decline|too much work\b/i, skillIds: ["asrt.no"], criteria: ["assertiveness", "clarity", "empathy"], template: "sc.saying-no" },
   { pattern: /\bdisagree|push back|argue|different view\b/i, skillIds: ["asrt.disagree"], criteria: ["assertiveness", "listening", "clarity"], template: "sc.disagreement" },
   { pattern: /\bcriticis|feedback (?:from|about) me|told off|performance review\b/i, skillIds: ["asrt.criticism"], criteria: ["listening", "empathy", "assertiveness"], template: "sc.receiving-criticism" },
   { pattern: /\bgive (?:them )?feedback|late work|not pulling their weight\b/i, skillIds: ["asrt.feedback"], criteria: ["clarity", "assertiveness", "empathy"], template: "sc.feedback" },
   { pattern: /\bsupport|upset|struggling|bad news|comfort\b/i, skillIds: ["emp.validation", "emp.hold-off-solving"], criteria: ["empathy", "listening", "relevance"], template: "sc.supporting" },
   { pattern: /\binvit|ask (?:them|him|her) (?:out|to)|coffee|meet up\b/i, skillIds: ["rel.invitations"], criteria: ["assertiveness", "clarity", "reciprocity"], template: "sc.invitation" },
-  { pattern: /\bsmall talk|start(?:ing)? (?:a )?conversation|new people|networking\b/i, skillIds: ["conv.start", "conv.open-questions"], criteria: ["questionQuality", "reciprocity", "relevance"], template: "sc.new-person" },
+  { pattern: /\bnetworking|conference|work event|know nobody\b/i, skillIds: ["conv.start", "conv.open-questions"], criteria: ["questionQuality", "reciprocity", "relevance"], template: "sc.networking-conference" },
+  { pattern: /\bsmall talk|start(?:ing)? (?:a )?conversation|new people\b/i, skillIds: ["conv.start", "conv.open-questions"], criteria: ["questionQuality", "reciprocity", "relevance"], template: "sc.new-person" },
   { pattern: /\bshort answers|conversation (?:dies|dries up)|run out of things\b/i, skillIds: ["conv.follow-up"], criteria: ["followUpQuality", "questionQuality", "listening"], template: "sc.short-answers" },
+  { pattern: /\bwon't stop talking|will not stop talking|talks? too much|monopolis|can't get a word in\b/i, skillIds: ["conv.balance", "grp.recover-interrupt"], criteria: ["contribution", "topicTransitions", "assertiveness", "clarity"], template: "sc.talkative" },
   { pattern: /\bjoin(?:ing)? (?:a )?(?:group|conversation)|break the ice at\b/i, skillIds: ["grp.joining"], criteria: ["relevance", "contribution"], template: "sc.join-group" },
   { pattern: /\binterrupt|talk over|cut off\b/i, skillIds: ["grp.recover-interrupt"], criteria: ["assertiveness", "contribution", "interruptionHandling"], template: "sc.interrupted" },
+  { pattern: /\bawkward|embarrass|said the wrong name|forgot (?:their|someone'?s) name|social mistake\b/i, skillIds: ["conf.recovery"], criteria: ["relevance", "contribution", "clarity"], template: "sc.awkward" },
   { pattern: /\bask(?:ing)? for help|stuck\b/i, skillIds: ["asrt.requests"], criteria: ["clarity", "assertiveness"], template: "sc.asking-help" },
   { pattern: /\bmessage|text|email|chat|tone\b/i, skillIds: ["dig.tone"], criteria: ["clarity", "empathy"], template: "sc.messaging" },
+  { pattern: /\btook credit|taking credit|stole (?:my|our) idea|claimed (?:my|our) work\b/i, skillIds: ["conf.opinions", "emp.perspective"], criteria: ["assertiveness", "conversationalRepair", "clarity", "empathy"], template: "sc.credit-conflict" },
+  { pattern: /\binterview|interviewer|behavio(?:u)?ral question\b/i, skillIds: ["conv.storytelling", "conf.speaking-clearly"], criteria: ["clarity", "topicTransitions", "contribution", "followUpQuality"], template: "sc.interview-behavioural" },
   { pattern: /\bpresent(?:ation|ing)?|questions after|q&a\b/i, skillIds: ["lead.clarity"], criteria: ["clarity", "listening", "assertiveness"], template: "sc.presentation-questions" },
 ];
+
+export const PRACTICE_REQUEST_EXAMPLES = [
+  "I need to speak up more in a group meeting.",
+  "I want to say no to a request without over-explaining.",
+  "I need to disagree with someone more senior.",
+  "I want to support someone who is upset without jumping into solutions.",
+  "I have an interview and want to answer behavioural questions clearly.",
+] as const;
 
 export interface BuildScenarioInput {
   description: string;
@@ -634,12 +731,19 @@ export function buildScenario(input: BuildScenarioInput): BuildScenarioResult {
   }
 
   const rule = DESCRIPTION_RULES.find((item) => item.pattern.test(input.description));
-  const template = rule ? getScenario(rule.template) : undefined;
-  const base = template ?? SCENARIOS[0];
+  if (!rule) {
+    return {
+      ok: false,
+      message:
+        "I couldn't map that situation confidently enough to a practice skill. Name the communication task more directly — for example speaking up, saying no, handling disagreement, supporting someone, asking for help, networking or an interview.",
+      reasons: ["no-confident-match"],
+    };
+  }
+  const base = getScenario(rule.template);
   if (!base) return { ok: false, message: "No scenario template available.", reasons: ["no-template"] };
 
-  const skillIds = rule?.skillIds ?? base.skillIds;
-  const criteria = rule?.criteria ?? base.evaluationCriteria;
+  const skillIds = rule.skillIds;
+  const criteria = rule.criteria;
   const primary = skillIds[0] ? getSkill(skillIds[0]) : undefined;
 
   const scenario: SimulationScenario = {

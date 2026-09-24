@@ -5,6 +5,7 @@ import { useState } from "react";
 import { contextLine, route } from "@/domain/coach";
 import type { CoachRouting } from "@/domain/coach";
 import { getSkill } from "@/domain/skills";
+import { activeChallengeAttempt } from "@/domain/training";
 import { Badge, Button, Card, Hedged, PageHeader, SourceNote, TextArea } from "@/components/ui";
 import { useStore } from "@/state/store";
 
@@ -38,6 +39,7 @@ export default function CoachPage() {
   const [source, setSource] = useState<"ai" | "fallback">("fallback");
   const [note, setNote] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
+  const activeMission = activeChallengeAttempt(store.attempts);
 
   const ask = async (text: string) => {
     // One request at a time: two overlapping answers would race their
@@ -184,12 +186,23 @@ export default function CoachPage() {
             <Link href={`/skills/${encodeURIComponent(routing.skillId)}`}>
               <Button variant="secondary">Open the skill</Button>
             </Link>
-            <Button variant="ghost" onClick={() => void store.assignChallenge(routing.skillId)}>
-              Give me a real-world version
-            </Button>
+            {activeMission ? (
+              <Link href="/">
+                <Button variant="ghost">Continue active mission</Button>
+              </Link>
+            ) : (
+              <Button variant="ghost" onClick={() => void store.assignChallenge(routing.skillId)}>
+                Give me a real-world version
+              </Button>
+            )}
           </div>
 
-          <p className="mt-4 text-xs" style={{ color: "var(--text-muted)" }}>
+          {activeMission ? (
+            <p className="mt-4 text-xs" style={{ color: "var(--text-muted)" }}>
+              One mission is already active: {activeMission.challenge.objective}
+            </p>
+          ) : null}
+          <p className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>
             {contextLine(routing.skillId, store.states)}
           </p>
           <SourceNote source={source} note={note} />

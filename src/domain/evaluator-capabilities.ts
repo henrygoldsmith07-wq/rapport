@@ -14,7 +14,7 @@
 // stays off, with the measured reason recorded.
 // ---------------------------------------------------------------------------
 
-import type { BehaviourKey, Id } from "./types";
+import type { Id } from "./types";
 
 export interface EvaluatorCapabilities {
   /** Char-trigram/paraphrase relatedness feeds relevance + listening uptake. */
