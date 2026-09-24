@@ -2,11 +2,11 @@
  *
  * The app is local-first, so a network outage should not make already-loaded
  * training data inaccessible. This worker caches successful same-origin GETs
- * and uses the most recent cached navigation response when a hard reload
- * happens offline. API calls are never cached.
+ * and uses the cached copy of the requested route when a hard reload happens
+ * offline. API calls are never cached.
  */
 
-const CACHE_NAME = "rapport-shell-v3";
+const CACHE_NAME = "rapport-shell-v4";
 const CORE_ROUTE_PATHS = [
   "",
   "onboarding",
@@ -89,6 +89,13 @@ function isCacheable(request, response) {
   return isSafeStaticAsset(url);
 }
 
+function canonicalNavigationUrl(request) {
+  const url = new URL(request.url);
+  url.search = "";
+  url.hash = "";
+  return url.toString();
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
@@ -110,20 +117,11 @@ self.addEventListener("fetch", (event) => {
         })
         .catch(async () => {
           const cache = await caches.open(CACHE_NAME);
-          const exact = await cache.match(request);
+          // Never substitute a different cached page for the requested route.
+          // Doing so can show the wrong screen (for example Coach at /settings)
+          // and leaves the address bar inconsistent with the rendered content.
+          const exact = await cache.match(canonicalNavigationUrl(request));
           if (exact) return exact;
-
-          const keys = await cache.keys();
-          for (const cachedRequest of keys.reverse()) {
-            const cachedResponse = await cache.match(cachedRequest);
-            if (
-              cachedResponse &&
-              (cachedRequest.mode === "navigate" ||
-                cachedResponse.headers.get("content-type")?.includes("text/html"))
-            ) {
-              return cachedResponse;
-            }
-          }
 
           return new Response(
             "<!doctype html><html><body><main><h1>Rapport</h1><p>This page has not been cached yet. Reconnect once, then try again.</p></main></body></html>",
