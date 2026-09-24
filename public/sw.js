@@ -152,14 +152,16 @@ self.addEventListener("fetch", (event) => {
   if (!isSafeStaticAsset(url)) return;
 
   event.respondWith(
-    caches.match(request).then((cached) => {
+    caches.open(CACHE_NAME).then(async (cache) => {
+      // Cache Storage is origin-wide. Read only from this registration's cache:
+      // caches.match(request) would allow an unrelated origin feature or another
+      // Rapport scope to satisfy this request with stale or incompatible bytes.
+      const cached = await cache.match(request);
       const network = fetch(request)
         .then((response) => {
           if (isCacheable(request, response)) {
             const copy = response.clone();
-            event.waitUntil(
-              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)),
-            );
+            event.waitUntil(cache.put(request, copy));
           }
           return response;
         })
