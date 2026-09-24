@@ -12,7 +12,7 @@ const scopePath = new URL(self.registration.scope).pathname;
 // are not. Include the registration scope so /rapport/ and /preview/ cannot
 // evict or serve each other's app shells.
 const CACHE_PREFIX = `${LEGACY_CACHE_PREFIX}${encodeURIComponent(scopePath)}-`;
-const CACHE_NAME = `${CACHE_PREFIX}v6`;
+const CACHE_NAME = `${CACHE_PREFIX}v7`;
 const CORE_ROUTE_PATHS = [
   "",
   "onboarding",
@@ -23,6 +23,10 @@ const CORE_ROUTE_PATHS = [
   "coach",
   "evidence",
 ];
+const PUBLIC_SHELL_ASSET_PATHS = new Set([
+  new URL("logo.svg", self.registration.scope).pathname,
+  new URL("apple-touch-icon.png", self.registration.scope).pathname,
+]);
 
 self.addEventListener("install", (event) => {
   const scopeRoot = new URL("./", self.registration.scope).toString();
@@ -84,10 +88,11 @@ self.addEventListener("activate", (event) => {
 });
 
 function isSafeStaticAsset(url) {
-  return (
-    url.pathname.includes("/_next/static/") ||
-    /\.(?:css|js|woff2?|png|jpe?g|webp|svg|ico)$/i.test(url.pathname)
-  );
+  // Do not treat every same-origin file extension as application shell data.
+  // Routes such as exports, attachments or future user-generated media may end
+  // in .json/.png/.svg too. Only immutable Next build assets and Rapport's
+  // explicit public shell assets belong in this long-lived offline cache.
+  return url.pathname.includes("/_next/static/") || PUBLIC_SHELL_ASSET_PATHS.has(url.pathname);
 }
 
 function isCacheable(request, response) {
