@@ -6,8 +6,13 @@
  * offline. API calls are never cached.
  */
 
-const CACHE_PREFIX = "rapport-shell-";
-const CACHE_NAME = `${CACHE_PREFIX}v5`;
+const LEGACY_CACHE_PREFIX = "rapport-shell-";
+const scopePath = new URL(self.registration.scope).pathname;
+// Cache Storage is shared by the whole origin even when service-worker scopes
+// are not. Include the registration scope so /rapport/ and /preview/ cannot
+// evict or serve each other's app shells.
+const CACHE_PREFIX = `${LEGACY_CACHE_PREFIX}${encodeURIComponent(scopePath)}-`;
+const CACHE_NAME = `${CACHE_PREFIX}v6`;
 const CORE_ROUTE_PATHS = [
   "",
   "onboarding",
@@ -61,12 +66,16 @@ self.addEventListener("activate", (event) => {
     Promise.all([
       self.clients.claim(),
       caches.keys().then((keys) =>
-        // Only Rapport owns rapport-shell-* caches. Never delete unrelated
-        // Cache Storage entries: the app can share an origin with other PWAs,
-        // host integrations, or test/support tooling that owns its own cache.
         Promise.all(
           keys
-            .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+            .filter((key) => {
+              if (key === CACHE_NAME) return false;
+              // A worker may retire only caches for its own scope. Root is the
+              // sole deployment allowed to clean the pre-v6 unscoped caches;
+              // an embedded deployment must not mistake those for its own.
+              if (key.startsWith(CACHE_PREFIX)) return true;
+              return scopePath === "/" && /^rapport-shell-v\d+$/.test(key);
+            })
             .map((key) => caches.delete(key)),
         ),
       ),
