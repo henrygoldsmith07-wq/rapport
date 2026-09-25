@@ -729,7 +729,6 @@ export async function exportAll(now: string): Promise<{
     getEvaluatorCapabilityConfig(),
     getLearnedRetentionMeta(),
     getDeletionTombstones(),
-    getPreference(),
   ]);
   return {
     exportedAt: now,
@@ -960,7 +959,16 @@ export async function mergeImport(
     ...localTombstones,
     ...(payload.tombstones ?? []),
   ]);
-  const projectedStates = recomputeStates(LOCAL_USER_ID, merged, now);
+  const remoteRetention = payload.meta?.learnedRetention;
+  const chosenRetention =
+    remoteRetention &&
+    (!localLearnedRetention ||
+      (remoteRetention.fittedAt ?? "") > (localLearnedRetention.fittedAt ?? ""))
+      ? remoteRetention
+      : localLearnedRetention;
+  const projectedStates = recomputeStates(LOCAL_USER_ID, merged, now, {
+    halfLives: chosenRetention?.halfLives ?? {},
+  });
   const mergeItems = <T extends { id: Id }>(collection: string, local: T[], remote: T[]): T[] =>
     mergeWithTombstones(
       local,
@@ -1034,13 +1042,6 @@ export async function mergeImport(
       { ...localCapabilities, ...payload.meta.evaluatorCapabilities },
       EVALUATOR_CAPABILITIES_KEY,
     );
-    const remoteRetention = payload.meta.learnedRetention;
-    const chosenRetention =
-      remoteRetention &&
-      (!localLearnedRetention ||
-        (remoteRetention.fittedAt ?? "") > (localLearnedRetention.fittedAt ?? ""))
-        ? remoteRetention
-        : localLearnedRetention;
     if (chosenRetention) void meta.put(chosenRetention, LEARNED_RETENTION_KEY);
   } else if (localLearnedRetention) {
     void meta.put(localLearnedRetention, LEARNED_RETENTION_KEY);
@@ -1060,7 +1061,9 @@ export async function mergeImport(
 export async function importAll(payload: ImportPayload, now: string): Promise<void> {
   // Project the event log before opening the destructive transaction. If a
   // malformed backup cannot be scored, nothing currently on the device moves.
-  const projectedStates = recomputeStates(LOCAL_USER_ID, payload.events, now);
+  const projectedStates = recomputeStates(LOCAL_USER_ID, payload.events, now, {
+    halfLives: payload.meta?.learnedRetention?.halfLives ?? {},
+  });
   const database = await db();
   const stores = [
     "meta",
