@@ -951,7 +951,7 @@ export async function mergeImport(
     getEvaluatorCapabilityConfig(),
     getLearnedRetentionMeta(),
     getDeletionTombstones(),
-    getPreference(),
+    database.get("meta", "preference") as Promise<Preference | undefined>,
   ]);
 
   const { merged } = mergeEventLogs(localEvents, payload.events);
@@ -1021,8 +1021,12 @@ export async function mergeImport(
   }
   const meta = tx.objectStore("meta" as never);
   void meta.put(payload.snapshot.user, "user");
+  // A device with no stored preference must accept the synced preference.
+  // getPreference() fabricates defaults with a fresh updatedAt timestamp, which
+  // would otherwise make those defaults look newer than every real remote
+  // preference and silently reset settings on a new device.
   const mergedPreference =
-    payload.snapshot.preference.updatedAt > localPreference.updatedAt
+    !localPreference || payload.snapshot.preference.updatedAt > localPreference.updatedAt
       ? payload.snapshot.preference
       : localPreference;
   void meta.put(mergedPreference, "preference");
