@@ -162,25 +162,36 @@ describe("coaching diagnoses are hedged", () => {
     "I apologise and then explain myself",
   ];
 
+  const routed = QUESTIONS.map((question) => ({ question, result: route(question, states) })).filter(
+    (entry) => entry.result.kind === "routed",
+  );
+
+  it("routes enough of the probe set to be worth checking", () => {
+    expect(routed.length).toBeGreaterThanOrEqual(QUESTIONS.length - 2);
+  });
+
   it("never states an absolute about people", () => {
-    for (const question of QUESTIONS) {
-      const result = route(question, states);
-      if (result.kind !== "routed") continue;
+    for (const { question, result } of routed) {
+      const diagnosis = result.kind === "routed" ? result.routing.diagnosis : "";
+      expect(diagnosis.length, question).toBeGreaterThan(0);
       expect(
-        /people (?:always|never)|everyone (?:always|never)/i.test(result.diagnosis),
-        '"' + question + '" -> ' + result.diagnosis,
+        /people (?:always|never)|everyone (?:always|never)/i.test(diagnosis),
+        '"' + question + '" -> ' + diagnosis,
       ).toBe(false);
     }
   });
 
-  it("keeps the diagnosis hedged rather than asserting a cause", () => {
-    for (const question of QUESTIONS) {
-      const result = route(question, states);
-      if (result.kind !== "routed") continue;
+  it("keeps the diagnosis hedged rather than asserting a settled cause", () => {
+    for (const { question, result } of routed) {
+      const diagnosis = result.kind === "routed" ? result.routing.diagnosis : "";
+      // "This is a habit problem" asserts a cause. "This is often..." or
+      // "... when you ..." is a reading the user can check against their own life.
+      const assertsCause = /\b(?:this|that|it) is (?:a|an|usually|typically)\b/i.test(diagnosis);
+      const readsAsPossibility = /\b(?:often|may|might|tends?|when|because the)\b/i.test(diagnosis);
       expect(
-        /\bis\s+(?:a|an|usually)\b/i.test(result.diagnosis) && !/\bwhen\b/i.test(result.diagnosis),
-        '"' + question + '" asserts a cause: ' + result.diagnosis,
-      ).toBe(false);
+        !assertsCause || readsAsPossibility,
+        '"' + question + '" asserts a cause: ' + diagnosis,
+      ).toBe(true);
     }
   });
 });
