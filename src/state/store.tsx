@@ -10,6 +10,7 @@ import { selectChallenge } from "@/domain/challenges";
 import { evaluateSimulation, performanceFrom } from "@/domain/evaluation";
 import { assessIndependence } from "@/domain/independence";
 import { transferEvidence } from "@/domain/transfer-evidence";
+import { situationalMetrics, transferMap, nextBridge } from "@/domain/situations";
 import { focusHistoryFrom, recentEvidence, recomputeStates } from "@/domain/events";
 import { SKILLS } from "@/domain/skills";
 import type { DomainEvent } from "@/domain/events";
@@ -22,6 +23,7 @@ import { recentCompletedScenarioIds } from "@/domain/scenarios";
 import { activeChallengeAttempt } from "@/domain/training";
 import type { IndependenceAssessment } from "@/domain/independence";
 import type { TransferEvidence } from "@/domain/transfer-evidence";
+import type { SituationalMetrics, TransferMapItem, BridgeRecommendation } from "@/domain/situations";
 import type { SessionPlan } from "@/domain/session";
 import { buildWeeklyReview, weekStartFor } from "@/domain/weekly-review";
 import type {
@@ -85,6 +87,12 @@ interface StoreValue {
   independence: IndependenceAssessment;
   /** The real-world transfer evidence behind that stage, and its limits. */
   transfer: TransferEvidence;
+  /** Where each behaviour actually holds, from the user's own check-ins. */
+  situational: SituationalMetrics;
+  /** The situation-by-situation transfer map. Self-reported throughout. */
+  situationMap: TransferMapItem[];
+  /** The next situation worth testing, chosen to test travel rather than repeat comfort. */
+  bridge: BridgeRecommendation | null;
   todayPlan: SessionPlan | null;
   /** Achievements unlocked during this session, for the one-time toast. */
   justUnlocked: Achievement[];
@@ -364,6 +372,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }),
     [states, evaluations, simulations, attempts, reflections],
   );
+
+  // Situational transfer is the cheap half of the evidence independence stands
+  // on: the user says where the behaviour held, rather than Rapport inferring
+  // it from a transcript it scored itself. Derived, never stored.
+  const situational = useMemo(
+    () => situationalMetrics(attempts, reflections),
+    [attempts, reflections],
+  );
+  const situationMap = useMemo(() => transferMap(attempts, reflections), [attempts, reflections]);
+  const bridge = useMemo(() => nextBridge(attempts, reflections), [attempts, reflections]);
 
   const independence = useMemo(
     () =>
@@ -827,6 +845,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       reviews,
       independence,
       transfer,
+      situational,
+      situationMap,
+      bridge,
       todayPlan,
       justUnlocked,
       dismissUnlocked: () => setJustUnlocked([]),
@@ -853,7 +874,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }),
     [
       ready, loadError, user, preference, states, goals, events, attempts, reflections, simulations, evaluations,
-      sessions, insights, experiments, observations, achievements, reviews, independence, transfer, todayPlan, justUnlocked,
+      sessions, insights, experiments, observations, achievements, reviews, independence, transfer, situational, situationMap, bridge, todayPlan, justUnlocked,
       completeOnboarding, setFocus, recordLessonRead, recordExercise, saveSimulation, assignChallenge,
       completeChallenge, skipChallenge, swapChallenge, postponeChallenge, correctSkill, updatePreference,
       startExperiment, recordObservation, recordEvidenceEvent,

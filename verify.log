@@ -1,0 +1,10 @@
+=== TYPECHECK === 
+
+> rapport@0.1.0 type-check
+> tsc --noEmit
+
+=== LINT === 
+
+> rapport@0.1.0 lint:check
+> eslint . --max-warnings 0
+

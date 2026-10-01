@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button, Card, Field, TextArea } from "@/components/ui";
 import { REFLECTION_PROMPTS } from "@/domain/reflection";
 import { useStore } from "@/state/store";
-import type { ChallengeOutcome } from "@/domain/types";
+import type { ChallengeOutcome, SocialGpsCheckin } from "@/domain/types";
 
 // ---------------------------------------------------------------------------
 // Reflection.
@@ -27,9 +27,13 @@ export function ReflectionForm({ attemptId, onDone }: { attemptId: string; onDon
   const [saving, setSaving] = useState(false);
   const [warning, setWarning] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [continued, setContinued] = useState<SocialGpsCheckin["conversation"] | null>(null);
 
   const attempt = store.attempts.find((item) => item.id === attemptId);
   const outcomeOptions = REFLECTION_PROMPTS[0]?.options ?? [];
+  // Only situation missions carry the extra question. The ordinary daily loop
+  // stays two taps and two optional lines.
+  const isSituation = attempt?.source === "social-gps";
 
   const submit = async () => {
     if (!attempted || difficulty === null || saving) return;
@@ -42,6 +46,10 @@ export function ReflectionForm({ attemptId, onDone }: { attemptId: string; onDon
         wentWell: wentWell.trim() || undefined,
         wouldChange: wouldChange.trim() || undefined,
         skillIds: attempt ? [attempt.challenge.skillId] : [],
+        socialGps:
+          isSituation && continued
+            ? { remembered: attempted, conversation: continued, ease: difficulty as 1 | 2 | 3 | 4 | 5 }
+            : undefined,
       });
       if (result.warning) {
         setWarning(result.warning);
@@ -118,6 +126,33 @@ export function ReflectionForm({ attemptId, onDone }: { attemptId: string; onDon
         </p>
       </fieldset>
 
+      {isSituation ? (
+        <fieldset className="mt-4">
+          <legend className="text-sm font-medium">Did the conversation keep going?</legend>
+          <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Whether the conversation continued">
+            {([
+              ["continued", "It carried on"],
+              ["ended", "It stopped"],
+              ["unclear", "Can’t tell"],
+            ] as const).map(([value, label]) => (
+              <Button
+                key={value}
+                size="sm"
+                variant={continued === value ? "primary" : "secondary"}
+                aria-pressed={continued === value}
+                onClick={() => setContinued(value)}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+          <p className="mt-1.5 text-xs leading-relaxed" style={{ color: "var(--text-faint)" }}>
+            This is your own recollection, and Progress will label it that way. Nobody else was in the
+            room, so it is weaker evidence than an observer’s would be.
+          </p>
+        </fieldset>
+      ) : null}
+
       <div className="mt-4 space-y-3">
         <Field id="went-well" label="What went well?" hint="Optional. One line is plenty.">
           <TextArea id="went-well" rows={2} value={wentWell} onChange={(event) => setWentWell(event.target.value)} />
@@ -144,7 +179,7 @@ export function ReflectionForm({ attemptId, onDone }: { attemptId: string; onDon
       ) : null}
 
       <div className="mt-4 flex gap-2">
-        <Button onClick={submit} disabled={!attempted || difficulty === null || saving}>
+        <Button onClick={submit} disabled={!attempted || difficulty === null || (isSituation && !continued) || saving}>
           {saving ? "Saving…" : "Save"}
         </Button>
         <Button variant="ghost" onClick={onDone}>Later</Button>

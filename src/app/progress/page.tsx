@@ -271,8 +271,80 @@ function TransferTab() {
         ) : null}
       </Card>
 
+      <SituationalPanel />
+
       <TrainedSetPanel assessment={independence} />
     </div>
+  );
+}
+
+/**
+ * Where each behaviour actually holds.
+ *
+ * Everything here comes from the user's own check-ins, and the panel says so in
+ * the same weight as the numbers. That is the point: this is the only place in
+ * the product where the claim "it transferred" comes from the person who was
+ * actually in the conversation, and it would be dishonest to present that
+ * quietly next to the app's own measurements.
+ */
+function SituationalPanel() {
+  const { situational, situationMap, bridge } = useStore();
+
+  return (
+    <Card as="section">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-base font-semibold">Where it holds</h2>
+        <Badge tone="neutral">Self-reported</Badge>
+      </div>
+      <p className="mt-1.5 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+        After a real mission you answer three questions: did the moment come up, did you try it, and did
+        the conversation keep going. Nobody else was in the room, so this is your recollection — which is
+        as fallible as anyone&rsquo;s, and worth less than an observer&rsquo;s would be.
+      </p>
+
+      <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <Stat label="Check-ins" value={situational.checkinCount} hint="filed" />
+        <Stat label="Opportunities" value={situational.opportunityCount} hint="the moment arose" />
+        <Stat label="Held" value={situational.heldCount} hint="tried and continued" />
+        <Stat
+          label="Held rate"
+          value={situational.holdRate === null ? 0 : Math.round(situational.holdRate * 100)}
+          hint={situational.holdRate === null ? "not enough yet" : "percent of opportunities"}
+        />
+      </dl>
+
+      <ul className="mt-5 space-y-3">
+        {situationMap.map((item) => (
+          <li key={item.situation.id} className="border-t pt-3" style={{ borderColor: "var(--border)" }}>
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <span className="text-sm font-medium">{item.situation.label}</span>
+              <span className="text-xs" style={{ color: "var(--text-maint)" }}>
+                {item.statusLabel}
+              </span>
+            </div>
+            <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
+              {item.detail}
+            </p>
+          </li>
+        ))}
+      </ul>
+
+      {bridge ? (
+        <div className="mt-5 border-t pt-4" style={{ borderColor: "var(--border)" }}>
+          <h3 className="text-sm font-semibold">Worth trying next</h3>
+          <p className="mt-1.5 text-sm font-medium">{bridge.situation.label}</p>
+          <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>{bridge.reason}</p>
+          <p className="mt-2 text-xs leading-relaxed" style={{ color: "var(--text-faint)" }}>
+            {bridge.situation.mission}
+          </p>
+        </div>
+      ) : null}
+
+      <div className="mt-5 border-t pt-4" style={{ borderColor: "var(--border)" }}>
+        <h3 className="text-sm font-semibold">{situational.modeLabel}</h3>
+        <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>{situational.modeDetail}</p>
+      </div>
+    </Card>
   );
 }
 
