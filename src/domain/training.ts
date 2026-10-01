@@ -1,3 +1,4 @@
+import { localDateFrom } from "./scheduling";
 import { nextDifficulty, suggestedAssistLevel } from "./recommender";
 import { atDifficulty, scenariosForSkill } from "./scenarios";
 import { getSkill, unmetPrerequisites } from "./skills";
@@ -314,8 +315,10 @@ export function overpracticeStatus(
   skillId: Id,
   focusHistory: { skillId: Id; date: IsoDate }[],
   now: IsoInstant,
+  /** The user's UTC offset, so "this week" means their week. */
+  timezoneOffsetMinutes = 0,
 ): OverpracticeStatus {
-  const today = now.slice(0, 10);
+  const today = localDateFrom(now, timezoneOffsetMinutes);
   const start = shiftDate(today, -6);
   const count = focusHistory.filter((item) => item.skillId === skillId && item.date >= start && item.date <= today).length;
   const isOverpractised = count >= 3;
@@ -349,6 +352,8 @@ export interface TrainingGuidanceInput {
   focusHistory: { skillId: Id; date: IsoDate }[];
   now: IsoInstant;
   preferenceAssistLevel?: AssistLevel;
+  /** The user's UTC offset, threaded into the day-bucketed checks below. */
+  timezoneOffsetMinutes?: number;
 }
 
 export function buildTrainingGuidance(input: TrainingGuidanceInput): TrainingGuidance | null {
@@ -373,7 +378,12 @@ export function buildTrainingGuidance(input: TrainingGuidanceInput): TrainingGui
     prerequisite: prerequisiteRoute(input.skillId, masteryOf),
     maintenance: maintenancePlan(state),
     retest,
-    overpractice: overpracticeStatus(input.skillId, input.focusHistory, input.now),
+    overpractice: overpracticeStatus(
+      input.skillId,
+      input.focusHistory,
+      input.now,
+      input.timezoneOffsetMinutes ?? 0,
+    ),
   };
 }
 
@@ -394,8 +404,13 @@ export function activeChallengeAttempt(attempts: readonly ChallengeAttempt[]): C
     .sort((a, b) => a.assignedAt.localeCompare(b.assignedAt))[0] ?? null;
 }
 
-export function challengeReminder(attempt: ChallengeAttempt, now: IsoInstant): ChallengeReminder {
-  if (attempt.postponedUntil && attempt.postponedUntil > now.slice(0, 10)) {
+export function challengeReminder(
+  attempt: ChallengeAttempt,
+  now: IsoInstant,
+  /** The user's UTC offset, so a postponement lands on the day they meant. */
+  timezoneOffsetMinutes = 0,
+): ChallengeReminder {
+  if (attempt.postponedUntil && attempt.postponedUntil > localDateFrom(now, timezoneOffsetMinutes)) {
     return {
       due: false,
       label: `Reminder set for ${formatDate(`${attempt.postponedUntil}T09:00:00.000Z`)}`,

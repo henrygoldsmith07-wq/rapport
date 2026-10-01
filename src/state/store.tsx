@@ -13,7 +13,7 @@ import type { DomainEvent } from "@/domain/events";
 import { buildContext, newlyUnlocked } from "@/domain/gamification";
 import { applyUserCorrection } from "@/domain/mastery";
 import { extractSignals, performanceFromReflection, screenReflection } from "@/domain/reflection";
-import { todayIso } from "@/domain/scheduling";
+import { localDateFrom, todayIso } from "@/domain/scheduling";
 import { buildSession, markStepComplete, restoreSessionProgress } from "@/domain/session";
 import { recentCompletedScenarioIds } from "@/domain/scenarios";
 import { activeChallengeAttempt } from "@/domain/training";
@@ -253,6 +253,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       focusHistory: focusHistoryFrom(events, timezoneOffsetMinutes),
       recentEvidence: recentEvidence(events),
       now,
+      timezoneOffsetMinutes,
     }),
     [states, goals, preference, events, now, timezoneOffsetMinutes],
   );
@@ -301,8 +302,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       attempts,
       events,
       now: insightNow,
+      timezoneOffsetMinutes,
     }).filter((item) => !dismissed.has(item.id));
-  }, [ready, events, states, attempts, insightNow, dismissedInsightIds]);
+  }, [ready, events, states, attempts, insightNow, dismissedInsightIds, timezoneOffsetMinutes]);
 
   const reviews = useMemo(() => {
     if (!ready || events.length === 0) return [];
@@ -346,7 +348,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setStates(nextStates);
     setEvents(nextEvents);
 
-    const context = buildContext(nextStates, nextEvents);
+    const context = buildContext(nextStates, nextEvents, timezoneOffsetMinutes);
     const unlocked = newlyUnlocked(LOCAL_USER_ID, context, achievementsRef.current, at);
     if (unlocked.length > 0) {
       achievementsRef.current = [...achievementsRef.current, ...unlocked];
@@ -355,7 +357,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setJustUnlocked(unlocked);
     }
     return nextStates;
-  }, []);
+  }, [timezoneOffsetMinutes]);
 
   const recordEvidenceEvent = useCallback<StoreValue["recordEvidenceEvent"]>(async (event) => {
     await applyEvent(event);
@@ -660,12 +662,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     reminder.setUTCDate(reminder.getUTCDate() + Math.max(0, days));
     const updated: ChallengeAttempt = {
       ...attempt,
-      postponedUntil: days > 0 ? reminder.toISOString().slice(0, 10) : undefined,
+      // "Tomorrow" means tomorrow where the user is, so the day stamp comes from
+      // their own calendar rather than whichever UTC date the instant lands on.
+      postponedUntil:
+        days > 0 ? localDateFrom(reminder.toISOString(), timezoneOffsetMinutes) : undefined,
       reminderAt: reminder.toISOString(),
     };
     await repo.put("attempts", updated);
     setAttempts((current) => current.map((item) => (item.id === attemptId ? updated : item)));
-  }, [attempts]);
+  }, [attempts, timezoneOffsetMinutes]);
 
   const correctSkill = useCallback<StoreValue["correctSkill"]>(async (skillId, values) => {
     const at = new Date().toISOString();

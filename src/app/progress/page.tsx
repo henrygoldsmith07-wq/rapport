@@ -53,7 +53,7 @@ export default function ProgressPage() {
   const counts = countActivity(store.events);
   // Streaks and activity windows bucket by the user's local day.
   const streak = consistency(store.events, now, 28, timezoneOffsetMinutes);
-  const realWorld = realWorldFrequency(store.attempts, now);
+  const realWorld = realWorldFrequency(store.attempts, now, 28, timezoneOffsetMinutes);
   const progress = skillProgress(store.states, previousStates);
   const trends = difficultyTrends(store.attempts);
   const domains = domainSummaries(store.states);

@@ -41,6 +41,8 @@ export interface RecommendationInput {
   now: IsoInstant;
   /** Optional: restrict to a context the user says they are in today. */
   context?: TrainingContext;
+  /** The user's UTC offset, so day-bucketed checks use their calendar. */
+  timezoneOffsetMinutes?: number;
 }
 
 const WEIGHTS: Record<RecommendationFactor, number> = {
