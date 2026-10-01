@@ -1,14 +1,13 @@
 name: Rapport
 
+# A push to a branch with an open PR used to start this pipeline twice — once
+# for the push and once for the pull_request — because both triggers matched every
+# path. Pushes are now watched on main only; branch work is covered by
+# pull_request, so each commit is checked exactly once.
 on:
   push:
-    paths:
-      - "**"
-      - ".github/workflows/rapport.yml"
+    branches: [main]
   pull_request:
-    paths:
-      - "**"
-      - ".github/workflows/rapport.yml"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

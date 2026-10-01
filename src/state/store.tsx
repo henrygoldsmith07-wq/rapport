@@ -8,7 +8,10 @@ import { behaviourForSkill } from "@/domain/behaviours";
 import { generateInsights } from "@/domain/analytics";
 import { selectChallenge } from "@/domain/challenges";
 import { evaluateSimulation, performanceFrom } from "@/domain/evaluation";
+import { assessIndependence } from "@/domain/independence";
+import { transferEvidence } from "@/domain/transfer-evidence";
 import { focusHistoryFrom, recentEvidence, recomputeStates } from "@/domain/events";
+import { SKILLS } from "@/domain/skills";
 import type { DomainEvent } from "@/domain/events";
 import { buildContext, newlyUnlocked } from "@/domain/gamification";
 import { applyUserCorrection } from "@/domain/mastery";
@@ -17,6 +20,8 @@ import { localDateFrom, todayIso } from "@/domain/scheduling";
 import { buildSession, markStepComplete, restoreSessionProgress } from "@/domain/session";
 import { recentCompletedScenarioIds } from "@/domain/scenarios";
 import { activeChallengeAttempt } from "@/domain/training";
+import type { IndependenceAssessment } from "@/domain/independence";
+import type { TransferEvidence } from "@/domain/transfer-evidence";
 import type { SessionPlan } from "@/domain/session";
 import { buildWeeklyReview, weekStartFor } from "@/domain/weekly-review";
 import type {
@@ -76,6 +81,10 @@ interface StoreValue {
   observations: ExperimentObservation[];
   achievements: Achievement[];
   reviews: WeeklyReview[];
+  /** Where the user is on "needing Rapport less", with the evidence behind it. */
+  independence: IndependenceAssessment;
+  /** The real-world transfer evidence behind that stage, and its limits. */
+  transfer: TransferEvidence;
   todayPlan: SessionPlan | null;
   /** Achievements unlocked during this session, for the one-time toast. */
   justUnlocked: Achievement[];
@@ -340,6 +349,51 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           0,
       );
   }, [ready, events, attempts, goals, preference, now, timezoneOffsetMinutes]);
+
+  // Independence and its transfer evidence are derived, never stored, for the
+  // same reason insights and reviews are: a change to the scoring model has to
+  // regenerate them rather than leave a stale stage behind.
+  const transfer = useMemo(
+    () =>
+      transferEvidence({
+        trainedSkillIds: states.filter((state) => state.attemptCount > 0).map((state) => state.skillId),
+        evaluations,
+        simulations,
+        attempts,
+        reflections,
+      }),
+    [states, evaluations, simulations, attempts, reflections],
+  );
+
+  const independence = useMemo(
+    () =>
+      assessIndependence({
+        states,
+        goals,
+        contexts: preference.contexts,
+        focusSkillId: focusOverride ?? todayPlan?.session.focusSkillId,
+        skills: SKILLS,
+        validatedTransfers: transfer.validatedLoops,
+        unpromptedMissions: transfer.landings,
+        // Most recent practice conversations, oldest first.
+        assistLevels: [...simulations]
+          .sort((a, b) => a.startedAt.localeCompare(b.startedAt))
+          .slice(-6)
+          .map((simulation) => simulation.assistLevel),
+        now,
+      }),
+    [
+      states,
+      goals,
+      preference.contexts,
+      focusOverride,
+      todayPlan,
+      transfer.validatedLoops,
+      transfer.landings,
+      simulations,
+      now,
+    ],
+  );
 
   const applyEvent = useCallback(async (event: DomainEvent): Promise<UserSkillState[]> => {
     const at = event.at;
@@ -771,6 +825,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       observations,
       achievements,
       reviews,
+      independence,
+      transfer,
       todayPlan,
       justUnlocked,
       dismissUnlocked: () => setJustUnlocked([]),
@@ -797,7 +853,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }),
     [
       ready, loadError, user, preference, states, goals, events, attempts, reflections, simulations, evaluations,
-      sessions, insights, experiments, observations, achievements, reviews, todayPlan, justUnlocked,
+      sessions, insights, experiments, observations, achievements, reviews, independence, transfer, todayPlan, justUnlocked,
       completeOnboarding, setFocus, recordLessonRead, recordExercise, saveSimulation, assignChallenge,
       completeChallenge, skipChallenge, swapChallenge, postponeChallenge, correctSkill, updatePreference,
       startExperiment, recordObservation, recordEvidenceEvent,

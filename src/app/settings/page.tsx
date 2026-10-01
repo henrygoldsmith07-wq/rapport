@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 import { Badge, Button, Card, Field, PageHeader, TextInput, Toggle } from "@/components/ui";
 import { useStore } from "@/state/store";
 import { sessionMinutesFor } from "@/domain/assessment";
@@ -455,6 +457,27 @@ export default function SettingsPage() {
         ) : (
           <p className="mt-2 text-sm" style={{ color: "var(--text-muted)" }}>Checking…</p>
         )}
+      </Card>
+
+      {/* Research tooling, kept intact and moved out of the core journey. */}
+      <Card as="section" className="mt-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-base font-semibold">Research &amp; advanced</h2>
+          <Badge>Not part of training</Badge>
+        </div>
+        <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+          The Evidence Lab holds the human-labelled corpus, independent raters, disagreement and
+          adjudication, evaluator benchmarking and transfer studies. It exists so Rapport&rsquo;s own
+          scoring can be checked against people&rsquo;s judgement rather than assumed correct — it is
+          not something a person needs in order to practise, so it is not in the main navigation.
+        </p>
+        <div className="mt-4">
+          <Link href="/evidence">
+            <Button variant="secondary">
+              Open Evidence Lab <ArrowRight size={16} aria-hidden="true" />
+            </Button>
+          </Link>
+        </div>
       </Card>
     </>
   );

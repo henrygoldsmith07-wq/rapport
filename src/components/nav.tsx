@@ -3,24 +3,32 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { BarChart3, CalendarCheck, ClipboardCheck, MessageCircle, Network, Sparkles } from "lucide-react";
+import { BarChart3, CalendarCheck, MessageCircle, Sparkles } from "lucide-react";
 
 // ---------------------------------------------------------------------------
-// Primary navigation: the evidence workspace is a first-class destination so
-// review work does not disappear inside settings.
+// Primary navigation: the core loop and nothing else.
 //
-// On mobile it is a bottom bar with targets comfortably above the 44px minimum;
-// on desktop it becomes a sidebar. Both render from the same list so they never
-// drift apart, and the current page is marked with aria-current rather than
-// colour alone.
+// Four destinations, matching the four things a person actually does here:
+// see what matters today, practise it, check whether it is transferring, and
+// get unstuck. That is the whole product.
+//
+// Skills stays reachable from Today, from Progress and from Coach, because it
+// is a way of looking at training rather than a separate job to do. The
+// Evidence Lab is research tooling — human-labelled corpora, inter-rater
+// reliability, adjudication — and it now lives under Settings → Advanced. It
+// is not deleted, and every entry point still works; it is simply no longer
+// pretending to be something a person needs on a Tuesday.
+//
+// On mobile it is a bottom bar with targets comfortably above the 44px
+// minimum; on desktop it becomes a sidebar. Both render from the same list so
+// they cannot drift apart, and the current page is marked with aria-current
+// rather than colour alone.
 // ---------------------------------------------------------------------------
 
 const ITEMS = [
   { href: "/", label: "Today", icon: CalendarCheck },
   { href: "/practise", label: "Practise", icon: Sparkles },
-  { href: "/skills", label: "Skills", icon: Network },
   { href: "/progress", label: "Progress", icon: BarChart3 },
-  { href: "/evidence", label: "Evidence", icon: ClipboardCheck },
   { href: "/coach", label: "Coach", icon: MessageCircle },
 ];
 
@@ -62,6 +70,17 @@ export function Nav() {
             );
           })}
         </ul>
+        {/* Secondary: views onto training rather than parts of the loop. */}
+        <nav aria-label="Secondary" className="mb-3 border-t pt-3" style={{ borderColor: "var(--border)" }}>
+          <Link
+            href="/skills"
+            aria-current={pathname.startsWith("/skills") ? "page" : undefined}
+            className="rounded-[10px] px-3 py-2 text-sm"
+            style={{ color: pathname.startsWith("/skills") ? "var(--accent)" : "var(--text-faint)" }}
+          >
+            All skills
+          </Link>
+        </nav>
         <Link
           href="/settings"
           aria-current={pathname.startsWith("/settings") ? "page" : undefined}

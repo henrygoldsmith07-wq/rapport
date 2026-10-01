@@ -7,7 +7,7 @@ import { useStore } from "@/state/store";
 import { getSkill } from "@/domain/skills";
 import { estimatedMinutes, homeSummary } from "@/domain/session";
 import { consistency } from "@/domain/progress";
-import { streakMessage } from "@/domain/gamification";
+import { IndependenceSummary } from "@/components/independence-summary";
 import { stateFor } from "@/domain/mastery";
 import { activeChallengeAttempt, challengeReminder } from "@/domain/training";
 import { behaviourLabel } from "@/domain/behaviours";
@@ -75,6 +75,7 @@ const [assigning, setAssigning] = useState(false);
     .filter((step) => !step.completedAt)
     .reduce((sum, step) => sum + step.estimatedMinutes, 0);
   const streak = consistency(store.events, new Date().toISOString(), 28, store.user?.timezoneOffsetMinutes ?? 0);
+  const independence = store.independence;
 
   const startChallenge = async () => {
     // Double-click guard: `openAttempt` is stale inside the second closure, so
@@ -91,10 +92,16 @@ const [assigning, setAssigning] = useState(false);
 
   return (
     <>
+      {/* No streak in the headline. The chain is a property of the calendar, not
+          of the person's life, and leading with it rewards opening the app on a
+          day when nothing is worth practising. It appears once, quietly, at the
+          bottom. */}
       <PageHeader
         title="Today"
-        subtitle={`${remainingMinutes === estimatedMinutes(todayPlan.session) ? `${remainingMinutes} min practice` : `${remainingMinutes} min left`} · ${todayPlan.challenge ? "1 real-world mission" : "no mission today"}${streak.currentStreak > 0 ? ` · ${streak.currentStreak}-day streak` : ""}`}
+        subtitle={`${remainingMinutes === estimatedMinutes(todayPlan.session) ? `${remainingMinutes} min practice` : `${remainingMinutes} min left`} · ${todayPlan.challenge ? "1 real-world mission" : "no mission today"}`}
       />
+
+      <IndependenceSummary assessment={independence} variant="compact" />
 
       {/* Stage 1 — LEARN */}
       <Card className="rise">
@@ -251,8 +258,19 @@ const [assigning, setAssigning] = useState(false);
         </div>
       ) : null}
 
+      {/* Neutral, secondary, and pointed at outcomes rather than attendance. */}
       <p className="mt-6 text-center text-xs" style={{ color: "var(--text-faint)" }}>
-        {streakMessage(streak.currentStreak, streak.activeDays)}
+        {independence.next.length > 0 ? (
+          <>Next: {independence.next.find((item) => !item.met)?.statement ?? independence.next[0]?.statement ?? "keep using these in real conversations."}</>
+        ) : (
+          <>Nothing further is needed here. Use the skills and check back later.</>
+        )}
+      </p>
+      <p className="mt-2 text-center text-[11px]" style={{ color: "var(--text-faint)" }}>
+        {streak.activeDays > 0
+          ? `${streak.activeDays} day${streak.activeDays === 1 ? "" : "s"} of practice in the last four weeks.`
+          : "No practice logged yet."}{" "}
+        Training more than this does not speed anything up.
       </p>
     </>
   );
