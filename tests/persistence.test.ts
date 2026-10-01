@@ -87,6 +87,68 @@ describe("repository", () => {
     expect(() => JSON.stringify(exported)).not.toThrow();
   });
 
+  it("exports retention metadata and tombstones in their correct fields", async () => {
+    const learnedRetention = {
+      halfLives: { "conv.follow-up": 21 },
+      pooled: 18,
+      fittedAt: "2026-03-20T08:00:00.000Z",
+    };
+    await repo.putMeta("learnedRetention.v1", learnedRetention);
+    await repo.put("reflections", {
+      id: "reflection.deleted",
+      userId: "local",
+      subject: { kind: "freeform" },
+      attempted: "yes",
+      difficulty: 2,
+      skillIds: [],
+      createdAt: NOW,
+    });
+    await repo.deleteReflection("reflection.deleted");
+
+    const exported = await repo.exportAll(NOW);
+
+    expect(exported.meta.learnedRetention).toEqual(learnedRetention);
+    expect(exported.tombstones).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ collection: "reflections", id: "reflection.deleted" }),
+      ]),
+    );
+  });
+
+  it("preserves local preference and retention metadata while merging a sparse remote payload", async () => {
+    const localPreference = {
+      ...(await repo.getPreference()),
+      retentionDays: 14,
+      updatedAt: "2026-03-20T08:30:00.000Z",
+    };
+    const localRetention = {
+      halfLives: { "conv.follow-up": 23 },
+      pooled: 20,
+      fittedAt: "2026-03-20T08:15:00.000Z",
+    };
+    await repo.savePreference(localPreference);
+    await repo.putMeta("learnedRetention.v1", localRetention);
+    const exported = await repo.exportAll(NOW);
+
+    await repo.mergeImport(
+      {
+        snapshot: {
+          ...exported.snapshot,
+          preference: {
+            ...localPreference,
+            retentionDays: 90,
+            updatedAt: "2026-03-19T08:30:00.000Z",
+          },
+        },
+        events: exported.events,
+      },
+      NOW,
+    );
+
+    expect((await repo.getPreference()).retentionDays).toBe(14);
+    expect(await repo.getLearnedRetentionMeta()).toEqual(localRetention);
+  });
+
   it("persists, exports and restores the human evidence workspace", async () => {
     const state = {
       ...emptyHumanEvidence(),
