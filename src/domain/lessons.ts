@@ -85,10 +85,14 @@ const SOURCE_SUPPORT: LessonSource = {
   strength: "moderate",
 };
 
+// Every source below is external literature Rapport cites, not evidence it has
+// collected. The strength rating is the strength of the published finding, not a
+// measurement taken from the person using the app.
 const SOURCE_PACE: LessonSource = {
-  citation: "Speech rate norms in conversational English (~140–160 wpm)",
-  claim: "Conversational speech typically runs around 140–160 words per minute; markedly faster speech reduces listener comprehension.",
-  strength: "moderate",
+  citation: "Communicative pacing practice, speech-and-language-therapy guidance",
+  claim:
+    "Deliberately slowing a habitually fast delivery tends to be experienced as easier to follow; the exact comfortable range varies by speaker and listener.",
+  strength: "practitioner-consensus",
 };
 
 function lesson(
@@ -116,7 +120,7 @@ export const LESSONS: Lesson[] = [
     practice:
       "Today, open once using only what is physically in front of you. No preparation, no cleverness. Notice that the reply arrives anyway.",
     commonMistake:
-      "Rehearsing an opener until the moment passes. The window for a situational remark is about ten seconds wide, and a rehearsed line usually arrives after it has closed.",
+      "Rehearsing an opener until the moment passes. The opening is usually short-lived, and a rehearsed line tends to arrive after it has closed.",
     realWorldApplication:
       "Shops, lifts, gym, kitchen at work, waiting for anything. These are low-stakes precisely because neither of you expected a conversation.",
     sources: [SOURCE_EXPOSURE, SOURCE_SPOTLIGHT, SOURCE_DEEP_TALK],
@@ -193,7 +197,7 @@ export const LESSONS: Lesson[] = [
   lesson("conv.silence", {
     title: "A pause is not a failure",
     concept:
-      "Two to three seconds of silence in conversation is normal and is usually experienced by the other person as thinking time. Let it sit, stay physically settled, and if you fill it, fill it with a question rather than an apology.",
+      "A short silence in conversation is normal, and the other person is generally using it as thinking time rather than waiting for you. Let it sit, stay physically settled, and if you fill it, fill it with a question rather than an apology.",
     whyItMatters:
       "Rushing to fill pauses produces the exact behaviour that makes conversations feel effortful — over-talking, abrupt topic changes, nervous filler. The pause itself was never the problem.",
     example:

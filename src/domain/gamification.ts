@@ -56,7 +56,10 @@ export const MILESTONES: MilestoneDefinition[] = [
   {
     key: "twenty-real-world",
     label: "Twenty real attempts",
-    description: "Twenty real-world attempts. This is where transfer usually starts showing up.",
+    // The original wording here claimed this is "where transfer usually starts
+    // showing up". Rapport has no corpus showing twenty is a threshold, and the
+    // milestone fires on a count alone. So it says what the count is and stops.
+    description: "Twenty real-world attempts. Whether these have transferred is a separate question, answered on Progress.",
     test: (c) => c.completedChallenges >= 20,
   },
   {

@@ -115,7 +115,7 @@ function confidenceVsMastery(input: InsightInput): Insight[] {
       possibleExplanation:
         divergence > 0
           ? "One explanation is that repetition has made the situation familiar before the specific behaviour has changed much — worth checking against a harder version."
-          : "One explanation is that the behaviour is now reliable but has not yet been done often enough in real settings to feel routine. That gap usually closes with real-world attempts rather than more rehearsal.",
+          : "One explanation is that the behaviour is now reliable but has not yet been done often enough in real settings to feel routine. That gap tends to close with real-world attempts rather than more rehearsal.",
       recommendedAction:
         divergence > 0
           ? `Try ${skill.name.toLowerCase()} one difficulty step up and see whether it holds.`

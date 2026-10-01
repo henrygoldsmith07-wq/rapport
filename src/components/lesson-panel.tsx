@@ -65,6 +65,12 @@ export function LessonPanel({ lesson, onDone }: { lesson: Lesson; onDone: () => 
               ))}
             </ul>
           ) : null}
+          {lesson.sources.length > 0 ? (
+            <p className="mt-3 text-[11px] leading-relaxed" style={{ color: "var(--text-faint)" }}>
+              These are published findings Rapport cites, not measurements taken from your sessions.
+              Rapport has not verified them, and its own scoring has not been checked against them either.
+            </p>
+          ) : null}
         </div>
       ) : (
         <p className="mt-5 text-[11px]" style={{ color: "var(--text-faint)" }}>

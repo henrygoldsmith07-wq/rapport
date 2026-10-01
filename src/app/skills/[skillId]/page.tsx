@@ -89,7 +89,7 @@ export default function SkillPage({ params }: { params: Promise<{ skillId: strin
         {state && Math.abs(gap) > 0.15 ? (
           <Hedged>
             {gap < 0
-              ? "You are doing this better than it feels. That gap usually closes with real attempts rather than more rehearsal."
+              ? "You are doing this better than it feels. Real attempts are what tend to close that gap, not more rehearsal."
               : "This feels more settled than the evidence shows so far — worth trying a harder version to check."}
           </Hedged>
         ) : null}

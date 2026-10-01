@@ -47,13 +47,13 @@ const RULES: Rule[] = [
   {
     patterns: [/conversations? (?:keep )?(?:dying|dies|dry up|drying|stall)/i, /run out of things to say/i, /don'?t know what to say next/i, /awkward silence/i],
     skillId: "conv.follow-up",
-    diagnosis: "Conversations that stall are usually a follow-up problem rather than a material problem — the next thing to say was in what they just said.",
+    diagnosis: "A stalled conversation is often a follow-up problem rather than a material one — the next thing to say may already be in what they said.",
     technique: "Listen → pick a detail → ask about that detail → relate if it fits → hand attention back.",
   },
   {
     patterns: [/don'?t know how to start/i, /can'?t start (?:a )?conversation/i, /approach(?:ing)? (?:people|someone)/i, /break the ice/i],
     skillId: "conv.start",
-    diagnosis: "Starting is usually blocked by the bar being set too high — you are searching for something interesting rather than something easy to answer.",
+    diagnosis: "Starting is often blocked by the bar being set too high — you may be searching for something interesting rather than something easy to answer.",
     technique: "Use the shared situation, keep it under ten words, and accept a boring opener.",
   },
   {
@@ -65,13 +65,13 @@ const RULES: Rule[] = [
   {
     patterns: [/talk too much/i, /dominat/i, /ramble|rambling/i],
     skillId: "conv.balance",
-    diagnosis: "Over-talking is usually a landing problem: turns have no ending, so they keep going.",
+    diagnosis: "Over-talking is often a landing problem: turns have no clear ending, so they keep going.",
     technique: "End longer turns with a question. It gives the turn a landing point.",
   },
   {
     patterns: [/can'?t say no/i, /always say yes/i, /people take advantage/i, /too agreeable/i],
     skillId: "asrt.no",
-    diagnosis: "Saying yes when you mean no is usually about the length of the run-up: the longer the preamble, the more negotiable the answer sounds.",
+    diagnosis: "Saying yes when you mean no often comes down to the length of the run-up: a longer preamble makes the answer sound more negotiable.",
     technique: "Decline in the first sentence, give at most one reason, stop.",
   },
   {
@@ -101,7 +101,7 @@ const RULES: Rule[] = [
   {
     patterns: [/make friends/i, /acquaintances? (?:but|never)/i, /people don'?t (?:invite|include) me/i],
     skillId: "rel.invitations",
-    diagnosis: "Friendships form from repeated meeting outside the default setting, which usually requires someone to make the specific proposal.",
+    diagnosis: "Friendships form through repeated meeting outside whatever setting you already meet in, which usually needs someone to make a specific proposal.",
     technique: "Specific activity, specific day, and make declining explicitly fine.",
   },
   {
@@ -137,7 +137,7 @@ const RULES: Rule[] = [
   {
     patterns: [/eye contact/i],
     skillId: "nv.eye-contact",
-    diagnosis: "People told to make more eye contact usually over-correct into a stare, which reads as intensity.",
+    diagnosis: "Told to make more eye contact, people often over-correct into a stare, which can read as intensity.",
     technique: "Look while they speak, break away while thinking, return at the end of your turn.",
   },
   {
