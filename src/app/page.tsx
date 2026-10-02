@@ -112,7 +112,7 @@ const [assigning, setAssigning] = useState(false);
           {state && state.attemptCount > 0 ? <Badge>{stateFor(state.mastery)}</Badge> : <Badge>New</Badge>}
         </div>
         <p className="mt-3 text-xs font-medium uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
-          Today's focus
+          {"Today's focus"}
         </p>
         <h2 className="mt-1 text-xl font-semibold tracking-tight">{summary.practising}</h2>
         <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
