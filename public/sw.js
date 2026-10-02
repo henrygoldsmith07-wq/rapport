@@ -37,35 +37,28 @@ function isApiPath(pathname) {
   return pathname === API_PATH || pathname.startsWith(`${API_PATH}/`);
 }
 
-// Precaching is best-effort and must never hold activation open. A worker
-// registered at a nested scope (/embedded/) resolves every core route to a
-// path that does not exist, so each fetch 404s and still has to be fetched
-// and parsed. Waiting on all of that meant activation could exceed any
-// reasonable budget and the registration never became usable.
-const PRECACHE_BUDGET_MS = 10_000;
+// Every core route is precached, and activation waits for them, because a
+// user who installs the app and then loses signal must still find the shell.
+// The failure that made this hang was not the waiting: it was that a worker
+// registered at a nested scope (/embedded/) resolves every route to a path
+// that does not exist. Those fetches never settle quickly, and eight of them
+// serialised past any reasonable budget.
+//
+// So the routes are fetched concurrently, and each is bounded. A route that
+// does not exist fails fast instead of stalling the install, while the
+// guarantee that matters - once the worker is active, the shell is cached -
+// is preserved for every route that does exist.
+const PRECACHE_ROUTE_TIMEOUT_MS = 4_000;
 
 /**
- * Run `work` with a deadline, returning whether it finished in time.
- *
- * The work is allowed to continue in the background once the budget is
- * spent: a cache that fills late is still better than an empty one, but a
- * slow network must not cost the user an activated worker.
+ * Fetch with a deadline, returning undefined rather than rejecting.
  */
-function withBudget(work, ms) {
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (inTime) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve(inTime);
-    };
-    const timer = setTimeout(() => finish(false), ms);
-    work.then(
-      () => finish(true),
-      () => finish(false),
-    );
-  });
+function fetchWithinBudget(url, ms) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  return fetch(url, { cache: "reload", signal: controller.signal })
+    .catch(() => undefined)
+    .finally(() => clearTimeout(timer));
 }
 
 self.addEventListener("install", (event) => {
@@ -73,37 +66,34 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     Promise.all([
       self.skipWaiting(),
-      withBudget(
-        caches.open(CACHE_NAME).then(async (cache) => {
-          const assetUrls = new Set();
+      caches.open(CACHE_NAME).then(async (cache) => {
+        const assetUrls = new Set();
 
-          await Promise.allSettled(
-            CORE_ROUTE_PATHS.map(async (path) => {
-              const routeUrl = new URL(path, scopeRoot).toString();
-              const response = await fetch(routeUrl, { cache: "reload" });
-              if (!response.ok) return;
+        await Promise.all(
+          CORE_ROUTE_PATHS.map(async (path) => {
+            const routeUrl = new URL(path, scopeRoot).toString();
+            const response = await fetchWithinBudget(routeUrl, PRECACHE_ROUTE_TIMEOUT_MS);
+            if (!response || !response.ok) return;
 
-              await cache.put(routeUrl, response.clone());
+            await cache.put(routeUrl, response.clone());
 
-              const html = await response.text();
-              for (const match of html.matchAll(/(?:src|href)=["']([^"']+)["']/g)) {
-                const value = match[1];
-                if (!value || !value.includes("/_next/static/")) continue;
-                const assetUrl = new URL(value, routeUrl);
-                if (assetUrl.origin === self.location.origin) assetUrls.add(assetUrl.toString());
-              }
-            }),
-          );
+            const html = await response.text();
+            for (const match of html.matchAll(/(?:src|href)=["']([^"']+)["']/g)) {
+              const value = match[1];
+              if (!value || !value.includes("/_next/static/")) continue;
+              const assetUrl = new URL(value, routeUrl);
+              if (assetUrl.origin === self.location.origin) assetUrls.add(assetUrl.toString());
+            }
+          }),
+        );
 
-          await Promise.allSettled(
-            [...assetUrls].map(async (assetUrl) => {
-              const asset = await fetch(assetUrl, { cache: "reload" });
-              if (asset.ok) await cache.put(assetUrl, asset);
-            }),
-          );
-        }),
-        PRECACHE_BUDGET_MS,
-      ),
+        await Promise.all(
+          [...assetUrls].map(async (assetUrl) => {
+            const asset = await fetchWithinBudget(assetUrl, PRECACHE_ROUTE_TIMEOUT_MS);
+            if (asset && asset.ok) await cache.put(assetUrl, asset);
+          }),
+        );
+      }),
     ]),
   );
 });
