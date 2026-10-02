@@ -190,6 +190,7 @@ export default function ProgressPage() {
 function TransferTab() {
   const store = useStore();
   const { independence, transfer } = store;
+  const counts = countActivity(store.events);
 
   return (
     <div className="space-y-4">
@@ -202,7 +203,11 @@ function TransferTab() {
           conversation on a <em>different</em> scenario — so the change is not memory of the first one.
         </p>
 
-        <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
+        <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
+          {/* The denominator comes first: how many were tried, before any of the
+              stricter counts beside it. Without it the two numbers below look like
+              a rate with no visible population. */}
+          <Stat label="Real-world attempts" value={counts.challengesAttempted} />
           <Stat label="Missions landed" value={transfer.landings} hint="done, and not rated hard" />
           <Stat label="Loops closed" value={transfer.closedLoops} hint="practise → mission → new practise" />
           <Stat label="Checked by a person" value={transfer.validatedLoops} hint="human raters: none" />
