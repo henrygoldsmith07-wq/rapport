@@ -177,6 +177,41 @@ export default function CoachPage() {
             </Hedged>
           ) : null}
 
+          {/* The route, made explicit: problem → skill → principle → a tiny
+              rehearsal → one real-world mission. The coach does not stop at an
+              explanation; it lands in training. */}
+          <section className="mt-5 border-t pt-4" style={{ borderColor: "var(--border)" }}>
+            <h2 className="text-sm font-semibold">From this to a real conversation</h2>
+            <ol className="mt-2 space-y-1.5">
+              {[
+                "Your problem, restated as a skill",
+                "The principle behind the technique",
+                "A two-minute rehearsal",
+                "One specific real-world mission",
+                "A follow-up, so it counts as evidence",
+              ].map((step, index) => (
+                <li key={step} className="flex gap-2 text-sm" style={{ color: "var(--text-muted)" }}>
+                  <span className="tabular-nums" style={{ color: "var(--text-faint)" }}>{index + 1}.</span>
+                  {step}
+                </li>
+              ))}
+            </ol>
+            <div className="mt-3">
+              <Button
+                variant="secondary"
+                onClick={async () => {
+                  await store.setFocus(routing.skillId);
+                  await store.assignChallenge(routing.skillId);
+                }}
+              >
+                Make this my training path
+              </Button>
+              <p className="mt-2 text-xs" style={{ color: "var(--text-faint)" }}>
+                Today rebuilds around this skill and mission. You can change either at any time.
+              </p>
+            </div>
+          </section>
+
           <div className="mt-5 flex flex-wrap gap-2">
             {routing.practiceScenario ? (
               <Link href={`/practise/${encodeURIComponent(routing.practiceScenario.id)}`}>

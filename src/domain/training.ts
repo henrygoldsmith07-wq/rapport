@@ -3,6 +3,7 @@ import { nextDifficulty, suggestedAssistLevel } from "./recommender";
 import { atDifficulty, scenariosForSkill } from "./scenarios";
 import { getSkill, unmetPrerequisites } from "./skills";
 import { exerciseFor } from "./evaluation";
+import { missionEvidenceTier, tierAtLeast, type MissionRecord } from "./real-world-mission";
 import type {
   AssistLevel,
   BehaviourKey,
@@ -421,6 +422,125 @@ export function challengeReminder(
     due: true,
     label: "Real-world challenge ready",
     detail: attempt.reminderAt && attempt.reminderAt > now ? `Reminder set for ${formatDate(attempt.reminderAt)}.` : "Try it when a natural opportunity appears.",
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Support fading — the app deliberately working itself out of the picture.
+//
+// When the evidence says a behaviour is stable, another simulation is the
+// wrong prescription: it adds comfort with the app rather than evidence about
+// the world. So the plan steps down in a fixed order — stop recommending
+// repeated simulations, drop hints, reduce training frequency, replace
+// training with occasional real-world tests — and eventually says plainly
+// that there is nothing to practise this week.
+// ---------------------------------------------------------------------------
+
+export interface FadingPlan {
+  /** True when the honest recommendation is to not train this today. */
+  skipTraining: boolean;
+  /** Whether another simulation is worth the time. */
+  simulate: boolean;
+  /** Hint density once practice does happen. */
+  assistLevel: AssistLevel;
+  headline: string;
+  detail: string;
+  /** The real-world test that replaces training, when one is worth running. */
+  nextTest: string | null;
+  /** The counted evidence behind the recommendation. */
+  evidence: string[];
+}
+
+const STABLE_MASTERY = 0.7;
+const STABLE_UNCERTAINTY = 0.18;
+const STABLE_SUCCESS_EVIDENCE = 3;
+/** Landings in this many different rooms mean "travels" rather than "worked once". */
+const TRAVELS_IN_CONTEXTS = 3;
+
+export function supportFadingPlan(input: {
+  skillId: Id;
+  skillName: string;
+  state: UserSkillState | undefined;
+  missions: MissionRecord[];
+}): FadingPlan {
+  const { state, skillName } = input;
+  const missions = input.missions.filter((mission) => mission.skillId === input.skillId);
+  const landed = missions.filter((mission) => tierAtLeast(missionEvidenceTier(mission), "landing"));
+  const unprompted = missions.filter((mission) => {
+    const tier = missionEvidenceTier(mission);
+    return tier === "spontaneous" || tier === "retained";
+  });
+  const rooms = new Set(
+    landed.map((mission) => mission.situationId ?? mission.attemptId).filter(Boolean),
+  );
+
+  const solid =
+    state !== undefined &&
+    state.mastery >= STABLE_MASTERY &&
+    state.masteryUncertainty <= STABLE_UNCERTAINTY &&
+    state.successEvidence >= STABLE_SUCCESS_EVIDENCE;
+  const stable = solid && landed.length >= 1;
+  const travels = stable && rooms.size >= TRAVELS_IN_CONTEXTS;
+  const spontaneous = stable && unprompted.length >= 1;
+
+  const evidence: string[] = [
+    `${skillName}: ${solid ? "holding reliably in rehearsal" : "still building reliable repetitions"}.`,
+  ];
+  evidence.push(
+    landed.length > 0
+      ? `Landed in real life ${landed.length} time${landed.length === 1 ? "" : "s"} (your own report).`
+      : "No real-world landing recorded yet.",
+  );
+  if (unprompted.length > 0) {
+    evidence.push(
+      `Used without a prompt ${unprompted.length} time${unprompted.length === 1 ? "" : "s"}, confirmed at a later check-in.`,
+    );
+  }
+
+  if (spontaneous) {
+    return {
+      skipTraining: true,
+      simulate: false,
+      assistLevel: "none",
+      headline: "This behaviour appears stable. Do not practise it again this week.",
+      detail:
+        "You have used it without prompting, on your own report. The next useful test is whether it still holds without practice — not another round of training.",
+      nextTest: `The next useful test for ${skillName.toLowerCase()} is whether it still holds without practice. Watch for the situation; do not drill it.`,
+      evidence,
+    };
+  }
+  if (travels) {
+    return {
+      skipTraining: true,
+      simulate: false,
+      assistLevel: "none",
+      headline: `You have used this successfully in ${rooms.size} different settings. The next useful test is whether it still holds without practice.`,
+      detail:
+        "Repeated simulation would add comfort with the app rather than evidence about the behaviour. Keep it in your week, outside Rapport.",
+      nextTest: `Use ${skillName.toLowerCase()} somewhere new when it comes up naturally this week.`,
+      evidence,
+    };
+  }
+  if (stable) {
+    return {
+      skipTraining: false,
+      simulate: false,
+      assistLevel: "none",
+      headline: "This looks solid — repeated simulation would add little now.",
+      detail:
+        "The behaviour holds in rehearsal and has landed in real life at least once. Training from here is occasional real-world tests, not more practice conversations.",
+      nextTest: `Try ${skillName.toLowerCase()} in one more situation it has not been seen in yet.`,
+      evidence,
+    };
+  }
+  return {
+    skipTraining: false,
+    simulate: true,
+    assistLevel: "full",
+    headline: "",
+    detail: "",
+    nextTest: null,
+    evidence,
   };
 }
 

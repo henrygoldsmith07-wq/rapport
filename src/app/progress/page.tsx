@@ -21,21 +21,24 @@ import { useNow } from "@/state/clock";
 //
 //     Am I handling real situations better, with less help from Rapport?
 //
-// So the default tab is that question, answered with real-world missions,
-// closed transfer loops, how hard things feel, and how far the skills have held
-// without the app. App usage is demoted to a single quiet tab at the back,
-// because a session count is not progress and presenting it as the headline is
-// how this product would quietly turn into a productivity tracker.
+// So the default view is that question, answered in six plain blocks: what you
+// are working on, what has been tried in real life, whether it is getting
+// easier, whether the app is helping less, what is holding without the app, and
+// the single most useful thing to try next.
+//
+// The machinery — evidence ledgers, loop methodology, the judged-skill list —
+// is all still here, behind "Why does Rapport think this?". Nothing is deleted;
+// nobody has to read it.
 //
 // There is no overall score anywhere on this page. There never will be.
 // ---------------------------------------------------------------------------
 
-const TABS = ["Transfer", "Skills", "Activity", "Insights", "Review", "Experiments"] as const;
+const TABS = ["Real situations", "Skills", "Activity", "Insights", "Review", "Experiments"] as const;
 type Tab = (typeof TABS)[number];
 
 export default function ProgressPage() {
   const store = useStore();
-  const [tab, setTab] = useState<Tab>("Transfer");
+  const [tab, setTab] = useState<Tab>("Real situations");
   const now = useNow();
 
   const hourBucket = useMemo(() => now.slice(0, 13), [now]);
@@ -86,7 +89,7 @@ export default function ProgressPage() {
         ))}
       </div>
 
-      {tab === "Transfer" ? <TransferTab /> : null}
+      {tab === "Real situations" ? <RealSituationsTab /> : null}
       {tab === "Skills" ? (
         <div className="space-y-4">
           {progress.length === 0 ? (
@@ -142,7 +145,7 @@ export default function ProgressPage() {
           {store.insights.length === 0 ? (
             <EmptyState
               title="No patterns yet"
-              body="Insights appear once there is enough data to compare. Nothing is generated from two or three sessions — that would be noise with a confident sentence attached."
+              body="There isn't enough evidence to identify a pattern yet. Two more real attempts in different situations would be more useful than extra simulations."
             />
           ) : (
             store.insights.map((insight) => (
@@ -175,7 +178,7 @@ export default function ProgressPage() {
       {tab === "Review" ? <ReviewTab /> : null}
       {tab === "Experiments" ? <Experiments /> : null}
 
-      {tab !== "Transfer" ? (
+      {tab !== "Real situations" ? (
         <div className="mt-8 border-t pt-4" style={{ borderColor: "var(--border)" }}>
           <EvidenceLedger profiles={evidenceLedger} />
         </div>
@@ -186,36 +189,59 @@ export default function ProgressPage() {
 
 /**
  * The headline tab: real situations, measured without the app.
+ *
+ * Six blocks, in the order the question needs them. Everything technical sits
+ * behind "Why does Rapport think this?" at the bottom.
  */
-function TransferTab() {
+function RealSituationsTab() {
   const store = useStore();
-  const { independence, transfer } = store;
+  const { independence, transfer, todayPlan } = store;
   const counts = countActivity(store.events);
+  const focusSkillId = todayPlan?.session.focusSkillId;
+  const focusSkill = focusSkillId ? getSkill(focusSkillId) : undefined;
+  const trends = difficultyTrends(store.attempts).filter((trend) => trend.statement);
+  const evidenceLedger = buildEvidenceLedger({
+    evaluations: store.evaluations,
+    simulations: store.simulations,
+    attempts: store.attempts,
+    states: store.states,
+  });
 
   return (
     <div className="space-y-4">
       <IndependenceSummary assessment={independence} />
 
+      {/* 1 · Current focus */}
       <Card as="section">
-        <h2 className="text-base font-semibold">Real-world transfer</h2>
+        <h2 className="text-base font-semibold">What you are working on</h2>
+        <p className="mt-1.5 text-[15px] font-medium">{focusSkill?.name ?? "Nothing in particular yet"}</p>
+        <p className="mt-1 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+          {todayPlan?.session.focusReason ?? "Set a goal or pick a skill and the day builds itself around it."}
+        </p>
+      </Card>
+
+      {/* 2 · Real-world evidence */}
+      <Card as="section">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-base font-semibold">Tried in real life</h2>
+          <Badge tone="neutral">Based on your own report</Badge>
+        </div>
         <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
-          A transfer loop needs all three: a practice conversation, a real mission, and a later practice
-          conversation on a <em>different</em> scenario — so the change is not memory of the first one.
+          Attempts, where it has landed, and how many different parts of your life it has been tried in.
         </p>
 
         <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
-          {/* The denominator comes first: how many were tried, before any of the
-              stricter counts beside it. Without it the two numbers below look like
-              a rate with no visible population. */}
           <Stat label="Real-world attempts" value={counts.challengesAttempted} />
           <Stat label="Missions landed" value={transfer.landings} hint="done, and not rated hard" />
-          <Stat label="Loops closed" value={transfer.closedLoops} hint="practise → mission → new practise" />
+          <Stat label="Used unprompted" value={countUnprompted(independence)} hint="confirmed at a later check-in" />
           <Stat label="Checked by a person" value={transfer.validatedLoops} hint="human raters: none" />
         </dl>
 
         <p className="mt-4 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
           {transfer.note}
         </p>
+
+        <BehaviourRows />
 
         {/* The honesty note is part of the measurement, not a footnote to it. */}
         <p
@@ -224,17 +250,35 @@ function TransferTab() {
         >
           <Info size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
           <span>
-            Rapport&rsquo;s own scoring has never been checked against a person&rsquo;s judgement of a real
-            conversation. The numbers above are the app measuring itself.
+            Every number on this card is your own recollection or Rapport&rsquo;s own scoring. No person has
+            checked this result. That is weaker evidence than an observer&rsquo;s would be, and it is labelled
+            accordingly throughout.
           </span>
         </p>
       </Card>
 
+      {/* 3 · Getting easier? */}
       <Card as="section">
-        <h2 className="text-base font-semibold">Needing Rapport less</h2>
+        <h2 className="text-base font-semibold">Getting easier?</h2>
         <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
-          The hint level drops as evidence builds. This is the app&rsquo;s own assist setting on your recent
-          practice conversations.
+          Whether the same situations are feeling less effortful — from your own 1–5 ratings after each real
+          attempt, not inferred.
+        </p>
+        {trends.length > 0 ? (
+          <Evidence items={trends.map((trend) => trend.statement as string)} />
+        ) : (
+          <p className="mt-3 text-sm" style={{ color: "var(--text-faint)" }}>
+            Not enough real attempts yet to see a trend. Two attempts in different situations would start one.
+          </p>
+        )}
+      </Card>
+
+      {/* 4 · Less support */}
+      <Card as="section">
+        <h2 className="text-base font-semibold">Less help from Rapport</h2>
+        <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
+          Hints and rehearsal reduce themselves as the evidence builds. This is the app&rsquo;s own assist
+          setting on your recent practice conversations.
         </p>
         {independence.assistance.reliable ? (
           <div className="mt-4">
@@ -252,18 +296,29 @@ function TransferTab() {
           </div>
         ) : (
           <p className="mt-3 text-sm" style={{ color: "var(--text-faint)" }}>
-            Not enough practice conversations yet to say anything about hints.
+            Not enough practice conversations yet to say anything about hints. Rapport isn&rsquo;t sure yet.
           </p>
         )}
+        {todayPlan?.fading && todayPlan.fading.headline ? (
+          <p className="mt-4 text-sm leading-relaxed">
+            <span className="font-medium">{todayPlan.fading.headline}</span>{" "}
+            <span style={{ color: "var(--text-muted)" }}>{todayPlan.fading.detail}</span>
+          </p>
+        ) : null}
+      </Card>
+
+      {/* 5 · Holding without Rapport */}
+      <Card as="section">
+        <h2 className="flex items-center gap-1.5 text-base font-semibold">
+          {independence.selfSustaining.length > 0 ? (
+            <Check size={15} aria-hidden="true" style={{ color: "var(--accent)" }} />
+          ) : null}
+          Holding without Rapport
+        </h2>
         {independence.selfSustaining.length > 0 ? (
-          <div className="mt-4 border-t pt-4" style={{ borderColor: "var(--border)" }}>
-            <h3 className="flex items-center gap-1.5 text-sm font-semibold">
-              <Check size={14} aria-hidden="true" style={{ color: "var(--accent)" }} />
-              Holding without app practice
-            </h3>
+          <>
             <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
-              These went {independence.selfSustaining.length > 1 ? "weeks" : "a stretch"} without opening
-              Rapport and are still solid.
+              Still holding after {Math.round(56 / 7)} weeks without practising them here.
             </p>
             <ul className="mt-2 space-y-1">
               {independence.selfSustaining.map((skillId) => (
@@ -272,83 +327,139 @@ function TransferTab() {
                 </li>
               ))}
             </ul>
-          </div>
-        ) : null}
+          </>
+        ) : (
+          <p className="mt-2 text-sm" style={{ color: "var(--text-faint)" }}>
+            Nothing has survived a long gap yet. That is the last thing on this list to appear, and it only
+            appears when it is true — a behaviour needs weeks without practice before it can show this.
+          </p>
+        )}
       </Card>
 
-      <SituationalPanel />
+      {/* 6 · Next test */}
+      <NextTestCard />
 
-      <TrainedSetPanel assessment={independence} />
+      {/* The machinery, available and out of the way. */}
+      <details className="rounded-[12px] border px-4 py-3" style={{ borderColor: "var(--border)" }}>
+        <summary className="cursor-pointer text-sm font-medium">Why does Rapport think this?</summary>
+        <p className="mt-2 text-xs leading-relaxed" style={{ color: "var(--text-faint)" }}>
+          The stages above are summaries of stored evidence, not scores. These are the exact quantities behind
+          them. Rapport&rsquo;s own scoring has never been checked against a person&rsquo;s judgement of a real
+          conversation — the numbers here are the app measuring itself.
+        </p>
+        <div className="mt-3">
+          <EvidenceLedger profiles={evidenceLedger} />
+        </div>
+        <div className="mt-4 border-t pt-4" style={{ borderColor: "var(--border)" }}>
+          <TrainedSetPanel assessment={independence} />
+        </div>
+      </details>
     </div>
   );
 }
 
+function countUnprompted(independence: { evidence: { label: string; value: string }[] }): number {
+  const line = independence.evidence.find((item) => item.label === "Used without prompting");
+  const parsed = line ? Number.parseInt(line.value, 10) : 0;
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
 /**
- * Where each behaviour actually holds.
+ * The behaviour × context map: where each behaviour actually holds.
  *
- * Everything here comes from the user's own check-ins, and the panel says so in
- * the same weight as the numbers. That is the point: this is the only place in
- * the product where the claim "it transferred" comes from the person who was
- * actually in the conversation, and it would be dishonest to present that
- * quietly next to the app's own measurements.
+ * Everything here is the user's own report, and every row says so. This is the
+ * only place in the product where the claim "it transferred" comes from the
+ * person who was actually in the conversation.
  */
-function SituationalPanel() {
-  const { situational, situationMap, bridge } = useStore();
+function BehaviourRows() {
+  const { behaviourMap } = useStore();
+
+  const rows = behaviourMap.filter((row) =>
+    row.contexts.some((context) => context.status !== "not-tested"),
+  );
+  const untestedRows = behaviourMap.filter((row) =>
+    row.contexts.every((context) => context.status === "not-tested"),
+  );
+
+  return (
+    <div className="mt-5 border-t pt-4" style={{ borderColor: "var(--border)" }}>
+      <h3 className="text-sm font-semibold">Where it holds</h3>
+      {rows.length === 0 ? (
+        <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+          You haven&rsquo;t tried a skill outside Rapport yet. Try one small real-world mission — the map fills
+          from what you report back, and it is the difference between &ldquo;worked once&rdquo; and &ldquo;works
+          in my life&rdquo;.
+        </p>
+      ) : (
+        <ul className="mt-3 space-y-3">
+          {rows.map((row) => (
+            <li key={row.behaviour}>
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <span className="text-sm font-medium capitalize">{row.label}</span>
+                <span className="text-xs" style={{ color: "var(--text-faint)" }}>{row.summary}</span>
+              </div>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {row.contexts.map((context) => (
+                  <span
+                    key={context.situationId}
+                    className="rounded-full px-2.5 py-1 text-xs"
+                    style={{
+                      background: context.status === "holding" ? "var(--accent-soft)" : "var(--surface-sunken)",
+                      color: context.status === "holding" ? "var(--accent)" : "var(--text-muted)",
+                    }}
+                    title={`${context.detail} — ${context.provenanceLabel}`}
+                  >
+                    {context.label}: {context.statusLabel.toLowerCase()}
+                  </span>
+                ))}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {untestedRows.length > 0 ? (
+        <p className="mt-3 text-xs leading-relaxed" style={{ color: "var(--text-faint)" }}>
+          {untestedRows.length} behaviour{untestedRows.length === 1 ? "" : "s"} not tried outside Rapport yet —
+          that is what the next missions are for.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** The single most useful situation to try next. */
+function NextTestCard() {
+  const store = useStore();
+  const { bridge, missionCheckIns, todayPlan } = store;
+  const plan = todayPlan?.missionPlan ?? null;
 
   return (
     <Card as="section">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-base font-semibold">Where it holds</h2>
-        <Badge tone="neutral">Self-reported</Badge>
-      </div>
-      <p className="mt-1.5 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
-        After a real mission you answer three questions: did the moment come up, did you try it, and did
-        the conversation keep going. Nobody else was in the room, so this is your recollection — which is
-        as fallible as anyone&rsquo;s, and worth less than an observer&rsquo;s would be.
-      </p>
-
-      <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <Stat label="Check-ins" value={situational.checkinCount} hint="filed" />
-        <Stat label="Opportunities" value={situational.opportunityCount} hint="the moment arose" />
-        <Stat label="Held" value={situational.heldCount} hint="tried and continued" />
-        <Stat
-          label="Held rate"
-          value={situational.holdRate === null ? 0 : Math.round(situational.holdRate * 100)}
-          hint={situational.holdRate === null ? "not enough yet" : "percent of opportunities"}
-        />
-      </dl>
-
-      <ul className="mt-5 space-y-3">
-        {situationMap.map((item) => (
-          <li key={item.situation.id} className="border-t pt-3" style={{ borderColor: "var(--border)" }}>
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <span className="text-sm font-medium">{item.situation.label}</span>
-              <span className="text-xs" style={{ color: "var(--text-maint)" }}>
-                {item.statusLabel}
-              </span>
-            </div>
-            <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
-              {item.detail}
-            </p>
-          </li>
-        ))}
-      </ul>
-
+      <h2 className="text-base font-semibold">The next useful test</h2>
       {bridge ? (
-        <div className="mt-5 border-t pt-4" style={{ borderColor: "var(--border)" }}>
-          <h3 className="text-sm font-semibold">Worth trying next</h3>
-          <p className="mt-1.5 text-sm font-medium">{bridge.situation.label}</p>
+        <>
+          <p className="mt-2 text-sm font-medium">{bridge.situation.label}</p>
           <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>{bridge.reason}</p>
           <p className="mt-2 text-xs leading-relaxed" style={{ color: "var(--text-faint)" }}>
             {bridge.situation.mission}
           </p>
-        </div>
+        </>
+      ) : plan ? (
+        <>
+          <p className="mt-2 text-sm font-medium">{plan.situation.label}</p>
+          <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>{plan.reason}</p>
+        </>
+      ) : (
+        <p className="mt-2 text-sm" style={{ color: "var(--text-muted)" }}>
+          One small real-world mission is the next useful thing — it is what turns practice into evidence.
+        </p>
+      )}
+      {missionCheckIns.length > 0 ? (
+        <p className="mt-3 text-sm">
+          <span className="font-medium">{missionCheckIns.length} follow-up{missionCheckIns.length === 1 ? "" : "s"} waiting on Today.</span>{" "}
+          <span style={{ color: "var(--text-muted)" }}>They are how one good attempt turns into evidence that it stuck.</span>
+        </p>
       ) : null}
-
-      <div className="mt-5 border-t pt-4" style={{ borderColor: "var(--border)" }}>
-        <h3 className="text-sm font-semibold">{situational.modeLabel}</h3>
-        <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>{situational.modeDetail}</p>
-      </div>
     </Card>
   );
 }

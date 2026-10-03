@@ -296,6 +296,12 @@ export function planTurn(
   else if (roll < asksBack + volunteering && unusedFacts.length > 0) intent = "volunteer";
   else if (roll < asksBack + volunteering + profile.disruption * hardness) intent = "change-topic";
   else if (memory.engagement < 0.35) intent = "deflect";
+  // Real people are occasionally flat, distracted or abrupt for no reason at
+  // all. A character who is always cooperative is a coach in disguise — so
+  // even a conversation going well gets the odd weak answer and the odd
+  // un-bridged change of subject.
+  else if (roll > 0.93) intent = "deflect";
+  else if (roll > 0.88) intent = "change-topic";
   else if (profile.replyLength > 24) intent = "answer-with-detail";
   else intent = "answer-short";
 

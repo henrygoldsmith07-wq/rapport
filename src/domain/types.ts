@@ -11,6 +11,8 @@
 //     improves, history is recomputed rather than lost.
 // ---------------------------------------------------------------------------
 
+import type { MissionRecord } from "./real-world-mission";
+
 export type Id = string;
 /** YYYY-MM-DD in the user's local timezone. */
 export type IsoDate = string;
@@ -668,5 +670,10 @@ export interface Snapshot {
   generatedExercises: Exercise[];
   generatedChallenges: Challenge[];
   savedScenarios: SimulationScenario[];
+  /**
+   * The real-world mission lifecycle — the canonical record of what happened
+   * outside the app. See real-world-mission.ts.
+   */
+  missions: MissionRecord[];
 }
 

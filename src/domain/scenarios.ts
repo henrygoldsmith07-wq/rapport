@@ -1,3 +1,5 @@
+import { behaviourForSkill, behaviourLabel } from "./behaviours";
+import { missionText } from "./real-world-mission";
 import { checkPracticeRequest } from "./safety";
 import { STYLE_PROFILES } from "./simulator";
 import { getSkill } from "./skills";
@@ -714,10 +716,24 @@ export interface BuildScenarioInput {
   difficulty: 1 | 2 | 3 | 4 | 5;
   /** Used only to title the scenario; never stored beyond the scenario itself. */
   now: string;
+  /**
+   * The user corrected the interpretation. The practice is rebuilt around the
+   * corrected skill rather than merely relabelled.
+   */
+  correction?: { skillId: Id };
+}
+
+export interface ScenarioInterpretation {
+  /** What Rapport thinks the trainable difficulty is. */
+  explanation: string;
+  /** Plausible readings of the situation — the correction affordance. */
+  skillOptions: { skillId: Id; name: string }[];
+  /** The real-world mission this practice exists to prepare for. */
+  realWorldMission: string;
 }
 
 export type BuildScenarioResult =
-  | { ok: true; scenario: SimulationScenario }
+  | { ok: true; scenario: SimulationScenario; interpretation: ScenarioInterpretation }
   | { ok: false; message: string; reasons: string[] };
 
 /**
@@ -732,7 +748,7 @@ export function buildScenario(input: BuildScenarioInput): BuildScenarioResult {
   }
 
   const rule = DESCRIPTION_RULES.find((item) => item.pattern.test(input.description));
-  if (!rule) {
+  if (!rule && !input.correction) {
     return {
       ok: false,
       message:
@@ -740,16 +756,26 @@ export function buildScenario(input: BuildScenarioInput): BuildScenarioResult {
       reasons: ["no-confident-match"],
     };
   }
-  const base = getScenario(rule.template);
+  const template = rule?.template ?? "sc.new-person";
+  const base = getScenario(template);
   if (!base) return { ok: false, message: "No scenario template available.", reasons: ["no-template"] };
 
-  const skillIds = rule.skillIds;
-  const criteria = rule.criteria;
+  // A correction is not a rename: the corrected skill leads the practice, its
+  // behaviours drive what is exercised, and everything downstream — objective,
+  // evaluation criteria, the real-world mission — is rebuilt around it.
+  const corrected = input.correction?.skillId;
+  const ruleSkillIds = rule?.skillIds ?? [];
+  const skillIds = corrected
+    ? [corrected, ...ruleSkillIds.filter((id) => id !== corrected)]
+    : ruleSkillIds.length > 0
+      ? ruleSkillIds
+      : base.skillIds;
+  const criteria = rule?.criteria ?? base.evaluationCriteria;
   const primary = skillIds[0] ? getSkill(skillIds[0]) : undefined;
 
   const scenario: SimulationScenario = {
     ...atDifficulty(base, input.difficulty),
-    id: `sc.user.${hash(input.description)}`,
+    id: `sc.user.${hash(input.description + (corrected ? `.${corrected}` : ""))}`,
     title: titleFrom(input.description),
     context: `${input.description.trim()}${input.description.trim().endsWith(".") ? "" : "."} ${base.context}`,
     skillIds,
@@ -758,7 +784,32 @@ export function buildScenario(input: BuildScenarioInput): BuildScenarioResult {
     authoredBy: "user",
     safetyCheckedAt: input.now,
   };
-  return { ok: true, scenario };
+
+  const skillName = primary?.name ?? "this skill";
+  const exercised = criteria
+    .slice(0, 2)
+    .map((key) => behaviourLabel(key))
+    .join(" and ");
+  const explanation = corrected
+    ? `Rebuilt around ${skillName.toLowerCase()}: the practice now exercises ${exercised} at difficulty ${input.difficulty} of 5.`
+    : `Rapport picked ${skillName.toLowerCase()} because the difficulty in your description looks like ${exercised}, not the conversation as a whole. The practice is built at difficulty ${input.difficulty} of 5 around exactly that.`;
+
+  const skillOptions = [...new Set([...skillIds, ...base.skillIds])]
+    .map((skillId) => getSkill(skillId))
+    .filter((skill): skill is NonNullable<ReturnType<typeof getSkill>> => Boolean(skill))
+    .map((skill) => ({ skillId: skill.id, name: skill.name }));
+  const primaryBehaviour = primary ? behaviourForSkill(primary.id) : undefined;
+
+  return {
+    ok: true,
+    scenario,
+    interpretation: {
+      explanation,
+      skillOptions,
+      realWorldMission:
+        primaryBehaviour !== undefined ? missionText(primaryBehaviour, scenario.objective) : scenario.objective,
+    },
+  };
 }
 
 function titleFrom(description: string): string {

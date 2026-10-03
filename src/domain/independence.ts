@@ -43,7 +43,7 @@ export const INDEPENDENCE_STAGE_LABELS: Record<IndependenceStage, string> = {
   1: "Learning",
   2: "Practising",
   3: "Applying",
-  4: "Maintenance",
+  4: "Maintaining",
   5: "Independent",
 };
 
@@ -78,7 +78,18 @@ export interface IndependenceInput {
   skills?: Skill[];
   /** Validated real-world transfers across all skills (transfer.ts verdicts). */
   validatedTransfers: number;
-  /** Missions whose ladder ended "would repeat unprompted: yes". */
+  /**
+   * Missions the user reported landing in real life (done and it worked).
+   * Self-report — enough for "Applying", never enough for "Maintaining".
+   */
+  realWorldLandings?: number;
+  /**
+   * Missions with EVIDENCE of use without a Rapport prompt: a delayed
+   * follow-up or retention check reporting the behaviour came back on its own.
+   * Completing a mission — at any difficulty — is NOT this, and intent at the
+   * time ("would do it again unprompted") is not this either. The stage that
+   * says "without prompting" is only reached by evidence of unprompted use.
+   */
   unpromptedMissions: number;
   /** Assist level used per recent practice conversation, oldest first. */
   assistLevels?: AssistSetting[];
@@ -255,6 +266,7 @@ interface NextStageContext {
   readySkills: Id[];
   selfSustaining: Id[];
   realWorldLanding: number;
+  unpromptedEvidence: number;
   readyNames: string[];
 }
 
@@ -287,8 +299,7 @@ function nextStageRequirements(
     return [
       {
         label: "Reach Applying",
-        statement:
-          "Land one real-world mission, and say afterwards that you would do it again unprompted.",
+        statement: "Use the behaviour successfully in one real situation — a mission you tried and reported as landing.",
         met: ctx.realWorldLanding >= 1,
         evidence:
           ctx.realWorldLanding >= 1
@@ -311,12 +322,25 @@ function nextStageRequirements(
   if (stage === 3) {
     return [
       {
-        label: "Reach Maintenance",
-        statement: "Hold every trained skill without prompting, then stop the simulation habit.",
+        label: "Reach Maintaining",
+        statement:
+          "Use it at least once without a prompt from Rapport — a later check-in where the behaviour came back on its own.",
+        met: ctx.unpromptedEvidence >= 1,
+        evidence:
+          ctx.unpromptedEvidence >= 1
+            ? ctx.unpromptedEvidence + " occasion" + plural(ctx.unpromptedEvidence) + " used unprompted, confirmed at a later check-in."
+            : "No unprompted use confirmed yet — completing a mission does not count here.",
+      },
+      {
+        label: "Hold every trained skill",
+        statement:
+          "Bring the remaining trained skills up to the same level (" +
+          ctx.readySkills.length +
+          "/" +
+          ctx.trainedCount +
+          " now).",
         met: allReady,
-        evidence: allReady
-          ? "Every trained skill is holding."
-          : ctx.readySkills.length + " of " + ctx.trainedCount + " holding.",
+        evidence: allReady ? "Every trained skill is holding." : "",
       },
     ];
   }
@@ -362,7 +386,15 @@ export function assessIndependence(input: IndependenceInput): IndependenceAssess
   });
 
   const trainedCount = trained.length;
-  const realWorldLanding = validatedTransfers + unpromptedMissions;
+  const realWorldLandings = input.realWorldLandings ?? 0;
+  // Real-world success, self-reported or deterministically closed. Enough for
+  // "Applying" — using it successfully in real situations. Unprompted use
+  // implies a landing, so the two are unioned, never summed: one mission must
+  // never count twice.
+  const realWorldLanding = validatedTransfers + Math.max(realWorldLandings, unpromptedMissions);
+  // Evidence the behaviour came back WITHOUT a prompt. Only this reaches
+  // "Maintaining" — the stage whose wording promises unprompted use.
+  const unpromptedEvidence = unpromptedMissions;
   const allTrainedReady = trainedCount > 0 && readySkills.length === trainedCount;
   const allDurable = trainedCount > 0 && selfSustaining.length === trainedCount;
   const majorityReady = trainedCount > 0 && readySkills.length >= Math.ceil(trainedCount / 2);
@@ -375,14 +407,16 @@ export function assessIndependence(input: IndependenceInput): IndependenceAssess
   let sessionsPerWeek: number | null;
   let nextCheckInDays: number | null = null;
 
-  // Ordered so the strongest evidence wins: durability beats maintenance,
-  // which beats mission-landing, which beats raw repetitions.
+  // Ordered so the strongest evidence wins: durability beats unprompted use,
+  // which beats mission-landing, which beats raw repetitions. Every gate names
+  // stored evidence that matches the stage's own wording — a completed easy
+  // mission can reach "Applying", and can never reach "Maintaining".
   if (trainedCount === 0) {
     stage = 1;
     summary = "Nothing is being trained yet, so there is nothing yet to be independent of.";
     sessionsPerWeek = 5;
     criteria.push("Start with one skill: learn, practise, then take a real-world mission.");
-  } else if (allTrainedReady && allDurable) {
+  } else if (allTrainedReady && allDurable && realWorldLanding >= 1) {
     stage = 5;
     summary =
       trainedCount +
@@ -401,7 +435,7 @@ export function assessIndependence(input: IndependenceInput): IndependenceAssess
         DURABILITY_GAP_DAYS +
         "+ days without app practice. Check back next month, or whenever life changes.",
     );
-  } else if (allTrainedReady) {
+  } else if (allTrainedReady && unpromptedEvidence >= 1) {
     stage = 4;
     summary = "Every skill you are training holds without prompting. The remaining risk is forgetting.";
     sessionsPerWeek = null;
@@ -412,6 +446,14 @@ export function assessIndependence(input: IndependenceInput): IndependenceAssess
     summary = "Your skills are landing outside the app. Simulation frequency drops from here.";
     sessionsPerWeek = 2;
     criteria.push("Missions are landing outside the app, so simulation frequency drops from here.");
+  } else if (allTrainedReady) {
+    // Everything holds in rehearsal, but nothing has been shown outside the
+    // app yet. The honest answer is Practising, not Maintaining.
+    stage = 2;
+    summary =
+      "Everything you are training holds in rehearsal. The next evidence that matters is a real conversation.";
+    sessionsPerWeek = 3;
+    criteria.push("Rehearsal is solid; one real-world mission is what moves this on.");
   } else if (readySkills.length > 0) {
     stage = 2;
     summary =
@@ -451,6 +493,12 @@ export function assessIndependence(input: IndependenceInput): IndependenceAssess
           ? unpromptedMissions + " mission" + plural(unpromptedMissions) + " repeated without a prompt"
           : "none recorded yet",
   });
+  if (unpromptedEvidence > 0) {
+    evidence.push({
+      label: "Used without prompting",
+      value: unpromptedEvidence + " time" + plural(unpromptedEvidence) + ", confirmed at a later check-in",
+    });
+  }
   if (selfSustaining.length > 0) {
     evidence.push({
       label: "Holding without practice",
@@ -469,6 +517,7 @@ export function assessIndependence(input: IndependenceInput): IndependenceAssess
     readySkills,
     selfSustaining,
     realWorldLanding,
+    unpromptedEvidence,
     readyNames: readySkills.map((skillId) => names.get(skillId) ?? skillId),
   });
 

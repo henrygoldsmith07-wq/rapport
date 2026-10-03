@@ -5,12 +5,13 @@ import { useState } from "react";
 import { ArrowRight, Check, RefreshCw, X } from "lucide-react";
 import { useStore } from "@/state/store";
 import { getSkill } from "@/domain/skills";
-import { estimatedMinutes, homeSummary } from "@/domain/session";
+import { estimatedMinutes } from "@/domain/session";
 import { consistency } from "@/domain/progress";
 import { IndependenceSummary } from "@/components/independence-summary";
-import { stateFor } from "@/domain/mastery";
 import { activeChallengeAttempt, challengeReminder } from "@/domain/training";
 import { behaviourLabel } from "@/domain/behaviours";
+import { MISSION_FOLLOW_UP_LABELS, MISSION_FOLLOW_UP_ANSWERS } from "@/domain/real-world-mission";
+import type { MissionCheckin } from "@/domain/real-world-mission";
 import { Badge, Button, Card, Evidence, PageHeader, Skeleton } from "@/components/ui";
 import { LessonPanel } from "@/components/lesson-panel";
 import { ReflectionForm } from "@/components/reflection-form";
@@ -19,19 +20,26 @@ import { useNow } from "@/state/clock";
 // ---------------------------------------------------------------------------
 // Today.
 //
-// The screen answers three questions in order, and nothing else appears above
-// them: what am I practising, why, and what do I do next. Everything else on
-// this page is below the fold by design.
+// The real-world mission is the product; everything in the app is preparation
+// for it. So this screen answers only the questions that matter, in order:
+//
+//   1. Is an older mission due a follow-up?
+//   2. What behaviour am I working on, and why this one?
+//   3. What exactly should I try in real life, and what counts as having tried?
+//   4. What tiny preparation is worth doing first?
+//   5. Do I even need to train today?
+//
+// A user who can answer those five should not need another screen.
 // ---------------------------------------------------------------------------
 
 export default function TodayPage() {
   const store = useStore();
   const now = useNow();
-  const { todayPlan, ready, states, attempts } = store;
-const [openLesson, setOpenLesson] = useState(false);
-const [reflectingOn, setReflectingOn] = useState<string | null>(null);
-const [challengeAttemptId, setChallengeAttemptId] = useState<string | null>(null);
-const [assigning, setAssigning] = useState(false);
+  const { todayPlan, ready, attempts } = store;
+  const [openLesson, setOpenLesson] = useState(false);
+  const [reflectingOn, setReflectingOn] = useState<string | null>(null);
+  const [challengeAttemptId, setChallengeAttemptId] = useState<string | null>(null);
+  const [assigning, setAssigning] = useState(false);
 
   if (!ready) {
     return (
@@ -57,8 +65,6 @@ const [assigning, setAssigning] = useState(false);
     );
   }
 
-  const state = states.find((item) => item.skillId === todayPlan.session.focusSkillId);
-  const summary = homeSummary(todayPlan, state);
   const skill = getSkill(todayPlan.session.focusSkillId);
   const completedKinds = new Set(
     todayPlan.session.steps.filter((step) => step.completedAt).map((step) => step.kind),
@@ -69,21 +75,35 @@ const [assigning, setAssigning] = useState(false);
   const reflectionDone = completedKinds.has("reflection");
   const openAttempt = activeChallengeAttempt(attempts);
   const reminder = openAttempt ? challengeReminder(openAttempt, now, store.user?.timezoneOffsetMinutes ?? 0) : null;
+  const plan = todayPlan.missionPlan;
   const missionChallenge = openAttempt?.challenge ?? todayPlan.challenge?.challenge ?? null;
   const missionObjective = openAttempt?.challenge.objective ?? todayPlan.challenge?.objectiveText ?? "";
+  const missionWhy = openAttempt
+    ? plan?.reason ?? todayPlan.challenge?.reason ?? ""
+    : todayPlan.challenge?.reason ?? "";
+  const missionSuccess =
+    plan?.successDefinition ??
+    (missionChallenge?.completionCriteria.length
+      ? missionChallenge.completionCriteria.join(" · ") +
+        ". Doing those counts as a successful first attempt — how they respond is recorded, but it is not the pass mark."
+      : "");
+  const fading = todayPlan.fading;
   const remainingMinutes = todayPlan.session.steps
     .filter((step) => !step.completedAt)
     .reduce((sum, step) => sum + step.estimatedMinutes, 0);
   const streak = consistency(store.events, new Date().toISOString(), 28, store.user?.timezoneOffsetMinutes ?? 0);
   const independence = store.independence;
+  const checkIns = store.missionCheckIns;
 
-  const startChallenge = async () => {
+  const startChallenge = async (situationId?: string) => {
     // Double-click guard: `openAttempt` is stale inside the second closure, so
     // two rapid clicks would assign two challenges.
     if (assigning) return;
     setAssigning(true);
     try {
-      const attempt = openAttempt ?? (await store.assignChallenge(todayPlan.session.focusSkillId));
+      const attempt =
+        openAttempt ??
+        (await store.assignChallenge(todayPlan.session.focusSkillId, situationId ? { situationId } : undefined));
       setChallengeAttemptId(attempt.id);
     } finally {
       setAssigning(false);
@@ -92,53 +112,255 @@ const [assigning, setAssigning] = useState(false);
 
   return (
     <>
-      {/* No streak in the headline. The chain is a property of the calendar, not
-          of the person's life, and leading with it rewards opening the app on a
-          day when nothing is worth practising. It appears once, quietly, at the
-          bottom. */}
       <PageHeader
         title="Today"
         subtitle={`${remainingMinutes === estimatedMinutes(todayPlan.session) ? `${remainingMinutes} min practice` : `${remainingMinutes} min left`} · ${todayPlan.challenge ? "1 real-world mission" : "no mission today"}`}
       />
 
-      <IndependenceSummary assessment={independence} variant="compact" />
+      {/* 1. An older mission coming due is the most useful thing on the screen. */}
+      {checkIns.map((checkIn) => (
+        <FollowUpCard key={checkIn.mission.id} checkIn={checkIn} />
+      ))}
 
-      {/* Stage 1 — LEARN */}
+      {/* 5. Do I even need to train today? Shown up front when the answer is no. */}
+      {fading && fading.skipTraining ? (
+        <Card className="rise">
+          <Badge tone="accent">Nothing to practise</Badge>
+          <p className="mt-3 text-[15px] leading-relaxed font-medium">{fading.headline}</p>
+          <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+            {fading.detail}
+          </p>
+          {fading.nextTest ? (
+            <p className="mt-3 text-sm">
+              <span className="font-medium">Next test: </span>
+              {fading.nextTest}
+            </p>
+          ) : null}
+          <Evidence items={fading.evidence} />
+        </Card>
+      ) : null}
+
+      {/* 2 + 3. The behaviour and the mission. This is the point of the app. */}
       <Card className="rise">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="accent">1 · Learn</Badge>
-          {todayPlan.trainingStage ? <Badge>{todayPlan.trainingStage.label}</Badge> : null}
-          {lessonDone ? <Badge tone="accent"><Check size={12} aria-hidden="true" /> Learned today</Badge> : null}
-          {state && state.attemptCount > 0 ? <Badge>{stateFor(state.mastery)}</Badge> : <Badge>New</Badge>}
+          <Badge tone="accent">Use it for real</Badge>
+          {missionChallenge?.behaviour ? (
+            <Badge>{behaviourLabel(missionChallenge.behaviour)}</Badge>
+          ) : null}
+          {missionChallenge ? <Badge>Difficulty {missionChallenge.difficulty}/5</Badge> : null}
+          {challengeDone && reflectionDone ? (
+            <Badge tone="accent">
+              <Check size={12} aria-hidden="true" /> Closed today
+            </Badge>
+          ) : null}
+          {openAttempt && openAttempt.challenge.skillId !== todayPlan.session.focusSkillId ? (
+            <Badge>Carried forward</Badge>
+          ) : null}
         </div>
+
         <p className="mt-3 text-xs font-medium uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
           {"Today's focus"}
         </p>
-        <h2 className="mt-1 text-xl font-semibold tracking-tight">{summary.practising}</h2>
+        <h2 className="mt-1 text-xl font-semibold tracking-tight">{skill?.name ?? "Today's skill"}</h2>
         <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
-          {summary.why}
+          {todayPlan.session.focusReason}
         </p>
-        {skill ? (
-          <p className="mt-3 text-sm leading-relaxed">{skill.summary}</p>
+
+        <div
+          className="mt-4 rounded-[10px] border px-4 py-3.5"
+          style={{ borderColor: "var(--accent)", background: "var(--accent-soft)" }}
+        >
+          <p className="text-xs font-medium uppercase tracking-wide" style={{ color: "var(--accent)" }}>
+            Your mission today
+          </p>
+          <p className="mt-1.5 text-[15px] leading-relaxed font-medium">{missionObjective}</p>
+          <Evidence items={missionChallenge?.completionCriteria ?? []} />
+          {missionSuccess ? (
+            <p className="mt-2 text-xs leading-relaxed" style={{ color: "var(--text-faint)" }}>
+              {missionSuccess}
+            </p>
+          ) : null}
+        </div>
+
+        {missionWhy ? (
+          <p className="mt-3 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+            <span className="font-medium" style={{ color: "var(--text)" }}>Why this one: </span>
+            {missionWhy}
+          </p>
         ) : null}
 
-        <div className="mt-5 flex flex-wrap gap-2">
-          {todayPlan.lesson && !lessonDone && !openLesson ? (
-            <Button onClick={() => setOpenLesson(true)}>
-              {summary.next} <ArrowRight size={16} aria-hidden="true" />
-            </Button>
-          ) : todayPlan.scenario ? (
-            <Link href={`/practise/${encodeURIComponent(todayPlan.scenario.id)}`}>
-              <Button>
-                Start practising <ArrowRight size={16} aria-hidden="true" />
+        {challengeDone && reflectionDone ? (
+          <p className="mt-4 text-sm" style={{ color: "var(--text-muted)" }}>
+            This mission is closed for today. Rapport recorded the outcome without treating a skip as failure. A
+            follow-up will ask in a few days whether something similar came up.
+          </p>
+        ) : (
+          <div className="mt-4 flex flex-wrap gap-2">
+            {challengeAttemptId || openAttempt ? (
+              <Button onClick={() => setReflectingOn(challengeAttemptId ?? openAttempt?.id ?? null)}>
+                <Check size={16} aria-hidden="true" /> Log how it went
               </Button>
-            </Link>
-          ) : null}
-          <Link href={`/skills/${encodeURIComponent(todayPlan.session.focusSkillId)}`}>
-            <Button variant="secondary">Why this skill?</Button>
-          </Link>
-        </div>
+            ) : (
+              <Button onClick={() => void startChallenge()} disabled={assigning}>
+                {assigning ? "Assigning…" : "Take this one"}
+              </Button>
+            )}
+            {openAttempt ? (
+              <Button
+                variant="ghost"
+                onClick={async () => {
+                  const next = await store.swapChallenge(openAttempt.id);
+                  setChallengeAttemptId(next?.id ?? null);
+                }}
+              >
+                <RefreshCw size={15} aria-hidden="true" /> Swap
+              </Button>
+            ) : null}
+            {openAttempt ? (
+              <Button variant="ghost" onClick={() => store.skipChallenge(openAttempt.id, "not today")}>
+                <X size={15} aria-hidden="true" /> Not today
+              </Button>
+            ) : null}
+            {openAttempt && reminder ? (
+              <Button
+                variant="ghost"
+                onClick={() => void store.postponeChallenge(openAttempt.id, reminder.due ? 1 : 0)}
+              >
+                {reminder.due ? "Remind me tomorrow" : "Bring it back today"}
+              </Button>
+            ) : null}
+          </div>
+        )}
+
+        {/* The context is a choice, not a verdict. One tap moves the same
+            behaviour into a room that actually fits the day. */}
+        {plan && plan.alternatives.length > 0 && !(challengeDone && reflectionDone) ? (
+          <div className="mt-4 border-t pt-3" style={{ borderColor: "var(--border)" }}>
+            <p className="text-xs font-medium uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+              Does this suit your day? Try the same behaviour somewhere else
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {plan.alternatives.map((situation) => (
+                <Button
+                  key={situation.id}
+                  size="sm"
+                  variant="secondary"
+                  disabled={assigning}
+                  onClick={async () => {
+                    if (assigning) return;
+                    setAssigning(true);
+                    try {
+                      const attempt = openAttempt
+                        ? await store.swapMissionContext(openAttempt.id, situation.id)
+                        : await store.assignChallenge(todayPlan.session.focusSkillId, { situationId: situation.id });
+                      setChallengeAttemptId(attempt?.id ?? null);
+                    } finally {
+                      setAssigning(false);
+                    }
+                  }}
+                >
+                  {situation.label}
+                </Button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {reminder ? (
+          <p className="mt-3 text-xs" style={{ color: "var(--text-faint)" }}>
+            {reminder.label}. {reminder.detail}
+          </p>
+        ) : null}
+        <p className="mt-3 text-[11px]" style={{ color: "var(--text-faint)" }}>
+          Swapping and skipping cost nothing — they tell the app which missions suit you, and are never counted
+          against you.
+        </p>
       </Card>
+
+      {reflectingOn ? (
+        <div className="mt-4">
+          <ReflectionForm
+            attemptId={reflectingOn}
+            onDone={() => {
+              setReflectingOn(null);
+              setChallengeAttemptId(null);
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* 4. Tiny preparation — two minutes, optional, and deliberately small. */}
+      {fading && fading.simulate === false ? (
+        <Card className="mt-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge>Preparation</Badge>
+            <Badge tone="accent">Not needed today</Badge>
+          </div>
+          <p className="mt-3 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+            {fading.headline ? `${fading.headline} ` : ""}
+            Rehearsal has done its job here — the useful evidence now comes from real conversations.
+          </p>
+          <div className="mt-3">
+            <Link href={`/skills/${encodeURIComponent(todayPlan.session.focusSkillId)}`}>
+              <Button variant="ghost">Why this skill?</Button>
+            </Link>
+          </div>
+        </Card>
+      ) : (
+        <Card className="mt-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge>Prepare · a few minutes</Badge>
+            {todayPlan.lesson && !lessonDone ? <Badge>1 · Learn</Badge> : null}
+            {todayPlan.scenario ? <Badge>2 · Rehearse</Badge> : null}
+            {lessonDone ? (
+              <Badge tone="accent">
+                <Check size={12} aria-hidden="true" /> Learned today
+              </Badge>
+            ) : null}
+            {simulationDone ? (
+              <Badge tone="accent">
+                <Check size={12} aria-hidden="true" /> Rehearsed today
+              </Badge>
+            ) : null}
+            {todayPlan.assistLevel !== "none" ? (
+              <Badge>Hints: {todayPlan.assistLevel}</Badge>
+            ) : (
+              <Badge tone="accent">No hints</Badge>
+            )}
+          </div>
+
+          {todayPlan.scenario ? (
+            <>
+              <h3 className="mt-3 text-base font-semibold">{todayPlan.scenario.title}</h3>
+              <p className="mt-1.5 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+                {todayPlan.scenario.context} — a short rehearsal before the real thing. Difficulty{" "}
+                {todayPlan.scenario.difficulty}/5.
+              </p>
+            </>
+          ) : (
+            <p className="mt-3 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+              A quick refresher, then straight to the mission. The real conversation is the training.
+            </p>
+          )}
+
+          <div className="mt-4 flex flex-wrap gap-2">
+            {todayPlan.lesson && !lessonDone && !openLesson ? (
+              <Button onClick={() => setOpenLesson(true)}>
+                Read the two-minute principle <ArrowRight size={16} aria-hidden="true" />
+              </Button>
+            ) : todayPlan.scenario ? (
+              <Link href={`/practise/${encodeURIComponent(todayPlan.scenario.id)}`}>
+                <Button>
+                  Start practising <ArrowRight size={16} aria-hidden="true" />
+                </Button>
+              </Link>
+            ) : null}
+            <Link href={`/skills/${encodeURIComponent(todayPlan.session.focusSkillId)}`}>
+              <Button variant="secondary">Why this skill?</Button>
+            </Link>
+          </div>
+        </Card>
+      )}
 
       {openLesson && todayPlan.lesson && !lessonDone ? (
         <div className="mt-4">
@@ -152,114 +374,10 @@ const [assigning, setAssigning] = useState(false);
         </div>
       ) : null}
 
-      {/* Stage 2 — SIMULATE: preparation for the real thing */}
-      {todayPlan.scenario ? (
-        <Card className="mt-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge>2 · Simulate</Badge>
-                {simulationDone ? <Badge tone="accent"><Check size={12} aria-hidden="true" /> Done today</Badge> : null}
-                <span className="text-xs" style={{ color: "var(--text-faint)" }}>preparation for the real thing</span>
-              </div>
-              <h3 className="mt-1.5 text-base font-semibold">{todayPlan.scenario.title}</h3>
-              <p className="mt-1.5 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
-                {todayPlan.scenario.context}
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Badge>Difficulty {todayPlan.scenario.difficulty}/5</Badge>
-                {todayPlan.assistLevel !== "none" ? <Badge>Hints: {todayPlan.assistLevel}</Badge> : <Badge tone="accent">No hints</Badge>}
-              </div>
-            </div>
-          </div>
-          <div className="mt-4">
-            <Link href={`/practise/${encodeURIComponent(todayPlan.scenario.id)}`}>
-              <Button variant="secondary">{simulationDone ? "Practise again" : "Open"}</Button>
-            </Link>
-          </div>
-        </Card>
-      ) : null}
-
-      {/* Stage 3 — USE IT FOR REAL */}
-      {todayPlan.challenge ? (
-        <Card className="mt-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="accent">3 · Use it for real</Badge>
-            {challengeDone && reflectionDone ? <Badge tone="accent"><Check size={12} aria-hidden="true" /> Closed today</Badge> : null}
-            {missionChallenge?.behaviour ? (
-              <Badge>{behaviourLabel(missionChallenge.behaviour)}</Badge>
-            ) : null}
-            {openAttempt && openAttempt.challenge.skillId !== todayPlan.session.focusSkillId ? (
-              <Badge>Carried forward</Badge>
-            ) : null}
-            <Badge>1 mission today</Badge>
-          </div>
-          <p className="mt-2 text-[15px] leading-relaxed">{missionObjective}</p>
-          <Evidence items={missionChallenge?.completionCriteria ?? []} />
-
-          {challengeDone && reflectionDone ? (
-            <p className="mt-4 text-sm" style={{ color: "var(--text-muted)" }}>
-              This mission is closed for today. Rapport recorded the outcome without treating a skip as failure.
-            </p>
-          ) : (
-            <div className="mt-4 flex flex-wrap gap-2">
-              {challengeAttemptId || openAttempt ? (
-                <Button onClick={() => setReflectingOn(challengeAttemptId ?? openAttempt?.id ?? null)}>
-                  <Check size={16} aria-hidden="true" /> Log how it went
-                </Button>
-              ) : (
-                <Button onClick={() => void startChallenge()} disabled={assigning}>
-                  {assigning ? "Assigning…" : "Take this one"}
-                </Button>
-              )}
-              {openAttempt ? (
-                <Button
-                  variant="ghost"
-                  onClick={async () => {
-                    const next = await store.swapChallenge(openAttempt.id);
-                    setChallengeAttemptId(next?.id ?? null);
-                  }}
-                >
-                  <RefreshCw size={15} aria-hidden="true" /> Swap
-                </Button>
-              ) : null}
-              {openAttempt ? (
-                <Button variant="ghost" onClick={() => store.skipChallenge(openAttempt.id, "not today")}>
-                  <X size={15} aria-hidden="true" /> Not today
-                </Button>
-              ) : null}
-              {openAttempt && reminder ? (
-                <Button
-                  variant="ghost"
-                  onClick={() => void store.postponeChallenge(openAttempt.id, reminder.due ? 1 : 0)}
-                >
-                  {reminder.due ? "Remind me tomorrow" : "Bring it back today"}
-                </Button>
-              ) : null}
-            </div>
-          )}
-          {reminder ? (
-            <p className="mt-3 text-xs" style={{ color: "var(--text-faint)" }}>
-              {reminder.label}. {reminder.detail}
-            </p>
-          ) : null}
-          <p className="mt-3 text-[11px]" style={{ color: "var(--text-faint)" }}>
-            Swapping and skipping cost nothing — they tell the app which challenges suit you, and are never counted against you.
-          </p>
-        </Card>
-      ) : null}
-
-      {reflectingOn ? (
-        <div className="mt-4">
-          <ReflectionForm
-            attemptId={reflectingOn}
-            onDone={() => {
-              setReflectingOn(null);
-              setChallengeAttemptId(null);
-            }}
-          />
-        </div>
-      ) : null}
+      {/* The stage is a summary of evidence, so it sits below the day, not above it. */}
+      <div className="mt-4">
+        <IndependenceSummary assessment={independence} variant="compact" />
+      </div>
 
       {/* Neutral, secondary, and pointed at outcomes rather than attendance. */}
       <p className="mt-6 text-center text-xs" style={{ color: "var(--text-faint)" }}>
@@ -279,3 +397,46 @@ const [assigning, setAssigning] = useState(false);
   );
 }
 
+/**
+ * A delayed mission check-in, surfaced on the day it becomes due and never
+ * again after it is answered. "It has not come up yet" is a complete answer:
+ * silence is recorded as silence, never upgraded into a failure.
+ */
+function FollowUpCard({ checkIn }: { checkIn: MissionCheckin }) {
+  const store = useStore();
+  const [answered, setAnswered] = useState(false);
+  const isRetention = checkIn.kind === "retention";
+
+  if (answered) return null;
+
+  return (
+    <Card className="rise">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge tone="accent">{isRetention ? "Retention check-in" : "Follow-up"}</Badge>
+        <Badge>Based on your own report</Badge>
+      </div>
+      <p className="mt-3 text-[15px] leading-relaxed font-medium">{checkIn.question}</p>
+      <div className="mt-3 flex flex-col gap-2">
+        {MISSION_FOLLOW_UP_ANSWERS.map((value) => (
+          <Button
+            key={value}
+            variant="secondary"
+            className="justify-start text-left"
+            onClick={async () => {
+              if (isRetention) await store.answerMissionRetention(checkIn.mission.id, value);
+              else await store.answerMissionFollowUp(checkIn.mission.id, value);
+              setAnswered(true);
+            }}
+          >
+            {MISSION_FOLLOW_UP_LABELS[value]}
+          </Button>
+        ))}
+      </div>
+      <p className="mt-3 text-xs leading-relaxed" style={{ color: "var(--text-faint)" }}>
+        {isRetention
+          ? "Whether it held after a gap is the difference between a trick and a skill. Either answer is useful."
+          : "Not having had the chance is a real answer, not a failure. It will not lower anything."}
+      </p>
+    </Card>
+  );
+}

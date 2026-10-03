@@ -10,7 +10,30 @@ import { selectChallenge } from "@/domain/challenges";
 import { evaluateSimulation, performanceFrom } from "@/domain/evaluation";
 import { assessIndependence } from "@/domain/independence";
 import { transferEvidence } from "@/domain/transfer-evidence";
-import { situationalMetrics, transferMap, nextBridge } from "@/domain/situations";
+import {
+  behaviourTransferMap,
+  buildSituationChallenge,
+  getSituation,
+  nextBridge,
+  situationalMetrics,
+  transferMap,
+} from "@/domain/situations";
+import {
+  dueMissionCheckins,
+  logFollowUp,
+  logLadder,
+  logRetentionCheck,
+  missionEvidenceCounts,
+  newMission,
+  realWorldLandingCount,
+  reconcileMissions,
+} from "@/domain/real-world-mission";
+import type {
+  MissionCheckin,
+  MissionFollowUpAnswer,
+  MissionLadder,
+  MissionRecord,
+} from "@/domain/real-world-mission";
 import { focusHistoryFrom, recentEvidence, recomputeStates } from "@/domain/events";
 import { SKILLS } from "@/domain/skills";
 import type { DomainEvent } from "@/domain/events";
@@ -23,7 +46,12 @@ import { recentCompletedScenarioIds } from "@/domain/scenarios";
 import { activeChallengeAttempt } from "@/domain/training";
 import type { IndependenceAssessment } from "@/domain/independence";
 import type { TransferEvidence } from "@/domain/transfer-evidence";
-import type { SituationalMetrics, TransferMapItem, BridgeRecommendation } from "@/domain/situations";
+import type {
+  BehaviourTransferRow,
+  BridgeRecommendation,
+  SituationalMetrics,
+  TransferMapItem,
+} from "@/domain/situations";
 import type { SessionPlan } from "@/domain/session";
 import { buildWeeklyReview, weekStartFor } from "@/domain/weekly-review";
 import type {
@@ -91,8 +119,14 @@ interface StoreValue {
   situational: SituationalMetrics;
   /** The situation-by-situation transfer map. Self-reported throughout. */
   situationMap: TransferMapItem[];
+  /** The behaviour × context view of the same evidence. Also self-reported. */
+  behaviourMap: BehaviourTransferRow[];
   /** The next situation worth testing, chosen to test travel rather than repeat comfort. */
   bridge: BridgeRecommendation | null;
+  /** The real-world mission lifecycle — one record per mission. */
+  missions: MissionRecord[];
+  /** Delayed mission check-ins that are due right now. One per mission, ever. */
+  missionCheckIns: MissionCheckin[];
   todayPlan: SessionPlan | null;
   /** Achievements unlocked during this session, for the one-time toast. */
   justUnlocked: Achievement[];
@@ -104,10 +138,19 @@ interface StoreValue {
   recordLessonRead(skillId: Id, lessonId: Id): Promise<void>;
   recordExercise(exercise: Exercise, performance: number): Promise<void>;
   saveSimulation(simulation: Simulation): Promise<SimulationEvaluation | null>;
-  assignChallenge(skillId: Id): Promise<ChallengeAttempt>;
-  completeChallenge(attemptId: Id, reflection: Omit<Reflection, "id" | "userId" | "createdAt" | "subject">): Promise<{ warning?: string }>;
+  assignChallenge(skillId: Id, options?: { situationId?: string }): Promise<ChallengeAttempt>;
+  completeChallenge(
+    attemptId: Id,
+    reflection: Omit<Reflection, "id" | "userId" | "createdAt" | "subject"> & { ladder?: Partial<MissionLadder> },
+  ): Promise<{ warning?: string }>;
   skipChallenge(attemptId: Id, reason?: string): Promise<void>;
   swapChallenge(attemptId: Id): Promise<ChallengeAttempt | null>;
+  /** Swap today's mission into a different room — same behaviour, different context. */
+  swapMissionContext(attemptId: Id, situationId: string): Promise<ChallengeAttempt | null>;
+  /** The delayed follow-up: has a similar situation happened since? */
+  answerMissionFollowUp(missionId: Id, answer: MissionFollowUpAnswer): Promise<void>;
+  /** The retention check: did the behaviour hold after the gap? */
+  answerMissionRetention(missionId: Id, answer: MissionFollowUpAnswer): Promise<void>;
   postponeChallenge(attemptId: Id, days?: number): Promise<void>;
   correctSkill(skillId: Id, values: { mastery?: number; confidence?: number }): Promise<void>;
   updatePreference(patch: Partial<Preference>): Promise<void>;
@@ -144,6 +187,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [dismissedInsightIds, setDismissedInsightIds] = useState<string[]>([]);
   const [experiments, setExperiments] = useState<Experiment[]>([]);
   const [observations, setObservations] = useState<ExperimentObservation[]>([]);
+  const [missions, setMissions] = useState<MissionRecord[]>([]);
   const [achievements, setAchievements] = useState<Achievement[]>([]);
   const [justUnlocked, setJustUnlocked] = useState<Achievement[]>([]);
   // Mirror of `achievements` updated synchronously with every unlock. Two
@@ -173,6 +217,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         loadedObservations,
         loadedAchievements,
         loadedFocusOverride,
+        loadedMissions,
       ] = await Promise.all([
         repo.getUser(),
         repo.getPreference(),
@@ -189,6 +234,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         repo.all("observations"),
         repo.all("achievements"),
         repo.getDailyFocusOverride(todayIso(new Date(now))),
+        repo.all("missions"),
       ]);
 
       setUser(loadedUser);
@@ -207,6 +253,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setAchievements(loadedAchievements);
       achievementsRef.current = loadedAchievements;
       setFocusOverride(loadedFocusOverride);
+      // Missions are the real-world lifecycle. Attempts written before the
+      // lifecycle existed get their record derived here, once, so follow-ups
+      // cover the whole history rather than only what happened after today.
+      const reconciledMissions = reconcileMissions(loadedAttempts, loadedReflections, loadedMissions, now);
+      if (reconciledMissions.length > loadedMissions.length) {
+        await repo.putMany("missions", reconciledMissions);
+      }
+      setMissions(reconciledMissions);
 
       if (loadedPreference.retentionDays > 0) {
         const redacted = await repo.applyRetention(loadedPreference.retentionDays, now);
@@ -287,11 +341,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       challengeHistory: attempts,
       evaluations,
       focusSkillId: focusOverride ?? existingSession?.focusSkillId,
+      missionHistory: { attempts, missions, reflections },
     });
     const canRestore =
       !focusOverride || !existingSession || focusOverride === existingSession.focusSkillId;
     return built ? restoreSessionProgress(built, canRestore ? existingSession : undefined) : null;
-  }, [ready, states, recommendationInput, simulations, attempts, evaluations, focusOverride, sessions, now]);
+  }, [ready, states, recommendationInput, simulations, attempts, missions, reflections, evaluations, focusOverride, sessions, now]);
 
   // Insights and weekly reviews are derived from the event log rather than
   // accumulated and stored. Two consequences, both wanted: they can never go
@@ -381,7 +436,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [attempts, reflections],
   );
   const situationMap = useMemo(() => transferMap(attempts, reflections), [attempts, reflections]);
+  const behaviourMap = useMemo(() => behaviourTransferMap(attempts, reflections), [attempts, reflections]);
   const bridge = useMemo(() => nextBridge(attempts, reflections), [attempts, reflections]);
+
+  // The mission lifecycle: what is due, and what each mission is worth.
+  const missionCheckIns = useMemo(() => dueMissionCheckins(missions, now), [missions, now]);
+  const missionEvidence = useMemo(() => missionEvidenceCounts(missions), [missions]);
+  const landings = useMemo(() => realWorldLandingCount(attempts, missions), [attempts, missions]);
 
   const independence = useMemo(
     () =>
@@ -392,7 +453,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         focusSkillId: focusOverride ?? todayPlan?.session.focusSkillId,
         skills: SKILLS,
         validatedTransfers: transfer.validatedLoops,
-        unpromptedMissions: transfer.landings,
+        // Missions the user reported landing in real life — enough for
+        // "Applying". NOT enough for "Maintaining"; that needs the count below.
+        realWorldLandings: landings,
+        // Only follow-up-confirmed unprompted use reaches the stages whose
+        // wording promises behaviour without a prompt. A completed mission at
+        // any difficulty is not that, and is never counted as it.
+        unpromptedMissions: missionEvidence.unprompted,
         // Most recent practice conversations, oldest first.
         assistLevels: [...simulations]
           .sort((a, b) => a.startedAt.localeCompare(b.startedAt))
@@ -407,7 +474,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       focusOverride,
       todayPlan,
       transfer.validatedLoops,
-      transfer.landings,
+      landings,
+      missionEvidence,
       simulations,
       now,
     ],
@@ -566,7 +634,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return evaluation;
   }, [applyEvent, todayPlan]);
 
-  const assignChallenge = useCallback<StoreValue["assignChallenge"]>((skillId) => {
+  const assignChallenge = useCallback<StoreValue["assignChallenge"]>((skillId, options) => {
     if (challengeAssignmentRef.current) return challengeAssignmentRef.current;
 
     const task = (async () => {
@@ -576,36 +644,55 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
       const at = new Date().toISOString();
       const state = states.find((item) => item.skillId === skillId);
-      const selection = selectChallenge(
-        skillId,
-        state ?? {
-          userId: LOCAL_USER_ID,
-          skillId,
-          mastery: 0.4,
-          masteryUncertainty: 0.3,
-          confidence: 0.4,
-          confidenceUncertainty: 0.3,
-          attemptCount: 0,
-          successEvidence: 0,
-          difficultyTolerance: 2,
-          retentionEstimate: 0.5,
-          updatedAt: at,
-        },
-        history,
-        preference.contexts,
-        todayPlan?.challenge?.challenge.behaviour,
-      );
+      // A named situation is taken as given; otherwise today's planned mission
+      // (built from the user's contexts, history and transfer gaps) is used;
+      // otherwise the challenge library fills in.
+      const situation = options?.situationId ? getSituation(options.situationId) : undefined;
+      const planned = todayPlan?.challenge?.challenge;
+      let challenge = situation
+        ? buildSituationChallenge(situation, state)
+        : planned && planned.skillId === skillId
+          ? planned
+          : selectChallenge(
+              skillId,
+              state ?? {
+                userId: LOCAL_USER_ID,
+                skillId,
+                mastery: 0.4,
+                masteryUncertainty: 0.3,
+                confidence: 0.4,
+                confidenceUncertainty: 0.3,
+                attemptCount: 0,
+                successEvidence: 0,
+                difficultyTolerance: 2,
+                retentionEstimate: 0.5,
+                updatedAt: at,
+              },
+              history,
+              preference.contexts,
+              todayPlan?.challenge?.challenge.behaviour,
+            ).challenge;
+      if (situation && state) {
+        challenge = { ...challenge, difficulty: Math.min(5, Math.max(1, Math.round(state.difficultyTolerance))) as 1 | 2 | 3 | 4 | 5 };
+      }
+      const situationId = options?.situationId ?? (challenge.id.startsWith("gps.") ? challenge.id.slice(4) : undefined);
       const attempt: ChallengeAttempt = {
         id: `attempt.${at}`,
         userId: LOCAL_USER_ID,
-        challengeId: selection.challenge.id,
-        challenge: selection.challenge,
+        challengeId: challenge.id,
+        challenge,
         assignedAt: at,
         reminderAt: at,
+        // Every mission joins the one real-world lifecycle, whatever produced it.
+        source: situationId ? "social-gps" : "daily",
+        ...(situationId ? { situationId } : {}),
       };
+      const mission = newMission(attempt, at);
       await repo.put("attempts", attempt);
-      if (selection.challenge.generated) await repo.put("challenges", selection.challenge);
+      if (challenge.generated) await repo.put("challenges", challenge);
+      await repo.put("missions", mission);
       setAttempts((current) => [...current.filter((item) => item.id !== attempt.id), attempt]);
+      setMissions((current) => [...current.filter((item) => item.id !== mission.id), mission]);
       return attempt;
     })();
 
@@ -625,9 +712,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const at = new Date().toISOString();
     const attempt = attempts.find((item) => item.id === attemptId);
     if (!attempt) return {};
+    const { ladder, ...reflectionInput } = input;
 
     const reflection: Reflection = {
-      ...input,
+      ...reflectionInput,
       id: `reflection.${at}`,
       userId: LOCAL_USER_ID,
       subject: { kind: "challenge", attemptId },
@@ -662,6 +750,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     await repo.put("attempts", updatedAttempt);
     setAttempts((current) => current.map((item) => (item.id === attemptId ? updatedAttempt : item)));
 
+    // The mission lifecycle is the canonical record of what happened outside
+    // the app. Recording the outcome advances it to the delayed follow-up;
+    // "no opportunity" keeps the mission alive and reschedules instead of
+    // being scored as failure.
+    const mission = missions.find((item) => item.attemptId === attemptId);
+    if (mission) {
+      const updatedMission = logLadder(
+        mission,
+        {
+          done: input.attempted === "yes" || input.attempted === "partly",
+          theyResponded: ladder?.theyResponded ?? null,
+          naturalness: ladder?.naturalness ?? null,
+          unpromptedNextTime: ladder?.unpromptedNextTime ?? null,
+        },
+        at,
+      );
+      await repo.put("missions", updatedMission);
+      setMissions((current) => current.map((item) => (item.id === updatedMission.id ? updatedMission : item)));
+    }
+
     const performance = performanceFromReflection(reflection, signal);
     if (performance && input.attempted !== "no-opportunity" && input.attempted !== "wrong-situation") {
       await applyEvent({
@@ -691,7 +799,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
 
     return screen.verdict === "support" ? { warning: screen.message } : {};
-  }, [attempts, applyEvent, todayPlan]);
+  }, [attempts, missions, applyEvent, todayPlan]);
 
   const skipChallenge = useCallback<StoreValue["skipChallenge"]>(async (attemptId, reason) => {
     const at = new Date().toISOString();
@@ -701,6 +809,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     await repo.put("attempts", updated);
     setAttempts((current) => current.map((item) => (item.id === attemptId ? updated : item)));
     await applyEvent({ kind: "challenge-skipped", at, attemptId, skillId: attempt.challenge.skillId, reason });
+
+    // "Not today" is not failure. The mission record closes its attempt and
+    // schedules the ordinary follow-up, which will simply ask whether a
+    // similar situation has happened since.
+    if (reason !== "swapped") {
+      const mission = missions.find((item) => item.attemptId === attemptId);
+      if (mission && mission.ladder.done === null) {
+        const updatedMission = logLadder(
+          mission,
+          { done: false, theyResponded: null, naturalness: null, unpromptedNextTime: null },
+          at,
+        );
+        await repo.put("missions", updatedMission);
+        setMissions((current) => current.map((item) => (item.id === updatedMission.id ? updatedMission : item)));
+      }
+    }
 
     // "Not today" closes today's optional mission without treating it as a
     // failed attempt. A swap is different: the replacement remains the active
@@ -717,14 +841,44 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         await applyEvent({ kind: "session-completed", at, sessionId: closed.id, focusSkillId: closed.focusSkillId });
       }
     }
-  }, [attempts, applyEvent, todayPlan]);
+  }, [attempts, missions, applyEvent, todayPlan]);
 
   const swapChallenge = useCallback<StoreValue["swapChallenge"]>(async (attemptId) => {
     const attempt = attempts.find((item) => item.id === attemptId);
     if (!attempt) return null;
+    const currentSituation =
+      attempt.situationId ?? (attempt.challengeId.startsWith("gps.") ? attempt.challengeId.slice(4) : undefined);
+    const alternative = todayPlan?.missionPlan?.alternatives.find(
+      (situation) => situation.id !== currentSituation,
+    );
     await skipChallenge(attemptId, "swapped");
-    return assignChallenge(attempt.challenge.skillId);
+    return assignChallenge(attempt.challenge.skillId, alternative ? { situationId: alternative.id } : undefined);
+  }, [attempts, todayPlan, skipChallenge, assignChallenge]);
+
+  const swapMissionContext = useCallback<StoreValue["swapMissionContext"]>(async (attemptId, situationId) => {
+    const attempt = attempts.find((item) => item.id === attemptId);
+    if (!attempt) return null;
+    await skipChallenge(attemptId, "swapped");
+    return assignChallenge(attempt.challenge.skillId, { situationId });
   }, [attempts, skipChallenge, assignChallenge]);
+
+  const answerMissionFollowUp = useCallback<StoreValue["answerMissionFollowUp"]>(async (missionId, answer) => {
+    const at = new Date().toISOString();
+    const mission = missions.find((item) => item.id === missionId);
+    if (!mission) return;
+    const updated = logFollowUp(mission, answer, at);
+    await repo.put("missions", updated);
+    setMissions((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+  }, [missions]);
+
+  const answerMissionRetention = useCallback<StoreValue["answerMissionRetention"]>(async (missionId, answer) => {
+    const at = new Date().toISOString();
+    const mission = missions.find((item) => item.id === missionId);
+    if (!mission) return;
+    const updated = logRetentionCheck(mission, answer, at);
+    await repo.put("missions", updated);
+    setMissions((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+  }, [missions]);
 
   const postponeChallenge = useCallback<StoreValue["postponeChallenge"]>(async (attemptId, days = 1) => {
     const attempt = attempts.find((item) => item.id === attemptId);
@@ -820,6 +974,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setObservations([]);
     achievementsRef.current = [];
     setAchievements([]);
+    setMissions([]);
     setPreference(EMPTY_PREFERENCE);
   }, []);
 
@@ -847,7 +1002,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       transfer,
       situational,
       situationMap,
+      behaviourMap,
       bridge,
+      missions,
+      missionCheckIns,
       todayPlan,
       justUnlocked,
       dismissUnlocked: () => setJustUnlocked([]),
@@ -861,6 +1019,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       completeChallenge,
       skipChallenge,
       swapChallenge,
+      swapMissionContext,
+      answerMissionFollowUp,
+      answerMissionRetention,
       postponeChallenge,
       correctSkill,
       updatePreference,
@@ -874,9 +1035,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }),
     [
       ready, loadError, user, preference, states, goals, events, attempts, reflections, simulations, evaluations,
-      sessions, insights, experiments, observations, achievements, reviews, independence, transfer, situational, situationMap, bridge, todayPlan, justUnlocked,
+      sessions, insights, experiments, observations, achievements, reviews, independence, transfer, situational,
+      situationMap, behaviourMap, bridge, missions, missionCheckIns, todayPlan, justUnlocked,
       completeOnboarding, setFocus, recordLessonRead, recordExercise, saveSimulation, assignChallenge,
-      completeChallenge, skipChallenge, swapChallenge, postponeChallenge, correctSkill, updatePreference,
+      completeChallenge, skipChallenge, swapChallenge, swapMissionContext, answerMissionFollowUp,
+      answerMissionRetention, postponeChallenge, correctSkill, updatePreference,
       startExperiment, recordObservation, recordEvidenceEvent,
       endExperiment, dismissInsight, exportData, importData, wipeData,
     ],

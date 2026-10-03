@@ -1,11 +1,18 @@
 // ---------------------------------------------------------------------------
-// Real-world missions as the centre of the loop.
+// Real-world missions as the centre of the loop — and the single canonical
+// lifecycle for them.
 //
 // The product line is app-time PLUS one real conversation. This module gives
 // that conversation a first-class lifecycle instead of a single outcome flag:
 //
 //   skill -> micro-lesson -> simulation -> REAL MISSION -> outcome ladder
 //     -> reflection -> delayed follow-up (same mission, ~5 days) -> retention
+//
+// Everything about a real-world mission lives here. Challenges are how a
+// mission is *assigned*, reflections are how it is *remembered*, but the
+// lifecycle state machine — what is due, what counts as success, what evidence
+// a mission produced — is this file and nothing else. No other module may
+// define a second idea of "a successful mission".
 //
 // The outcome ladder is deliberately staged — doing it is not the same as it
 // landing, and neither is the same as doing it again unprompted:
@@ -15,10 +22,18 @@
 //   3. How natural did it feel?
 //   4. Would you do it again without a prompt?
 //
+// and the delayed follow-up separates intent from behaviour:
+//
+//   "Yes, and I did it naturally"            spontaneous use
+//   "Yes, but I still had to think about it" emerging transfer
+//   "The situation came up but I did not"    an honest miss — recorded, never punished
+//   "It has not come up yet"                 silence, not failure
+//
 // Pure functions over persisted shapes. No I/O.
 // ---------------------------------------------------------------------------
 
-import type { BehaviourKey, ChallengeAttempt, Id } from "./types";
+import { behaviourLabel } from "./behaviours";
+import type { BehaviourKey, ChallengeAttempt, Id, IsoInstant, Reflection } from "./types";
 
 export const FOLLOW_UP_DAYS = 5;
 /** A retention test after the follow-up confirms (or not) that it stuck. */
@@ -35,19 +50,45 @@ export interface MissionLadder {
   unpromptedNextTime: "yes" | "not-yet" | "no" | null;
 }
 
+/**
+ * The delayed follow-up is the honest half of the ladder: it asks what
+ * actually happened later, in ordinary life, rather than what the user
+ * intended in the moment.
+ */
+export const MISSION_FOLLOW_UP_ANSWERS = [
+  "natural",
+  "effortful",
+  "missed",
+  "no-opportunity",
+] as const;
+export type MissionFollowUpAnswer = (typeof MISSION_FOLLOW_UP_ANSWERS)[number];
+
+export const MISSION_FOLLOW_UP_LABELS: Record<MissionFollowUpAnswer, string> = {
+  natural: "Yes, and I did it naturally",
+  effortful: "Yes, but I still had to think about it",
+  missed: "The situation came up but I did not do it",
+  "no-opportunity": "It has not come up yet",
+};
+
 export interface MissionRecord {
   id: Id;
   attemptId: Id;
   behaviour: BehaviourKey;
   skillId: Id;
   assignedAt: string;
+  /** Named situation this mission came from, when there was one. */
+  situationId?: string;
   /** When stage 1+ was logged as done in a real interaction. */
   completedRealAt: string | null;
   ladder: MissionLadder;
   followUpDueAt: string | null;
   followUpCompletedAt: string | null;
+  /** The delayed follow-up's answer — behaviour later, not intent in the moment. */
+  followUpAnswer: MissionFollowUpAnswer | null;
   /** Set once a post-follow-up simulation or second mission is scored. */
   retentionCheckedAt: string | null;
+  /** The retention check's answer: did the behaviour hold after the gap? */
+  retentionAnswer: MissionFollowUpAnswer | null;
 }
 
 export function newMission(attempt: ChallengeAttempt, now: string): MissionRecord {
@@ -61,11 +102,14 @@ export function newMission(attempt: ChallengeAttempt, now: string): MissionRecor
     behaviour: (attempt.challenge.behaviour ?? "empathy") as BehaviourKey,
     skillId: attempt.challenge.skillId,
     assignedAt: attempt.assignedAt,
+    ...(attempt.situationId ? { situationId: attempt.situationId } : {}),
     completedRealAt: null,
     ladder: { done: null, theyResponded: null, naturalness: null, unpromptedNextTime: null },
     followUpDueAt: null,
     followUpCompletedAt: null,
+    followUpAnswer: null,
     retentionCheckedAt: null,
+    retentionAnswer: null,
   };
 }
 
@@ -117,6 +161,36 @@ export function logLadder(
   };
 }
 
+/**
+ * The delayed follow-up. Recording "it has not come up yet" is a complete and
+ * valid answer: it produces no evidence in either direction and is never
+ * counted against the user.
+ */
+export function logFollowUp(
+  mission: MissionRecord,
+  answer: MissionFollowUpAnswer,
+  now: string,
+): MissionRecord {
+  return {
+    ...mission,
+    followUpAnswer: answer,
+    followUpCompletedAt: now,
+  };
+}
+
+/** The retention check: did the behaviour hold after the gap? */
+export function logRetentionCheck(
+  mission: MissionRecord,
+  answer: MissionFollowUpAnswer,
+  now: string,
+): MissionRecord {
+  return {
+    ...mission,
+    retentionAnswer: answer,
+    retentionCheckedAt: now,
+  };
+}
+
 export type MissionStage =
   | "awaiting-outcome"
   | "awaiting-reflection"
@@ -127,7 +201,10 @@ export type MissionStage =
 
 /** What the UI should present right now for this mission. */
 export function missionStage(mission: MissionRecord, now: string): MissionStage {
-  if (mission.ladder.done !== true) return "awaiting-outcome";
+  // No outcome recorded yet at all. Once one is — including an honest "didn't
+  // do it" — the mission moves into its follow-up schedule rather than sitting
+  // unfinished forever.
+  if (mission.ladder.done === null) return "awaiting-outcome";
   if (!mission.followUpDueAt) return "awaiting-reflection";
   if (!mission.followUpCompletedAt) {
     return Date.parse(now) >= Date.parse(mission.followUpDueAt) ? "follow-up-due" : "follow-up-pending";
@@ -137,6 +214,60 @@ export function missionStage(mission: MissionRecord, now: string): MissionStage 
     return Date.parse(now) >= retentionDue ? "retention-test-due" : "follow-up-pending";
   }
   return "complete";
+}
+
+// ---------------------------------------------------------------------------
+// Evidence tiers.
+//
+// One ladder answer is a moment. A follow-up is a later week. A retention
+// check is a later month. The tier is the strongest thing this mission can
+// honestly claim, and every consumer — the transfer map, independence, the
+// Progress page — reads the tier rather than re-deciding what a mission meant.
+// ---------------------------------------------------------------------------
+
+export type MissionEvidenceTier =
+  | "not-attempted"
+  | "attempt"
+  | "landing"
+  | "emerging"
+  | "spontaneous"
+  | "retained";
+
+export const MISSION_TIER_LABELS: Record<MissionEvidenceTier, string> = {
+  "not-attempted": "Not attempted yet",
+  attempt: "Tried once",
+  landing: "Worked in real life",
+  emerging: "Coming back with effort",
+  spontaneous: "Used it without being prompted",
+  retained: "Still holding after a gap",
+};
+
+const TIER_RANK: Record<MissionEvidenceTier, number> = {
+  "not-attempted": 0,
+  attempt: 1,
+  landing: 2,
+  emerging: 3,
+  spontaneous: 4,
+  retained: 5,
+};
+
+function heldLater(answer: MissionFollowUpAnswer | null): boolean {
+  return answer === "natural" || answer === "effortful";
+}
+
+export function missionEvidenceTier(mission: MissionRecord): MissionEvidenceTier {
+  if (mission.ladder.done !== true) return "not-attempted";
+  const landed =
+    mission.ladder.theyResponded === "yes" ||
+    (typeof mission.ladder.naturalness === "number" && mission.ladder.naturalness >= 3);
+  if (heldLater(mission.retentionAnswer)) return "retained";
+  if (mission.followUpAnswer === "natural" || mission.retentionAnswer === "natural") return "spontaneous";
+  if (mission.followUpAnswer === "effortful") return "emerging";
+  return landed ? "landing" : "attempt";
+}
+
+export function tierAtLeast(tier: MissionEvidenceTier, minimum: MissionEvidenceTier): boolean {
+  return TIER_RANK[tier] >= TIER_RANK[minimum];
 }
 
 export type MissionVerdictTier = "full" | "partial" | "attempted-only" | "not-attempted";
@@ -178,4 +309,178 @@ export function retentionOutcome(tierAtFollowUp: MissionVerdictTier, tierOrigina
   if (rank[tierAtFollowUp] > rank[tierOriginal]) return "improved";
   if (rank[tierAtFollowUp] < rank[tierOriginal]) return "faded";
   return "held";
+}
+
+// ---------------------------------------------------------------------------
+// Delayed follow-ups, surfaced when due.
+//
+// A follow-up is offered at most once per checkpoint: a mission is either
+// follow-up-due or retention-test-due, never both, and once answered it does
+// not reappear. "It has not come up yet" is an answer that closes the
+// checkpoint — silence is recorded as silence, not upgraded into a failure by
+// asking again tomorrow.
+// ---------------------------------------------------------------------------
+
+export interface MissionCheckin {
+  mission: MissionRecord;
+  kind: "follow-up" | "retention";
+  /** The whole question, ready to show. */
+  question: string;
+  options: { value: MissionFollowUpAnswer; label: string }[];
+}
+
+const CHECKIN_OPTIONS = MISSION_FOLLOW_UP_ANSWERS.map((value) => ({
+  value,
+  label: MISSION_FOLLOW_UP_LABELS[value],
+}));
+
+function daysSince(from: IsoInstant, now: IsoInstant): number {
+  return Math.max(1, Math.round((Date.parse(now) - Date.parse(from)) / 86_400_000));
+}
+
+export function missionFollowUpQuestion(mission: MissionRecord, now: IsoInstant): string {
+  const when = mission.completedRealAt ?? mission.assignedAt;
+  const days = daysSince(when, now);
+  return `${days} day${days === 1 ? "" : "s"} ago you practised ${behaviourLabel(mission.behaviour)}. Has a similar situation happened since?`;
+}
+
+export function missionRetentionQuestion(mission: MissionRecord): string {
+  return `Last check-in you were using ${behaviourLabel(mission.behaviour)} outside the app. Has it come up again since — and did it hold without practice?`;
+}
+
+/** Every check-in that is due right now, oldest first — one per mission at most. */
+export function dueMissionCheckins(missions: MissionRecord[], now: IsoInstant): MissionCheckin[] {
+  const due: MissionCheckin[] = [];
+  for (const mission of missions) {
+    const stage = missionStage(mission, now);
+    if (stage === "follow-up-due") {
+      due.push({
+        mission,
+        kind: "follow-up",
+        question: missionFollowUpQuestion(mission, now),
+        options: CHECKIN_OPTIONS,
+      });
+    } else if (stage === "retention-test-due") {
+      due.push({
+        mission,
+        kind: "retention",
+        question: missionRetentionQuestion(mission),
+        options: CHECKIN_OPTIONS,
+      });
+    }
+  }
+  return due.sort((a, b) => a.mission.assignedAt.localeCompare(b.mission.assignedAt));
+}
+
+// ---------------------------------------------------------------------------
+// Evidence a mission produced. This is the only translation layer between
+// mission history and the independence model, so the store never counts a
+// completed easy mission as unprompted behaviour again.
+// ---------------------------------------------------------------------------
+
+export interface MissionEvidenceCounts {
+  /** Missions where the behaviour happened at all. */
+  attempts: number;
+  /** Missions where it happened AND landed — real-world success, self-reported. */
+  landings: number;
+  /**
+   * Missions with later evidence of use without a Rapport prompt: a delayed
+   * follow-up or retention check reporting "I did it naturally". Intent at the
+   * time ("would do it again unprompted") is NOT counted here.
+   */
+  unprompted: number;
+  /** Missions where the behaviour held again after the gap. */
+  retained: number;
+  /** Follow-ups that honestly reported the situation never arose. Never failure. */
+  noOpportunity: number;
+}
+
+/**
+ * Real-world landing count over the whole record. Each mission counts at most
+ * once, if EITHER its ladder/follow-up says it landed OR its recorded outcome
+ * says it worked at a manageable difficulty — so the two self-report sources
+ * can never double-count the same mission.
+ */
+export function realWorldLandingCount(
+  attempts: readonly ChallengeAttempt[],
+  missions: readonly MissionRecord[],
+): number {
+  const byAttempt = new Map(missions.map((mission) => [mission.attemptId, mission]));
+  let count = 0;
+  for (const attempt of attempts) {
+    const mission = byAttempt.get(attempt.id);
+    const tierLanded = mission ? tierAtLeast(missionEvidenceTier(mission), "landing") : false;
+    const outcomeLanded =
+      attempt.completedAt !== undefined &&
+      attempt.outcome !== undefined &&
+      attempt.outcome !== "no" &&
+      typeof attempt.perceivedDifficulty === "number" &&
+      attempt.perceivedDifficulty <= 3;
+    if (tierLanded || outcomeLanded) count += 1;
+  }
+  return count;
+}
+
+export function missionEvidenceCounts(missions: MissionRecord[]): MissionEvidenceCounts {
+  const counts: MissionEvidenceCounts = {
+    attempts: 0,
+    landings: 0,
+    unprompted: 0,
+    retained: 0,
+    noOpportunity: 0,
+  };
+  for (const mission of missions) {
+    const tier = missionEvidenceTier(mission);
+    if (tier !== "not-attempted") counts.attempts += 1;
+    if (tierAtLeast(tier, "landing")) counts.landings += 1;
+    if (tier === "spontaneous" || tier === "retained") counts.unprompted += 1;
+    if (tier === "retained") counts.retained += 1;
+    if (mission.followUpAnswer === "no-opportunity" || mission.retentionAnswer === "no-opportunity") {
+      counts.noOpportunity += 1;
+    }
+  }
+  return counts;
+}
+
+// ---------------------------------------------------------------------------
+// Reconciliation with history.
+//
+// Missions are created at assignment, but attempts written by older versions
+// of the app (or restored from a backup) have no mission row. One pass over
+// the attempt history derives them deterministically, so the lifecycle covers
+// the whole record rather than only what happened after this version shipped.
+// ---------------------------------------------------------------------------
+
+export function reconcileMissions(
+  attempts: readonly ChallengeAttempt[],
+  reflections: readonly Reflection[],
+  existing: readonly MissionRecord[],
+  now: IsoInstant,
+): MissionRecord[] {
+  const byId = new Map(existing.map((mission) => [mission.id, mission]));
+  const result = [...existing];
+  for (const attempt of attempts) {
+    const id = `mission:${attempt.id}`;
+    if (byId.has(id)) continue;
+    let mission = newMission(attempt, now);
+    const reflection = reflections
+      .filter((item) => item.subject.kind === "challenge" && item.subject.attemptId === attempt.id)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
+    if (reflection) {
+      const done = reflection.attempted === "yes" || reflection.attempted === "partly";
+      mission = logLadder(
+        mission,
+        {
+          done,
+          theyResponded: null,
+          naturalness: null,
+          unpromptedNextTime: null,
+        },
+        reflection.createdAt,
+      );
+    }
+    byId.set(id, mission);
+    result.push(mission);
+  }
+  return result;
 }

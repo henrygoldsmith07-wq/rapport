@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button, Card, Field, TextArea } from "@/components/ui";
 import { REFLECTION_PROMPTS } from "@/domain/reflection";
 import { useStore } from "@/state/store";
+import type { MissionLadder } from "@/domain/real-world-mission";
 import type { ChallengeOutcome, SocialGpsCheckin } from "@/domain/types";
 
 // ---------------------------------------------------------------------------
@@ -28,6 +29,11 @@ export function ReflectionForm({ attemptId, onDone }: { attemptId: string; onDon
   const [warning, setWarning] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [continued, setContinued] = useState<SocialGpsCheckin["conversation"] | null>(null);
+  // The mission ladder — two optional questions that separate "I did it" from
+  // "it landed" from "I would do it unprompted". Optional so the minimum
+  // reflection stays two taps.
+  const [theyResponded, setTheyResponded] = useState<MissionLadder["theyResponded"]>(null);
+  const [unpromptedNextTime, setUnpromptedNextTime] = useState<MissionLadder["unpromptedNextTime"]>(null);
 
   const attempt = store.attempts.find((item) => item.id === attemptId);
   const outcomeOptions = REFLECTION_PROMPTS[0]?.options ?? [];
@@ -50,6 +56,12 @@ export function ReflectionForm({ attemptId, onDone }: { attemptId: string; onDon
           isSituation && continued
             ? { remembered: attempted, conversation: continued, ease: difficulty as 1 | 2 | 3 | 4 | 5 }
             : undefined,
+        ladder: {
+          done: attempted === "yes" || attempted === "partly",
+          theyResponded,
+          naturalness: null,
+          unpromptedNextTime,
+        },
       });
       if (result.warning) {
         setWarning(result.warning);
@@ -123,6 +135,51 @@ export function ReflectionForm({ attemptId, onDone }: { attemptId: string; onDon
         </div>
         <p className="mt-1.5 text-xs" style={{ color: "var(--text-faint)" }}>
           1 = easy, 5 = very hard. This is the main signal for whether things are getting easier.
+        </p>
+      </fieldset>
+
+      <fieldset className="mt-4">
+        <legend className="text-sm font-medium">Did they visibly respond? (optional)</legend>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {([
+            ["yes", "They responded"],
+            ["no", "They didn't"],
+            ["unclear", "Can't tell"],
+          ] as const).map(([value, label]) => (
+            <Button
+              key={value}
+              size="sm"
+              variant={theyResponded === value ? "primary" : "secondary"}
+              aria-pressed={theyResponded === value}
+              onClick={() => setTheyResponded(value)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+      </fieldset>
+
+      <fieldset className="mt-4">
+        <legend className="text-sm font-medium">Would you do it again without being prompted? (optional)</legend>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {([
+            ["yes", "Yes, unprompted"],
+            ["not-yet", "Not yet"],
+            ["no", "Probably not"],
+          ] as const).map(([value, label]) => (
+            <Button
+              key={value}
+              size="sm"
+              variant={unpromptedNextTime === value ? "primary" : "secondary"}
+              aria-pressed={unpromptedNextTime === value}
+              onClick={() => setUnpromptedNextTime(value)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+        <p className="mt-1.5 text-xs" style={{ color: "var(--text-faint)" }}>
+          A later check-in — not this answer — is what counts as evidence of using it unprompted.
         </p>
       </fieldset>
 

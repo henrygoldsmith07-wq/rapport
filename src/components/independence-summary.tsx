@@ -23,12 +23,15 @@ import { Badge, Card, EmptyState } from "@/components/ui";
 // the component says so rather than dressing it up.
 // ---------------------------------------------------------------------------
 
+// Every stage is defined by user-observable behaviour, and every transition is
+// backed by stored evidence that matches these words exactly — a stage never
+// promises more than the evidence behind it.
 const STAGE_BLURB: Record<IndependenceStage, string> = {
-  1: "Building reliable repetitions.",
-  2: "Repetitions are becoming reliable.",
-  3: "Skills are landing outside the app.",
-  4: "Holding without prompting. The risk now is forgetting.",
-  5: "Holding without the app. Training can stop.",
+  1: "Learning — needs instruction and some help.",
+  2: "Practising — can do it reliably in rehearsal.",
+  3: "Applying — has used it successfully in real situations.",
+  4: "Maintaining — uses it naturally with little or no prompting.",
+  5: "Independent — it holds across time and contexts without regular Rapport use.",
 };
 
 export function IndependenceSummary({
@@ -82,6 +85,9 @@ export function IndependenceSummary({
       {/* Why this stage — counts, not narrative. */}
       <section className="mt-5 border-t pt-4" style={{ borderColor: "var(--border)" }}>
         <h3 className="text-sm font-semibold">What this is based on</h3>
+        <p className="mt-1 text-xs" style={{ color: "var(--text-faint)" }}>
+          The evidence that caused this stage — nothing hidden, nothing averaged away.
+        </p>
         <dl className="mt-2 grid gap-x-6 gap-y-2 sm:grid-cols-2">
           {evidence.map((line) => (
             <div key={line.label} className="flex items-baseline justify-between gap-3 text-sm">

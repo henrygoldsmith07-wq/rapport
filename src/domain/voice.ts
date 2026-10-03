@@ -160,6 +160,45 @@ export function feedbackFor(metrics: VoiceTurnMetrics[]): VoiceFeedback {
   return { observations, suggestion: best?.text ?? "Pace, fillers and reply length are all in a comfortable range." };
 }
 
+/**
+ * How the conversation changed as it went, in one or two plain sentences —
+ * "Your answers became shorter and more direct." rather than a dashboard of
+ * speech statistics. Deliberately says nothing about personality, emotion,
+ * accent or quality; only about mechanics the user can change.
+ */
+export function voiceTrendLines(metrics: VoiceTurnMetrics[]): string[] {
+  const usable = metrics.filter((item) => item.wordCount >= 4);
+  if (usable.length < 4) return [];
+  const half = Math.floor(usable.length / 2);
+  const earlier = usable.slice(0, half);
+  const later = usable.slice(half);
+  const mean = (items: VoiceTurnMetrics[], read: (item: VoiceTurnMetrics) => number): number =>
+    items.reduce((sum, item) => sum + read(item), 0) / items.length;
+
+  const lines: string[] = [];
+  const earlierWords = mean(earlier, (item) => item.wordCount);
+  const laterWords = mean(later, (item) => item.wordCount);
+  if (earlierWords >= 25 && laterWords <= earlierWords * 0.7) {
+    lines.push("Your answers became shorter and more direct as the conversation went on.");
+  } else if (earlierWords < 20 && laterWords >= earlierWords * 1.5 && laterWords >= 25) {
+    lines.push("You gave more to work with as the conversation went on than at the start.");
+  }
+
+  const earlierGap = mean(earlier, (item) => item.longestPauseMs);
+  const laterGap = mean(later, (item) => item.longestPauseMs);
+  if (laterGap >= earlierGap + 400) {
+    lines.push("You left more space before replying later in the conversation.");
+  }
+
+  const earlierFillers = mean(earlier, (item) => item.fillerCount / Math.max(item.wordCount, 1));
+  const laterFillers = mean(later, (item) => item.fillerCount / Math.max(item.wordCount, 1));
+  if (earlierFillers > 0.02 && laterFillers <= earlierFillers * 0.6) {
+    lines.push("Fillers dropped as the conversation went on.");
+  }
+
+  return lines.slice(0, 2);
+}
+
 /** Turn share across a conversation, added to each turn's metrics. */
 export function withTurnShare(userMetrics: VoiceTurnMetrics[], characterWordCount: number): VoiceTurnMetrics[] {
   const userWords = userMetrics.reduce((sum, item) => sum + item.wordCount, 0);

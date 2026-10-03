@@ -9,6 +9,7 @@ import {
   recentCompletedScenarioIds,
   SCENARIOS,
   type ScenarioDifficultyBand,
+  type ScenarioInterpretation,
 } from "@/domain/scenarios";
 import { getSkill } from "@/domain/skills";
 import type { SimulationScenario } from "@/domain/types";
@@ -33,6 +34,7 @@ export default function PractisePage() {
   const [difficulty, setDifficulty] = useState<1 | 2 | 3 | 4 | 5>(3);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [builtScenario, setBuiltScenario] = useState<SimulationScenario | null>(null);
+  const [interpretation, setInterpretation] = useState<ScenarioInterpretation | null>(null);
   const [libraryMode, setLibraryMode] = useState<"recommended" | "all">("recommended");
   const [libraryQuery, setLibraryQuery] = useState("");
   const [difficultyBand, setDifficultyBand] = useState<ScenarioDifficultyBand>("any");
@@ -71,10 +73,15 @@ export default function PractisePage() {
   });
   const recentSet = new Set(recentScenarioIds);
 
-  const build = async () => {
+  const build = async (correction?: { skillId: string }) => {
     setRefusal(null);
     setBuiltScenario(null);
-    const result = buildScenario({ description, difficulty, now: new Date().toISOString() });
+    const result = buildScenario({
+      description,
+      difficulty,
+      now: new Date().toISOString(),
+      ...(correction ? { correction } : {}),
+    });
     if (!result.ok) {
       setRefusal(result.message);
       return;
@@ -85,6 +92,7 @@ export default function PractisePage() {
       ...current.filter((scenario) => scenario.id !== result.scenario.id),
     ]);
     setBuiltScenario(result.scenario);
+    setInterpretation(result.interpretation);
   };
 
   const removeSavedScenario = async (scenarioId: string) => {
@@ -139,7 +147,7 @@ export default function PractisePage() {
           </div>
         </fieldset>
         <div className="mt-4 flex flex-wrap gap-2">
-          <Button onClick={build} disabled={description.trim().length < 8}>Build it</Button>
+          <Button onClick={() => void build()} disabled={description.trim().length < 8}>Build it</Button>
         </div>
         {builtScenario ? (
           <div
@@ -158,10 +166,50 @@ export default function PractisePage() {
             <p className="mt-1.5 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
               {builtScenario.objective}
             </p>
-            <div className="mt-3">
+
+            {interpretation ? (
+              <>
+                <p className="mt-3 text-sm leading-relaxed">{interpretation.explanation}</p>
+                {/* A correction rebuilds the practice — it is not a rename. */}
+                {interpretation.skillOptions.length > 1 ? (
+                  <div className="mt-3">
+                    <p className="text-xs font-medium uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+                      Not the hard part? Rebuild around a different skill
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {interpretation.skillOptions.map((option) => (
+                        <Button
+                          key={option.skillId}
+                          size="sm"
+                          variant={builtScenario.skillIds[0] === option.skillId ? "primary" : "secondary"}
+                          onClick={() => void build({ skillId: option.skillId })}
+                        >
+                          {option.name}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+                <div className="mt-3 border-t pt-3" style={{ borderColor: "var(--border)" }}>
+                  <p className="text-xs font-medium uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+                    The real-world version
+                  </p>
+                  <p className="mt-1.5 text-sm leading-relaxed">{interpretation.realWorldMission}</p>
+                </div>
+              </>
+            ) : null}
+
+            <div className="mt-3 flex flex-wrap gap-2">
               <Link href={`/practise/${encodeURIComponent(builtScenario.id)}`}>
                 <Button size="sm">Start this practice</Button>
               </Link>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => void store.assignChallenge(builtScenario.skillIds[0] ?? "")}
+              >
+                Give me a real-world version
+              </Button>
             </div>
           </div>
         ) : null}

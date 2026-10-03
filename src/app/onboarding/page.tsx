@@ -165,9 +165,27 @@ export default function OnboardingPage() {
 
       {isLast ? (
         <Card className="mt-4">
-          <Badge tone="accent">Your starting point</Badge>
+          <Badge tone="accent">Your first session</Badge>
           <p className="mt-3 text-sm leading-relaxed">{describeProfile(preview)}</p>
-          <p className="mt-2 text-xs" style={{ color: "var(--text-faint)" }}>You can correct any of these at any time from the Skills page.</p>
+          <ol className="mt-3 space-y-1.5 text-sm">
+            <li className="flex gap-2">
+              <span className="tabular-nums" style={{ color: "var(--text-faint)" }}>1.</span>
+              Your first skill, with a two-minute principle behind it
+            </li>
+            <li className="flex gap-2">
+              <span className="tabular-nums" style={{ color: "var(--text-faint)" }}>2.</span>
+              A short rehearsal, so you have heard yourself try it once
+            </li>
+            <li className="flex gap-2">
+              <span className="tabular-nums" style={{ color: "var(--text-faint)" }}>3.</span>
+              One real-world mission: a single specific thing to do in an actual conversation
+            </li>
+          </ol>
+          <p className="mt-3 text-xs leading-relaxed" style={{ color: "var(--text-faint)" }}>
+            These starting points are provisional guesses, not measurements — the app learns what is actually
+            true from what you record after real conversations. You can correct any of it at any time from the
+            Skills page.
+          </p>
         </Card>
       ) : null}
 

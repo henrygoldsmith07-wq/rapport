@@ -10,7 +10,7 @@ import { composeReply, newMemory, planTurn, rebuildMemory, seededRng, shouldEnd,
 import { floorSnapshot, maxConsecutiveCharacterTurns, nextSpeaker } from "@/domain/floor";
 import { namesAddressed } from "@/domain/addressing";
 import type { CharacterMemory } from "@/domain/simulator";
-import { analyseTurn, feedbackFor, wordsFromTranscript } from "@/domain/voice";
+import { analyseTurn, feedbackFor, voiceTrendLines, wordsFromTranscript } from "@/domain/voice";
 import type {
   AssistLevel,
   Simulation,
@@ -393,6 +393,7 @@ export function SimulationRunner({
 
   if (ended && evaluation) {
     const voice = voiceMetrics.length > 0 ? feedbackFor(voiceMetrics) : null;
+    const trendLines = voice ? voiceTrendLines(voiceMetrics) : [];
     return (
       <>
         <FeedbackPanel evaluation={evaluation} skillName={skill?.name ?? "this skill"} />
@@ -400,8 +401,24 @@ export function SimulationRunner({
         {voice ? (
           <Card className="mt-4">
             <h3 className="text-base font-semibold">How you sounded</h3>
-            <Evidence items={voice.observations} />
-            {voice.suggestion ? <Hedged label="Worth trying">{voice.suggestion}</Hedged> : null}
+            {/* The plain sentences come first: "your answers became shorter"
+                changes behaviour, a table of speech statistics does not. */}
+            {trendLines.length > 0 ? (
+              <ul className="mt-3 space-y-1.5">
+                {trendLines.map((line) => (
+                  <li key={line} className="text-[15px] leading-relaxed">{line}</li>
+                ))}
+              </ul>
+            ) : null}
+            <details className="mt-3">
+              <summary className="cursor-pointer text-sm" style={{ color: "var(--text-muted)" }}>
+                Show the measurements
+              </summary>
+              <div className="mt-2">
+                <Evidence items={voice.observations} />
+                {voice.suggestion ? <Hedged label="Worth trying">{voice.suggestion}</Hedged> : null}
+              </div>
+            </details>
             <p className="mt-3 text-[11px]" style={{ color: "var(--text-faint)" }}>
               Measured from the transcript and its timings only. No audio was stored, and nothing here infers
               anything about you beyond pace, fillers and pauses.
@@ -498,15 +515,18 @@ export function SimulationRunner({
           }}
         />
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <Button onClick={() => void send(draft)} disabled={busy || !draft.trim()}>
-            <Send size={15} aria-hidden="true" /> Send
-          </Button>
+          {/* With voice on, speaking is the primary way to take a turn — it is
+              how the real conversation will actually go. Text stays fully
+              supported either way. */}
           {store.preference.voiceEnabled ? (
-            <Button variant="secondary" onClick={toggleVoice} aria-pressed={listening}>
+            <Button onClick={toggleVoice} aria-pressed={listening}>
               {listening ? <Square size={15} aria-hidden="true" /> : <Mic size={15} aria-hidden="true" />}
               {listening ? "Stop" : "Speak"}
             </Button>
           ) : null}
+          <Button variant={store.preference.voiceEnabled ? "secondary" : "primary"} onClick={() => void send(draft)} disabled={busy || !draft.trim()}>
+            <Send size={15} aria-hidden="true" /> Send
+          </Button>
           <Button variant="ghost" onClick={() => void finish()} disabled={!canEnd || busy}>
             End &amp; get feedback
           </Button>

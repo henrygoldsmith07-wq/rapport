@@ -109,7 +109,9 @@ describe("assessIndependence — stages", () => {
       ready("conv.follow-up", { lastPractisedAt: daysAgo(DURABILITY_GAP_DAYS + 4) }),
       ready("conv.active-listening", { lastPractisedAt: daysAgo(2) }),
     ];
-    const result = assessIndependence({ ...base, states, validatedTransfers: 2 });
+    // Maintaining needs unprompted-use evidence; the point of this test is the
+    // durability gate, so that evidence is supplied and the fresh skill blocks.
+    const result = assessIndependence({ ...base, states, validatedTransfers: 2, unpromptedMissions: 1 });
     expect(result.stage).toBe(4);
     expect(result.selfSustaining).toHaveLength(1);
   });

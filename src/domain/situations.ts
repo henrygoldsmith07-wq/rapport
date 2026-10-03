@@ -1,9 +1,10 @@
-import { behaviourLabel } from "./behaviours";
+import { behaviourForSkill, behaviourLabel } from "./behaviours";
 import type {
   BehaviourKey,
   Challenge,
   ChallengeAttempt,
   Id,
+  IsoInstant,
   Reflection,
   SocialGpsCheckin,
   TrainingContext,
@@ -123,6 +124,229 @@ export const SITUATIONS = [
       "You did not apologise before starting",
     ],
     contexts: ["work", "study"],
+  },
+  // --- The wider map of ordinary life ------------------------------------
+  // A skill only counts once it travels. These situations are the rooms the
+  // product can suggest testing a behaviour in: specific enough to picture,
+  // ordinary enough to actually happen this week.
+  {
+    id: "classroom",
+    label: "Classroom",
+    description: "A class or seminar where you tend to listen rather than contribute.",
+    skillId: "conf.groups",
+    behaviour: "contribution",
+    mission: "In one class or seminar, contribute one point before anyone asks for your view.",
+    context: "A lesson, seminar or workshop where discussion happens.",
+    completionCriteria: [
+      "You spoke before being invited",
+      "Your point connected to the work in front of you",
+      "It was one sentence, not a speech",
+    ],
+    contexts: ["study"],
+  },
+  {
+    id: "university",
+    label: "Sixth form / university",
+    description: "Course-mates and campus life, where conversations start from nothing.",
+    skillId: "conv.start",
+    behaviour: "questionQuality",
+    mission: "In one conversation at sixth form or university, ask one open question about what they are studying or working on.",
+    context: "Between classes, in a shared space, or on a course with people you barely know.",
+    completionCriteria: [
+      "The question could not be answered with yes or no",
+      "You asked it out loud",
+      "You stayed for their answer",
+    ],
+    contexts: ["study", "social"],
+  },
+  {
+    id: "workplace",
+    label: "Workplace",
+    description: "Ordinary work conversations where you stay neutral when you have a view.",
+    skillId: "conf.opinions",
+    behaviour: "assertiveness",
+    mission: "In one workplace conversation, state a preference or opinion once, with one reason, without hedging it.",
+    context: "A chat with a colleague where a decision or preference comes up.",
+    completionCriteria: [
+      "You said what you actually think",
+      "One reason, no run-up",
+      "You did not immediately soften it",
+    ],
+    contexts: ["work"],
+  },
+  {
+    id: "meeting",
+    label: "Meeting",
+    description: "A scheduled meeting where the first contribution is the expensive one.",
+    skillId: "conf.groups",
+    behaviour: "contribution",
+    mission: "In one meeting, make one comment in the first ten minutes — agreement plus one sentence counts.",
+    context: "A team meeting, stand-up, or group call.",
+    completionCriteria: [
+      "You spoke within the first ten minutes",
+      "Unprompted — nobody asked you directly",
+    ],
+    contexts: ["work", "study"],
+  },
+  {
+    id: "sports-team",
+    label: "Sports team",
+    description: "Training, matches and the social side around them.",
+    skillId: "grp.include",
+    behaviour: "inclusion",
+    mission: "In one session or social with your team, bring someone into the conversation by name with a specific question.",
+    context: "Before, during or after training — wherever the group gathers.",
+    completionCriteria: [
+      "You used their name",
+      "Your question was specific, not general",
+      "You left space for their answer",
+    ],
+    contexts: ["social"],
+  },
+  {
+    id: "family",
+    label: "Family",
+    description: "Family conversations where advice arrives before it is asked for.",
+    skillId: "emp.validation",
+    behaviour: "empathy",
+    mission: "In one family conversation, name how the other person seems to feel before offering any view or advice.",
+    context: "At home, on the phone, or in a family group chat.",
+    completionCriteria: [
+      "You named how it seemed for them",
+      "No advice straight after",
+    ],
+    contexts: ["family"],
+  },
+  {
+    id: "close-friends",
+    label: "Close friends",
+    description: "Conversations with people you know well, where depth is one question away.",
+    skillId: "conv.follow-up",
+    behaviour: "followUpQuality",
+    mission: "With a close friend, ask one follow-up question about something they mentioned before changing the subject.",
+    context: "Any conversation with someone you know well.",
+    completionCriteria: [
+      "Your question used a detail they actually shared",
+      "You asked before moving the conversation on",
+    ],
+    contexts: ["social", "family"],
+  },
+  {
+    id: "new-people",
+    label: "New people",
+    description: "First conversations where questions without disclosure feel like an interview.",
+    skillId: "conv.balance",
+    behaviour: "reciprocity",
+    mission: "In one conversation with someone new, offer something about yourself after they answer, before your next question.",
+    context: "A first conversation at work, class, an event, or through a mutual friend.",
+    completionCriteria: [
+      "You offered something of your own between questions",
+      "It was related to what they said",
+    ],
+    contexts: ["strangers", "social", "work", "study"],
+  },
+  {
+    id: "club",
+    label: "Club or society",
+    description: "A club, class or society where conversations are already running when you arrive.",
+    skillId: "grp.joining",
+    behaviour: "floorEntry",
+    mission: "At a club or society session, join one conversation already in progress — on their topic, not a new one.",
+    context: "A club, society, regular class or hobby group.",
+    completionCriteria: [
+      "You listened first",
+      "Your first contribution was on the topic in play",
+      "No apology for joining",
+    ],
+    contexts: ["social", "strangers"],
+  },
+  {
+    id: "disagreement",
+    label: "Disagreement",
+    description: "A live disagreement where being understood matters more than winning.",
+    skillId: "asrt.disagree",
+    behaviour: "assertiveness",
+    mission: "In one disagreement, restate their position in a way they could recognise before giving your own view.",
+    context: "Any disagreement where the relationship matters more than the point.",
+    completionCriteria: [
+      "You named their position without arguing with it",
+      "You gave your view after, not instead",
+    ],
+    contexts: ["work", "study", "social", "family"],
+  },
+  {
+    id: "asking-for-help",
+    label: "Asking for help",
+    description: "A moment where a direct request would work better than a hint.",
+    skillId: "asrt.requests",
+    behaviour: "assertiveness",
+    mission: "Ask directly for one thing you need today — what it is and when — without apologising for asking.",
+    context: "Work, study or home — anywhere a hint has not worked.",
+    completionCriteria: [
+      "Stated as a request, not a hint",
+      "You said what and by when",
+      "No apology for asking",
+    ],
+    contexts: ["work", "study", "family", "social"],
+  },
+  {
+    id: "saying-no",
+    label: "Saying no",
+    description: "A request you would normally accept reluctantly.",
+    skillId: "asrt.no",
+    behaviour: "assertiveness",
+    mission: "Decline one request today with a clear no and at most one reason.",
+    context: "Any request you would normally take on out of habit or guilt.",
+    completionCriteria: [
+      "The no came in the first sentence",
+      "One reason at most",
+      "You did not offer a substitute you did not want",
+    ],
+    contexts: ["work", "study", "family", "social"],
+  },
+  {
+    id: "join-group",
+    label: "Joining a conversation",
+    description: "An existing group conversation you would normally hover beside.",
+    skillId: "grp.joining",
+    behaviour: "floorEntry",
+    mission: "Join one conversation already in progress by contributing on the topic being discussed.",
+    context: "A break, a kitchen, an event — wherever people are already talking.",
+    completionCriteria: [
+      "You listened first",
+      "Your first contribution was on the topic in play",
+      "No apology for joining",
+    ],
+    contexts: ["work", "study", "social", "strangers"],
+  },
+  {
+    id: "small-talk",
+    label: "Keeping small talk going",
+    description: "The small exchanges that usually fade after one or two turns.",
+    skillId: "conv.start",
+    behaviour: "questionQuality",
+    mission: "Keep one small-talk conversation going for three exchanges, using one open question.",
+    context: "Any brief, ordinary conversation — a queue, a kitchen, before a meeting starts.",
+    completionCriteria: [
+      "Three back-and-forth exchanges",
+      "At least one open question",
+      "You ended it deliberately rather than letting it stall",
+    ],
+    contexts: ["work", "study", "social", "strangers"],
+  },
+  {
+    id: "deeper-conversation",
+    label: "Turning small talk into a real conversation",
+    description: "The moment where one more genuine question changes the whole exchange.",
+    skillId: "conv.follow-up",
+    behaviour: "followUpQuality",
+    mission: "In one small-talk conversation, follow up on one answer with a slightly more personal question — how they found it, not just what happened.",
+    context: "A conversation that is pleasant but surface-level so far.",
+    completionCriteria: [
+      "Your question went one level deeper than the facts",
+      "It grew out of something they actually said",
+    ],
+    contexts: ["social", "work", "study", "strangers"],
   },
 ] as const satisfies readonly Situation[];
 
@@ -412,5 +636,219 @@ export function situationalMetrics(attempts: ChallengeAttempt[], reflections: Re
     mode,
     modeLabel: copy[mode].label,
     modeDetail: copy[mode].detail,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The behaviour × context transfer map.
+//
+// "Where does this skill actually work in my life?" is the question the
+// product increasingly exists to answer. The rows are behaviour by room —
+// speaking up in class, with friends, in new groups — because a skill that
+// holds in one room and has never been tried in another is exactly what the
+// next mission should test.
+//
+// Provenance travels with every row. These numbers come from the user's own
+// recollection, and the copy says so in the same weight as the number itself.
+// ---------------------------------------------------------------------------
+
+export type EvidenceProvenance = "self-report" | "app-evaluation" | "human-validated";
+
+export const PROVENANCE_LABELS: Record<EvidenceProvenance, string> = {
+  "self-report": "Based on your own report",
+  "app-evaluation": "Based on your practice conversation",
+  "human-validated": "Checked by a person",
+};
+
+export interface BehaviourContextEvidence {
+  situationId: string;
+  label: string;
+  status: TransferStatus;
+  statusLabel: string;
+  detail: string;
+  provenance: EvidenceProvenance;
+  provenanceLabel: string;
+}
+
+export interface BehaviourTransferRow {
+  behaviour: BehaviourKey;
+  label: string;
+  contexts: BehaviourContextEvidence[];
+  /** One plain line: where it holds, where it is untested. */
+  summary: string;
+}
+
+export function behaviourTransferMap(
+  attempts: ChallengeAttempt[],
+  reflections: Reflection[],
+): BehaviourTransferRow[] {
+  const map = transferMap(attempts, reflections);
+  const byBehaviour = new Map<BehaviourKey, TransferMapItem[]>();
+  for (const item of map) {
+    const list = byBehaviour.get(item.situation.behaviour) ?? [];
+    list.push(item);
+    byBehaviour.set(item.situation.behaviour, list);
+  }
+
+  const rows: BehaviourTransferRow[] = [];
+  for (const [behaviour, items] of byBehaviour) {
+    const contexts = items.map((item) => ({
+      situationId: item.situation.id,
+      label: item.situation.label,
+      status: item.status,
+      statusLabel: item.statusLabel,
+      detail: item.detail,
+      // The consumer app has no observer in the room and no human rater. Every
+      // row here is a self-report, and says so.
+      provenance: "self-report" as EvidenceProvenance,
+      provenanceLabel: PROVENANCE_LABELS["self-report"],
+    }));
+    const holding = contexts.filter((item) => item.status === "holding").length;
+    const mixed = contexts.filter((item) => item.status === "mixed").length;
+    const untested = contexts.filter((item) => item.status === "not-tested").length;
+    const parts: string[] = [];
+    if (holding > 0) parts.push(`holding in ${holding} context${holding === 1 ? "" : "s"}`);
+    if (mixed > 0) parts.push(`mixed in ${mixed}`);
+    const early = contexts.filter((item) => item.status === "first-signal").length;
+    if (early > 0) parts.push(`first signal in ${early}`);
+    if (untested > 0) parts.push(`not tried in ${untested}`);
+    rows.push({
+      behaviour,
+      label: behaviourLabel(behaviour),
+      contexts,
+      summary: parts.length > 0 ? parts.join(" · ") : "No real-world evidence yet.",
+    });
+  }
+  return rows.sort((a, b) => a.behaviour.localeCompare(b.behaviour));
+}
+
+// ---------------------------------------------------------------------------
+// Mission planning: the real-world mission generated from the user's actual
+// life — the skill being trained, the behaviour being measured, their selected
+// contexts, recent difficulty, previous mission outcomes, situations already
+// attempted, and situations where the behaviour has not yet transferred.
+// ---------------------------------------------------------------------------
+
+export interface MissionPlanInput {
+  /** The skill today is built around. */
+  focusSkillId: Id;
+  states: UserSkillState[];
+  /** Contexts the user selected — their actual week. */
+  contexts: TrainingContext[];
+  attempts: ChallengeAttempt[];
+  reflections: Reflection[];
+  now: IsoInstant;
+}
+
+export interface MissionPlan {
+  situation: Situation;
+  challenge: Challenge;
+  behaviour: BehaviourKey;
+  skillId: Id;
+  difficulty: 1 | 2 | 3 | 4 | 5;
+  /** Why Rapport picked this one, in plain words. */
+  reason: string;
+  /** What counts as a successful first attempt. */
+  successDefinition: string;
+  /** Same behaviour, different room — for when today's suggestion does not fit. */
+  alternatives: Situation[];
+}
+
+function situationIdOf(attempt: ChallengeAttempt): string | undefined {
+  return situationIdForAttempt(attempt);
+}
+
+export function planMission(input: MissionPlanInput): MissionPlan | null {
+  const state = input.states.find((item) => item.skillId === input.focusSkillId);
+  const behaviour = behaviourForSkill(input.focusSkillId);
+  const candidates = SITUATIONS.filter(
+    (situation) =>
+      situation.skillId === input.focusSkillId || (behaviour && situation.behaviour === behaviour),
+  );
+  const relevant = candidates.filter((situation) =>
+    situation.contexts.some((context) => input.contexts.includes(context)),
+  );
+  const pool = relevant.length > 0 ? [...relevant] : [...candidates];
+  if (pool.length === 0) return null;
+
+  const map = transferMap(input.attempts, input.reflections);
+  const statusOf = new Map(map.map((item) => [item.situation.id, item.status]));
+  const attempted = new Set(
+    input.attempts
+      .map(situationIdOf)
+      .filter((id): id is string => Boolean(id)),
+  );
+  const recent = new Set(
+    input.attempts
+      .slice(-3)
+      .map(situationIdOf)
+      .filter((id): id is string => Boolean(id)),
+  );
+
+  // Strongest first: a behaviour that holds somewhere but is untested here is
+  // the deliberate nearby-context test. Then a genuinely new room. Then the
+  // least-supported room. Rooms used in the last few missions step back.
+  const holdingSomewhere = map.some((item) => item.status === "holding");
+  const score = (situation: (typeof SITUATIONS)[number]): number => {
+    const status = statusOf.get(situation.id) ?? "not-tested";
+    let value = 0;
+    if (status === "not-tested" && holdingSomewhere) value += 4;
+    if (status === "not-tested") value += 2;
+    if (status === "mixed") value += 1;
+    if (!attempted.has(situation.id)) value += 1;
+    if (recent.has(situation.id)) value -= 3;
+    if (situation.contexts.some((context) => input.contexts.includes(context))) value += 1;
+    return value;
+  };
+  const ordered = [...pool].sort((a, b) => score(b) - score(a) || a.id.localeCompare(b.id));
+  const chosen = ordered[0];
+  if (!chosen) return null;
+
+  // Size the difficulty to recent real experience, not only to the estimate.
+  const recentOutcomes = input.attempts
+    .filter((attempt) => attempt.completedAt)
+    .slice(-2)
+    .map((attempt) => attempt.outcome);
+  const base = Math.round(Math.min(5, Math.max(1, state?.difficultyTolerance ?? 2))) as 1 | 2 | 3 | 4 | 5;
+  const adjustment =
+    recentOutcomes.length >= 2 && recentOutcomes.every((outcome) => outcome === "yes")
+      ? 1
+      : recentOutcomes[recentOutcomes.length - 1] === "no"
+        ? -1
+        : 0;
+  const difficulty = Math.min(5, Math.max(1, base + adjustment)) as 1 | 2 | 3 | 4 | 5;
+
+  const status = statusOf.get(chosen.id) ?? "not-tested";
+  const behaviourName = behaviourLabel(chosen.behaviour);
+  const titled = behaviourName.charAt(0).toUpperCase() + behaviourName.slice(1);
+  const holdingRoom = map.find((item) => item.situation.behaviour === chosen.behaviour && item.status === "holding");
+  let reason: string;
+  if (status === "not-tested" && holdingRoom) {
+    reason = `${titled} is holding at ${holdingRoom.situation.label}. ${chosen.label} is a nearby context it has never been tested in — the cleanest way to see whether it travels.`;
+  } else if (status === "not-tested") {
+    reason = `You are working on ${behaviourName}. This is a real situation for it that has not been tested yet — and it fits the contexts you chose.`;
+  } else if (status === "mixed") {
+    reason = `${titled} has been mixed here. One more small, specific try says more than a new setting would.`;
+  } else {
+    reason = `Matches the behaviour you are training — ${behaviourName} — at a level close to what you have been handling recently.`;
+  }
+
+  const challenge: Challenge = {
+    ...buildSituationChallenge(chosen, state),
+    difficulty,
+  };
+  const successDefinition =
+    chosen.completionCriteria.join(" · ") +
+    ". Doing those counts as a successful first attempt — how they respond is recorded, but it is not the pass mark.";
+
+  return {
+    situation: chosen,
+    challenge,
+    behaviour: chosen.behaviour,
+    skillId: chosen.skillId,
+    difficulty,
+    reason,
+    successDefinition,
+    alternatives: ordered.slice(1, 4).map((situation) => situation),
   };
 }

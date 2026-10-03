@@ -6,6 +6,7 @@ import { mergeEventLogs, mergeWithTombstones, type DeletionTombstone } from "@/d
 import { emptyHumanEvidence } from "@/domain/human-evidence";
 import type { HumanEvidenceState } from "@/domain/human-evidence";
 import { redact, shouldRedact } from "@/domain/reflection";
+import type { MissionRecord } from "@/domain/real-world-mission";
 import type {
   Achievement,
   Challenge,
@@ -129,7 +130,32 @@ async function loadLearnedRetention(): Promise<void> {
     learnedHalfLivesCache = {};
   }
 }
-const DB_VERSION = 1;
+// v2 adds the `missions` store (the real-world mission lifecycle). The
+// upgrade is written defensively so an existing v1 database picks up only the
+// stores it is missing.
+const DB_VERSION = 2;
+
+const OBJECT_STORES = [
+  "meta",
+  "events",
+  "skillStates",
+  "goals",
+  "simulations",
+  "evaluations",
+  "attempts",
+  "reflections",
+  "signals",
+  "sessions",
+  "insights",
+  "experiments",
+  "observations",
+  "reviews",
+  "achievements",
+  "exercises",
+  "challenges",
+  "scenarios",
+  "missions",
+] as const;
 
 interface RapportSchema extends DBSchema {
   meta: { key: string; value: unknown };
@@ -150,6 +176,7 @@ interface RapportSchema extends DBSchema {
   exercises: { key: string; value: Exercise };
   challenges: { key: string; value: Challenge };
   scenarios: { key: string; value: SimulationScenario };
+  missions: { key: string; value: MissionRecord };
 }
 
 let dbPromise: Promise<IDBPDatabase<RapportSchema>> | null = null;
@@ -158,25 +185,37 @@ function db(): Promise<IDBPDatabase<RapportSchema>> {
   if (!dbPromise) {
     dbPromise = openDB<RapportSchema>(DB_NAME, DB_VERSION, {
       upgrade(database) {
-        database.createObjectStore("meta");
-        const events = database.createObjectStore("events", { keyPath: "id" });
-        events.createIndex("at", "at");
-        database.createObjectStore("skillStates", { keyPath: "skillId" });
-        database.createObjectStore("goals", { keyPath: "id" });
-        database.createObjectStore("simulations", { keyPath: "id" });
-        database.createObjectStore("evaluations", { keyPath: "id" });
-        database.createObjectStore("attempts", { keyPath: "id" });
-        database.createObjectStore("reflections", { keyPath: "id" });
-        database.createObjectStore("signals", { keyPath: "reflectionId" });
-        database.createObjectStore("sessions", { keyPath: "id" });
-        database.createObjectStore("insights", { keyPath: "id" });
-        database.createObjectStore("experiments", { keyPath: "id" });
-        database.createObjectStore("observations", { keyPath: "id" });
-        database.createObjectStore("reviews", { keyPath: "id" });
-        database.createObjectStore("achievements", { keyPath: "id" });
-        database.createObjectStore("exercises", { keyPath: "id" });
-        database.createObjectStore("challenges", { keyPath: "id" });
-        database.createObjectStore("scenarios", { keyPath: "id" });
+        const keyPaths: Record<string, string | undefined> = {
+          meta: undefined,
+          events: "id",
+          skillStates: "skillId",
+          goals: "id",
+          simulations: "id",
+          evaluations: "id",
+          attempts: "id",
+          reflections: "id",
+          signals: "reflectionId",
+          sessions: "id",
+          insights: "id",
+          experiments: "id",
+          observations: "id",
+          reviews: "id",
+          achievements: "id",
+          exercises: "id",
+          challenges: "id",
+          scenarios: "id",
+          missions: "id",
+        };
+        for (const name of OBJECT_STORES) {
+          if (database.objectStoreNames.contains(name)) continue;
+          if (name === "events") {
+            const events = database.createObjectStore("events", { keyPath: "id" });
+            events.createIndex("at", "at");
+            continue;
+          }
+          const keyPath = keyPaths[name];
+          database.createObjectStore(name, keyPath ? { keyPath } : undefined);
+        }
       },
     });
   }
@@ -437,7 +476,8 @@ type Collection =
   | "achievements"
   | "exercises"
   | "challenges"
-  | "scenarios";
+  | "scenarios"
+  | "missions";
 
 export async function put<K extends Collection>(collection: K, value: RapportSchema[K]["value"]): Promise<void> {
   const database = await db();
@@ -495,6 +535,7 @@ export async function snapshot(now: string): Promise<Snapshot> {
     exercises,
     challenges,
     scenarios,
+    missions,
   ] = await Promise.all([
     getUser(),
     getPreference(),
@@ -514,6 +555,7 @@ export async function snapshot(now: string): Promise<Snapshot> {
     all("exercises"),
     all("challenges"),
     all("scenarios"),
+    all("missions"),
   ]);
 
   return {
@@ -541,6 +583,7 @@ export async function snapshot(now: string): Promise<Snapshot> {
     generatedExercises: exercises,
     generatedChallenges: challenges,
     savedScenarios: scenarios,
+    missions,
   };
 }
 
@@ -582,6 +625,7 @@ const SNAPSHOT_ARRAY_FIELDS = [
   "generatedExercises",
   "generatedChallenges",
   "savedScenarios",
+  "missions",
 ] as const;
 
 function recordLike(value: unknown): value is Record<string, unknown> {
@@ -770,6 +814,7 @@ export async function wipe(): Promise<void> {
     "exercises",
     "challenges",
     "scenarios",
+    "missions",
   ] as const;
   const tx = database.transaction(stores as never, "readwrite");
   for (const store of stores) {
@@ -924,6 +969,7 @@ export async function mergeImport(
     localExercises,
     localChallenges,
     localScenarios,
+    localMissions,
     localHumanEvidence,
     localDismissed,
     localCapabilities,
@@ -946,6 +992,7 @@ export async function mergeImport(
     all("exercises"),
     all("challenges"),
     all("scenarios"),
+    all("missions"),
     getHumanEvidence(),
     dismissedInsightIds(),
     getEvaluatorCapabilityConfig(),
@@ -1004,9 +1051,10 @@ export async function mergeImport(
     exercises: mergeItems("exercises", localExercises, payload.snapshot.generatedExercises),
     challenges: mergeItems("challenges", localChallenges, payload.snapshot.generatedChallenges),
     scenarios: mergeItems("scenarios", localScenarios, payload.snapshot.savedScenarios),
+    missions: mergeItems("missions", localMissions, payload.snapshot.missions ?? []),
   };
 
-  const tx = database.transaction(["events","skillStates","meta","goals","simulations","evaluations","attempts","reflections","signals","sessions","insights","experiments","observations","reviews","achievements","exercises","challenges","scenarios"] as never, "readwrite");
+  const tx = database.transaction(["events","skillStates","meta","goals","simulations","evaluations","attempts","reflections","signals","sessions","insights","experiments","observations","reviews","achievements","exercises","challenges","scenarios","missions"] as never, "readwrite");
   const statesStore = tx.objectStore("skillStates" as never);
   void statesStore.clear();
   for (const state of projectedStates) void statesStore.put(state as never);
@@ -1088,6 +1136,7 @@ export async function importAll(payload: ImportPayload, now: string): Promise<vo
     "exercises",
     "challenges",
     "scenarios",
+    "missions",
   ] as const;
 
   const tx = database.transaction(stores as never, "readwrite");
@@ -1137,6 +1186,7 @@ export async function importAll(payload: ImportPayload, now: string): Promise<vo
   putAll("exercises", payload.snapshot.generatedExercises);
   putAll("challenges", payload.snapshot.generatedChallenges);
   putAll("scenarios", payload.snapshot.savedScenarios);
+  putAll("missions", payload.snapshot.missions ?? []);
 
   await tx.done;
   learnedHalfLivesCache = null;

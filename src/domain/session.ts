@@ -1,18 +1,24 @@
 import { sessionMinutesFor } from "./assessment";
 import { objectiveText, selectChallenge } from "./challenges";
+import type { ChallengeSelection } from "./challenges";
 import { lessonFor } from "./lessons";
 import { nextDifficulty, selectDailyFocus, suggestedAssistLevel } from "./recommender";
 import type { RecommendationInput } from "./recommender";
 import { atDifficulty, selectScenario } from "./scenarios";
-import { buildTrainingGuidance } from "./training";
-import type { TrainingStagePlan } from "./training";
+import { planMission } from "./situations";
+import type { MissionPlan } from "./situations";
+import { buildTrainingGuidance, supportFadingPlan } from "./training";
+import type { FadingPlan, TrainingStagePlan } from "./training";
+import type { MissionRecord } from "./real-world-mission";
 import { todayIso } from "./scheduling";
 import { getSkill } from "./skills";
 import type {
   Challenge,
+  ChallengeAttempt,
   Id,
   IsoDate,
   Lesson,
+  Reflection,
   SimulationEvaluation,
   SessionStep,
   SimulationScenario,
@@ -40,6 +46,10 @@ export interface SessionPlan {
   lesson: Lesson | null;
   scenario: SimulationScenario | null;
   challenge: { challenge: Challenge; objectiveText: string; reason: string } | null;
+  /** The full mission brief — why this one, what counts as success, other rooms. */
+  missionPlan: MissionPlan | null;
+  /** How much the app should step back today. Null when mission history is absent. */
+  fading: FadingPlan | null;
   /** Suggestion density for this session's simulation. */
   assistLevel: "full" | "partial" | "minimal" | "none";
   /** Where this skill currently sits in the guided-to-transfer loop. */
@@ -55,6 +65,16 @@ export interface BuildSessionInput extends RecommendationInput {
   evaluations?: SimulationEvaluation[];
   /** Overrides the engine's choice when the user picks their own focus. */
   focusSkillId?: Id;
+  /**
+   * The real-world mission history. When present, the day's mission is planned
+   * from it and support fading is applied; when absent, the plan behaves as it
+   * always did.
+   */
+  missionHistory?: {
+    attempts: ChallengeAttempt[];
+    missions: MissionRecord[];
+    reflections: Reflection[];
+  };
 }
 
 export function buildSession(input: BuildSessionInput): SessionPlan | null {
@@ -88,13 +108,39 @@ export function buildSession(input: BuildSessionInput): SessionPlan | null {
   const lesson = lessonFor(skill.id);
   const baseScenario = selectScenario(skill.id, state, input.recentScenarioIds);
   const scenario = training?.scenario?.scenario ?? (baseScenario ? atDifficulty(baseScenario, difficulty) : null);
-  const challengeSelection = selectChallenge(
-    skill.id,
-    state,
-    input.challengeHistory,
-    input.preference.contexts,
-    training?.recurringError?.behaviour,
-  );
+
+  // The real-world mission is planned from the user's actual life: their
+  // contexts, recent difficulty, what has already been attempted, and where
+  // the behaviour has not yet been seen to travel.
+  const missionPlan = input.missionHistory
+    ? planMission({
+        focusSkillId: skill.id,
+        states: input.states,
+        contexts: input.preference.contexts,
+        attempts: input.missionHistory.attempts,
+        reflections: input.missionHistory.reflections,
+        now: input.now,
+      })
+    : null;
+  const fading = input.missionHistory
+    ? supportFadingPlan({
+        skillId: skill.id,
+        skillName: skill.name,
+        state,
+        missions: input.missionHistory.missions,
+      })
+    : null;
+
+  const challengeSelection: ChallengeSelection =
+    missionPlan
+      ? { challenge: missionPlan.challenge, variant: "standard", reason: missionPlan.reason }
+      : selectChallenge(
+          skill.id,
+          state,
+          input.challengeHistory,
+          input.preference.contexts,
+          training?.recurringError?.behaviour,
+        );
 
   const steps: SessionStep[] = [];
   let spent = 0;
@@ -126,8 +172,10 @@ export function buildSession(input: BuildSessionInput): SessionPlan | null {
     spent += 2;
   }
 
-  // Practise — the core of the session.
-  if (scenario) {
+  // Practise — the core of the session, until the evidence says rehearsing
+  // again would add nothing. Support fading removes this step rather than
+  // making the user skip it.
+  if (scenario && fading?.simulate !== false) {
     const minutes = Math.min(8, Math.max(4, budget - spent - 2));
     if (minutes >= 3) {
       steps.push({
@@ -168,13 +216,18 @@ export function buildSession(input: BuildSessionInput): SessionPlan | null {
   return {
     session,
     lesson: steps.some((step) => step.kind === "lesson") ? lesson : null,
-    scenario,
+    scenario: fading?.simulate === false ? null : scenario,
     challenge: {
       challenge: challengeSelection.challenge,
       objectiveText: objectiveText(challengeSelection),
       reason: challengeSelection.reason,
     },
-    assistLevel: training?.assistance.level ?? (input.preference.assistLevel === "none" ? "none" : suggestedAssistLevel(state)),
+    missionPlan,
+    fading,
+    assistLevel:
+      fading && fading.simulate === false
+        ? fading.assistLevel
+        : training?.assistance.level ?? (input.preference.assistLevel === "none" ? "none" : suggestedAssistLevel(state)),
     trainingStage: training?.stage ?? null,
   };
 }
