@@ -1,4 +1,4 @@
-﻿{
+{
   "ci": {
     "collect": { "startServerCommand": "npm run start -- -p 3101", "url": ["http://127.0.0.1:3101"], "numberOfRuns": 1 },
     "assert": {
