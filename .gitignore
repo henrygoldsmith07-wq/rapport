@@ -6,3 +6,6 @@ test-results
 .env*.local
 *.tsbuildinfo
 next-env.d.ts
+
+# Written by the screenshot E2E step.
+screenshots/
