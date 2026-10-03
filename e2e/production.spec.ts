@@ -1,5 +1,24 @@
 import { test, expect } from "@playwright/test";
 
+/**
+ * Give this browser a finished Rapport, the way a returning user has one.
+ *
+ * Without a user the app sends /settings to /onboarding, which is correct
+ * behaviour - the tests below are about the offline cache and have nothing to
+ * say about onboarding. Each spec file is its own Playwright module, so this
+ * is repeated rather than imported.
+ */
+async function createUser(page: import("@playwright/test").Page): Promise<void> {
+  await page.goto("/onboarding");
+  await expect(page.getByRole("heading", { name: "Rapport" })).toBeVisible();
+  for (let step = 0; step < 7; step += 1) {
+    const options = page.locator("button[aria-pressed]");
+    if ((await options.count()) > 0) await options.first().click();
+    await page.getByRole("button", { name: /Next|Start training/ }).click();
+  }
+  await page.waitForURL("/");
+}
+
 // Production failure modes: the app must degrade to its deterministic floor
 // and stay usable when the network or the AI provider misbehaves.
 
@@ -20,6 +39,7 @@ test.describe("offline", () => {
   });
 
   test("offline navigation restores the requested cached route, not another page", async ({ page, context }) => {
+    await createUser(page);
     await page.goto("/settings");
     await page.evaluate(async () => {
       if (!("serviceWorker" in navigator)) throw new Error("Service workers are unavailable");
