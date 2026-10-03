@@ -152,7 +152,7 @@ export function feedbackFor(metrics: VoiceTurnMetrics[]): VoiceFeedback {
   if (averageWords < 8) {
     candidates.push({
       severity: (8 - averageWords) / 8,
-      text: `Replies are averaging ${averageWords} words, which leaves the other person doing the work. One extra sentence of substance is usually enough.`,
+      text: `Replies are averaging ${averageWords} words, which leaves the other person doing the work. One extra sentence of substance usually makes the point land.`,
     });
   }
 

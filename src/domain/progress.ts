@@ -272,13 +272,21 @@ export function domainSummaries(states: UserSkillState[]): DomainSummary[] {
 }
 
 /** Real-world practice frequency — the number the product is ultimately judged on. */
-export function realWorldFrequency(attempts: ChallengeAttempt[], now: string, windowDays = 28): {
+export function realWorldFrequency(
+  attempts: ChallengeAttempt[],
+  now: string,
+  windowDays = 28,
+  /** The user's UTC offset. An attempt after midnight local is "today", not tomorrow. */
+  timezoneOffsetMinutes = 0,
+): {
   attempts: number;
   perWeek: number;
   completionRate: number;
 } {
-  const today = todayIso(new Date(now));
-  const recent = attempts.filter((attempt) => daysBetween(attempt.assignedAt.slice(0, 10), today) <= windowDays);
+  const today = localDateFrom(now, timezoneOffsetMinutes);
+  const recent = attempts.filter(
+    (attempt) => daysBetween(localDateFrom(attempt.assignedAt, timezoneOffsetMinutes), today) <= windowDays,
+  );
   const finished = recent.filter((attempt) => attempt.completedAt);
   return {
     attempts: recent.length,

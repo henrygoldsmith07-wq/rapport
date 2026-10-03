@@ -721,7 +721,7 @@ export async function exportAll(now: string): Promise<{
   meta: BackupMeta;
   tombstones: DeletionTombstone[];
 }> {
-  const [data, events, humanEvidence, dismissed, evaluatorCapabilities, tombstones] = await Promise.all([
+  const [data, events, humanEvidence, dismissed, evaluatorCapabilities, learnedRetention, tombstones] = await Promise.all([
     snapshot(now),
     allEvents(),
     getHumanEvidence(),
@@ -729,7 +729,6 @@ export async function exportAll(now: string): Promise<{
     getEvaluatorCapabilityConfig(),
     getLearnedRetentionMeta(),
     getDeletionTombstones(),
-    getPreference(),
   ]);
   return {
     exportedAt: now,
@@ -950,7 +949,9 @@ export async function mergeImport(
     getHumanEvidence(),
     dismissedInsightIds(),
     getEvaluatorCapabilityConfig(),
+    getLearnedRetentionMeta(),
     getDeletionTombstones(),
+    database.get("meta", "preference") as Promise<Preference | undefined>,
   ]);
 
   const { merged } = mergeEventLogs(localEvents, payload.events);
@@ -958,7 +959,16 @@ export async function mergeImport(
     ...localTombstones,
     ...(payload.tombstones ?? []),
   ]);
-  const projectedStates = recomputeStates(LOCAL_USER_ID, merged, now);
+  const remoteRetention = payload.meta?.learnedRetention;
+  const chosenRetention =
+    remoteRetention &&
+    (!localLearnedRetention ||
+      (remoteRetention.fittedAt ?? "") > (localLearnedRetention.fittedAt ?? ""))
+      ? remoteRetention
+      : localLearnedRetention;
+  const projectedStates = recomputeStates(LOCAL_USER_ID, merged, now, {
+    halfLives: chosenRetention?.halfLives ?? {},
+  });
   const mergeItems = <T extends { id: Id }>(collection: string, local: T[], remote: T[]): T[] =>
     mergeWithTombstones(
       local,
@@ -1011,8 +1021,12 @@ export async function mergeImport(
   }
   const meta = tx.objectStore("meta" as never);
   void meta.put(payload.snapshot.user, "user");
+  // A device with no stored preference must accept the synced preference.
+  // getPreference() fabricates defaults with a fresh updatedAt timestamp, which
+  // would otherwise make those defaults look newer than every real remote
+  // preference and silently reset settings on a new device.
   const mergedPreference =
-    payload.snapshot.preference.updatedAt > localPreference.updatedAt
+    !localPreference || payload.snapshot.preference.updatedAt > localPreference.updatedAt
       ? payload.snapshot.preference
       : localPreference;
   void meta.put(mergedPreference, "preference");
@@ -1032,13 +1046,6 @@ export async function mergeImport(
       { ...localCapabilities, ...payload.meta.evaluatorCapabilities },
       EVALUATOR_CAPABILITIES_KEY,
     );
-    const remoteRetention = payload.meta.learnedRetention;
-    const chosenRetention =
-      remoteRetention &&
-      (!localLearnedRetention ||
-        (remoteRetention.fittedAt ?? "") > (localLearnedRetention.fittedAt ?? ""))
-        ? remoteRetention
-        : localLearnedRetention;
     if (chosenRetention) void meta.put(chosenRetention, LEARNED_RETENTION_KEY);
   } else if (localLearnedRetention) {
     void meta.put(localLearnedRetention, LEARNED_RETENTION_KEY);
@@ -1058,7 +1065,9 @@ export async function mergeImport(
 export async function importAll(payload: ImportPayload, now: string): Promise<void> {
   // Project the event log before opening the destructive transaction. If a
   // malformed backup cannot be scored, nothing currently on the device moves.
-  const projectedStates = recomputeStates(LOCAL_USER_ID, payload.events, now);
+  const projectedStates = recomputeStates(LOCAL_USER_ID, payload.events, now, {
+    halfLives: payload.meta?.learnedRetention?.halfLives ?? {},
+  });
   const database = await db();
   const stores = [
     "meta",

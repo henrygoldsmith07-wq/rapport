@@ -7,7 +7,7 @@ import { useStore } from "@/state/store";
 import { getSkill } from "@/domain/skills";
 import { estimatedMinutes, homeSummary } from "@/domain/session";
 import { consistency } from "@/domain/progress";
-import { streakMessage } from "@/domain/gamification";
+import { IndependenceSummary } from "@/components/independence-summary";
 import { stateFor } from "@/domain/mastery";
 import { activeChallengeAttempt, challengeReminder } from "@/domain/training";
 import { behaviourLabel } from "@/domain/behaviours";
@@ -68,13 +68,14 @@ const [assigning, setAssigning] = useState(false);
   const challengeDone = completedKinds.has("challenge");
   const reflectionDone = completedKinds.has("reflection");
   const openAttempt = activeChallengeAttempt(attempts);
-  const reminder = openAttempt ? challengeReminder(openAttempt, now) : null;
+  const reminder = openAttempt ? challengeReminder(openAttempt, now, store.user?.timezoneOffsetMinutes ?? 0) : null;
   const missionChallenge = openAttempt?.challenge ?? todayPlan.challenge?.challenge ?? null;
   const missionObjective = openAttempt?.challenge.objective ?? todayPlan.challenge?.objectiveText ?? "";
   const remainingMinutes = todayPlan.session.steps
     .filter((step) => !step.completedAt)
     .reduce((sum, step) => sum + step.estimatedMinutes, 0);
   const streak = consistency(store.events, new Date().toISOString(), 28, store.user?.timezoneOffsetMinutes ?? 0);
+  const independence = store.independence;
 
   const startChallenge = async () => {
     // Double-click guard: `openAttempt` is stale inside the second closure, so
@@ -91,10 +92,16 @@ const [assigning, setAssigning] = useState(false);
 
   return (
     <>
+      {/* No streak in the headline. The chain is a property of the calendar, not
+          of the person's life, and leading with it rewards opening the app on a
+          day when nothing is worth practising. It appears once, quietly, at the
+          bottom. */}
       <PageHeader
         title="Today"
-        subtitle={`${remainingMinutes === estimatedMinutes(todayPlan.session) ? `${remainingMinutes} min practice` : `${remainingMinutes} min left`} · ${todayPlan.challenge ? "1 real-world mission" : "no mission today"}${streak.currentStreak > 0 ? ` · ${streak.currentStreak}-day streak` : ""}`}
+        subtitle={`${remainingMinutes === estimatedMinutes(todayPlan.session) ? `${remainingMinutes} min practice` : `${remainingMinutes} min left`} · ${todayPlan.challenge ? "1 real-world mission" : "no mission today"}`}
       />
+
+      <IndependenceSummary assessment={independence} variant="compact" />
 
       {/* Stage 1 — LEARN */}
       <Card className="rise">
@@ -104,7 +111,10 @@ const [assigning, setAssigning] = useState(false);
           {lessonDone ? <Badge tone="accent"><Check size={12} aria-hidden="true" /> Learned today</Badge> : null}
           {state && state.attemptCount > 0 ? <Badge>{stateFor(state.mastery)}</Badge> : <Badge>New</Badge>}
         </div>
-        <h2 className="mt-3 text-xl font-semibold tracking-tight">{summary.practising}</h2>
+        <p className="mt-3 text-xs font-medium uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+          {"Today's focus"}
+        </p>
+        <h2 className="mt-1 text-xl font-semibold tracking-tight">{summary.practising}</h2>
         <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
           {summary.why}
         </p>
@@ -251,8 +261,19 @@ const [assigning, setAssigning] = useState(false);
         </div>
       ) : null}
 
+      {/* Neutral, secondary, and pointed at outcomes rather than attendance. */}
       <p className="mt-6 text-center text-xs" style={{ color: "var(--text-faint)" }}>
-        {streakMessage(streak.currentStreak, streak.activeDays)}
+        {independence.next.length > 0 ? (
+          <>Next: {independence.next.find((item) => !item.met)?.statement ?? independence.next[0]?.statement ?? "keep using these in real conversations."}</>
+        ) : (
+          <>Nothing further is needed here. Use the skills and check back later.</>
+        )}
+      </p>
+      <p className="mt-2 text-center text-[11px]" style={{ color: "var(--text-faint)" }}>
+        {streak.activeDays > 0
+          ? `${streak.activeDays} day${streak.activeDays === 1 ? "" : "s"} of practice in the last four weeks.`
+          : "No practice logged yet."}{" "}
+        Training more than this does not speed anything up.
       </p>
     </>
   );

@@ -6,6 +6,7 @@ import type {
   CommunicationStyle,
   Id,
   SimulatedCharacter,
+  Simulation,
   SimulationScenario,
   UserSkillState,
 } from "./types";

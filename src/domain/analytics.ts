@@ -1,5 +1,5 @@
 import { confidenceGap } from "./mastery";
-import { daysBetween, scheduleFor } from "./scheduling";
+import { daysBetween, localDateFrom, scheduleFor } from "./scheduling";
 import { getSkill } from "./skills";
 import type { DomainEvent } from "./events";
 import type { ChallengeAttempt, Id, Insight, IsoInstant, UserSkillState } from "./types";
@@ -29,6 +29,8 @@ export interface InsightInput {
   attempts: ChallengeAttempt[];
   events: DomainEvent[];
   now: IsoInstant;
+  /** The user's UTC offset, so "which day was that" follows their calendar. */
+  timezoneOffsetMinutes?: number;
 }
 
 function confidenceFromSamples(samples: number, effect: number): number {
@@ -113,7 +115,7 @@ function confidenceVsMastery(input: InsightInput): Insight[] {
       possibleExplanation:
         divergence > 0
           ? "One explanation is that repetition has made the situation familiar before the specific behaviour has changed much — worth checking against a harder version."
-          : "One explanation is that the behaviour is now reliable but has not yet been done often enough in real settings to feel routine. That gap usually closes with real-world attempts rather than more rehearsal.",
+          : "One explanation is that the behaviour is now reliable but has not yet been done often enough in real settings to feel routine. That gap tends to close with real-world attempts rather than more rehearsal.",
       recommendedAction:
         divergence > 0
           ? `Try ${skill.name.toLowerCase()} one difficulty step up and see whether it holds.`
@@ -201,7 +203,8 @@ function decayWarnings(input: InsightInput): Insight[] {
 
 /** A plain count with no interpretation attached. Highest-trust insight kind. */
 function practiceRhythm(input: InsightInput): Insight | null {
-  const days = new Set(input.events.map((event) => event.at.slice(0, 10)));
+  const offset = input.timezoneOffsetMinutes ?? 0;
+  const days = new Set(input.events.map((event) => localDateFrom(event.at, offset)));
   const recent = [...days].filter((date) => daysBetween(date, input.now) <= 28);
   if (recent.length < MIN_SAMPLES) return null;
 

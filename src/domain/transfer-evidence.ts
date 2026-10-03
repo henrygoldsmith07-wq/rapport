@@ -1,0 +1,132 @@
+import { behaviourForSkill } from "./behaviours";
+import { buildTransferRecords } from "./transfer";
+import type {
+  ChallengeAttempt,
+  Id,
+  Reflection,
+  Simulation,
+  SimulationEvaluation,
+} from "./types";
+
+// ---------------------------------------------------------------------------
+// The transfer evidence behind the independence stage.
+//
+// Independence claims a skill is "landing" outside the app. That claim needs a
+// real-world attempt behind it, and the honest number has to keep three very
+// different things apart:
+//
+//   * a completed mission the user rated as manageable    — their own report
+//   * a transfer loop closed on deterministic scores      — computed here
+//   * a loop independently checked by a person            — researcher tooling
+//
+// The third is the only one that earns the word "validated", and in the
+// consumer app it is always zero: there is no human rater behind a user's own
+// history. Reporting that as zero, plainly, is the entire point. It is what
+// stops the product implying its evaluator has been checked against a person,
+// which is the one claim this app must never make.
+//
+// The split here also keeps independence.ts free of the transfer machinery: it
+// consumes two numbers, and this module is responsible for producing them
+// honestly.
+// ---------------------------------------------------------------------------
+
+export interface TransferEvidenceInput {
+  /** Skills independence is actually judged on. */
+  trainedSkillIds: Id[];
+  evaluations: SimulationEvaluation[];
+  simulations: Simulation[];
+  attempts: ChallengeAttempt[];
+  reflections: Reflection[];
+}
+
+export interface TransferEvidence {
+  /** Real-world missions completed and not rated as hard. A self-report. */
+  landings: number;
+  /** Transfer loops that closed end to end on deterministic transcript scores. */
+  closedLoops: number;
+  /**
+   * Loops independently checked by a person. Always 0 in the consumer app.
+   * Kept as a field rather than dropped so the UI has something to say.
+   */
+  validatedLoops: number;
+  /** Mean baseline-to-unseen movement where both ends exist. */
+  meanGain: number | null;
+  /** One line stating what this evidence can and cannot support. */
+  note: string;
+}
+
+/** A mission counts as a landing when it was done and not rated as hard. */
+const LANDING_MAX_DIFFICULTY = 3;
+
+/** Below this, movement is noise and must not be described as a gain. */
+const MEANINGFUL_GAIN = 0.08;
+
+export function transferEvidence(input: TransferEvidenceInput): TransferEvidence {
+  const landings = input.attempts.filter(
+    (attempt) =>
+      attempt.completedAt !== undefined &&
+      attempt.outcome !== undefined &&
+      attempt.outcome !== "no" &&
+      typeof attempt.perceivedDifficulty === "number" &&
+      attempt.perceivedDifficulty <= LANDING_MAX_DIFFICULTY,
+  ).length;
+
+  // An empty set, deliberately. transfer.ts treats an absent set as "assume
+  // human-validated", which is the right default for a research harness and the
+  // wrong one here.
+  const noHumanValidation = new Set<string>();
+  let closedLoops = 0;
+  const gains: number[] = [];
+
+  for (const skillId of input.trainedSkillIds) {
+    const behaviour = behaviourForSkill(skillId);
+    if (!behaviour) continue;
+    const records = buildTransferRecords({
+      skillId,
+      behaviour,
+      evaluations: input.evaluations,
+      simulations: input.simulations,
+      attempts: input.attempts,
+      reflections: input.reflections,
+      humanValidatedBehaviours: noHumanValidation,
+    });
+    for (const record of records) {
+      if (record.phase === "analysis" && record.gain !== null) {
+        closedLoops += 1;
+        gains.push(record.gain);
+      }
+    }
+  }
+
+  const meanGain = gains.length
+    ? Number((gains.reduce((sum, gain) => sum + gain, 0) / gains.length).toFixed(3))
+    : null;
+
+  const plural = (n: number) => (n === 1 ? "" : "s");
+  let note: string;
+  if (closedLoops === 0) {
+    note =
+      landings > 0
+        ? "No transfer loop has closed yet. One needs a practice conversation, a real-world mission, and a later practice conversation on a different scenario."
+        : "No real-world mission completed yet. One mission is enough to start this.";
+  } else if (meanGain !== null && meanGain >= MEANINGFUL_GAIN) {
+    note =
+      closedLoops +
+      " loop" +
+      plural(closedLoops) +
+      " closed, mean movement " +
+      (meanGain > 0 ? "+" : "") +
+      meanGain.toFixed(2) +
+      ". That is Rapport scoring itself — no person has checked it.";
+  } else {
+    note =
+      closedLoops +
+      " loop" +
+      plural(closedLoops) +
+      " closed with little movement (" +
+      (meanGain === null ? "n/a" : meanGain.toFixed(2)) +
+      "). Transfer is not demonstrated on this evidence.";
+  }
+
+  return { landings, closedLoops, validatedLoops: 0, meanGain, note };
+}

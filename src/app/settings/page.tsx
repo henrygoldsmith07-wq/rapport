@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 import { Badge, Button, Card, Field, PageHeader, TextInput, Toggle } from "@/components/ui";
 import { useStore } from "@/state/store";
 import { sessionMinutesFor } from "@/domain/assessment";
@@ -20,6 +22,53 @@ import type { TrainingIntensity } from "@/domain/types";
 // and the second is the one people actually care about.
 // ---------------------------------------------------------------------------
 
+/**
+ * Is this text actually a Rapport backup?
+ *
+ * Checked before offering to replace local data, because a restore is not
+ * undoable and the failure mode - silently importing the wrong file - is worse
+ * than refusing. `snapshot` is the part that makes it a Rapport export rather
+ * than any other JSON; `version` says which scoring model wrote it.
+ */
+function isRapportBackup(json: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(json);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+    const candidate = parsed as { snapshot?: unknown; version?: unknown; events?: unknown };
+    return (
+      typeof candidate.snapshot === "object" &&
+      candidate.snapshot !== null &&
+      !Array.isArray(candidate.snapshot) &&
+      typeof candidate.version === "number" &&
+      Array.isArray(candidate.events)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A short, honest label for a backup the user is about to restore.
+ *
+ * Prefers when the backup was exported, because that is the fact a person can
+ * actually check against what they remember doing. Falls back to the filename
+ * when the payload has no usable timestamp, so the confirmation is never blank.
+ */
+function describeBackup(json: string, fileName: string): string {
+  try {
+    const parsed = JSON.parse(json) as { exportedAt?: unknown };
+    if (typeof parsed.exportedAt === "string") {
+      const when = new Date(parsed.exportedAt);
+      if (!Number.isNaN(when.getTime())) {
+        return when.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+      }
+    }
+  } catch {
+    // Fall through to the filename.
+  }
+  return fileName;
+}
+
 export default function SettingsPage() {
   const store = useStore();
   const router = useRouter();
@@ -28,7 +77,7 @@ export default function SettingsPage() {
   const [signedInAs, setSignedInAs] = useState<string | null>(null);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [confirmWipe, setConfirmWipe] = useState(false);
-  const [restoreCandidate, setRestoreCandidate] = useState<{ name: string; json: string } | null>(null);
+  const [restoreCandidate, setRestoreCandidate] = useState<{ name: string; label: string; json: string } | null>(null);
   const [restoreMessage, setRestoreMessage] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [aiStatus, setAiStatus] = useState<{ provider: { available: boolean; name: string | null }; stats: { calls: number; fallbackRate: number; estimatedCostUsd: number } } | null>(null);
@@ -68,12 +117,25 @@ export default function SettingsPage() {
       setRestoreMessage("That backup is larger than 50 MB. Choose a smaller Rapport JSON export.");
       return;
     }
-    if (!file.name.toLowerCase().endsWith(".json")) {
-      setRestoreMessage("Choose a Rapport JSON export.");
-      return;
-    }
     try {
-      setRestoreCandidate({ name: file.name, json: await file.text() });
+      const json = await file.text();
+      // What makes a file a Rapport backup is its shape, not its filename. A
+      // file can arrive from a download, a sync folder or an email client with
+      // any name at all, and a .json extension on its own proves nothing - a
+      // renamed settings file would pass an extension check and fail on restore.
+      // So read it and confirm it is actually an export before offering to
+      // overwrite this device's data with it.
+      if (!isRapportBackup(json)) {
+        setRestoreMessage("Choose a Rapport JSON export.");
+        return;
+      }
+      // The backup knows when it was taken. Prefer that over the filename: a
+      // file that has been through a downloads folder, a sync client or an
+      // email attachment can be called almost anything, and "Restore the copy
+      // from 4 March" is a far better confirmation than "Restore a1b2c3?" when
+      // the whole point of the step is telling the user what is about to be
+      // overwritten.
+      setRestoreCandidate({ name: file.name, label: describeBackup(json, file.name), json });
     } catch {
       setRestoreMessage("Rapport could not read that file.");
     }
@@ -287,7 +349,7 @@ export default function SettingsPage() {
         </p>
         {restoreCandidate ? (
           <div className="mt-3 rounded-[10px] border p-3" style={{ borderColor: "var(--warn)", background: "var(--warn-soft)" }}>
-            <p className="text-sm font-medium">Restore {restoreCandidate.name}?</p>
+            <p className="text-sm font-medium">Restore the backup from {restoreCandidate.label}?</p>
             <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
               This is a full replacement of the data currently stored on this device.
             </p>
@@ -455,6 +517,27 @@ export default function SettingsPage() {
         ) : (
           <p className="mt-2 text-sm" style={{ color: "var(--text-muted)" }}>Checking…</p>
         )}
+      </Card>
+
+      {/* Research tooling, kept intact and moved out of the core journey. */}
+      <Card as="section" className="mt-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-base font-semibold">Research &amp; advanced</h2>
+          <Badge>Not part of training</Badge>
+        </div>
+        <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+          The Evidence Lab holds the human-labelled corpus, independent raters, disagreement and
+          adjudication, evaluator benchmarking and transfer studies. It exists so Rapport&rsquo;s own
+          scoring can be checked against people&rsquo;s judgement rather than assumed correct — it is
+          not something a person needs in order to practise, so it is not in the main navigation.
+        </p>
+        <div className="mt-4">
+          <Link href="/evidence">
+            <Button variant="secondary">
+              Open Evidence Lab <ArrowRight size={16} aria-hidden="true" />
+            </Button>
+          </Link>
+        </div>
       </Card>
     </>
   );

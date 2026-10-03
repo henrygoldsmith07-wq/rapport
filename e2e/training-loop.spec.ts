@@ -241,7 +241,11 @@ test.describe("core training loop", () => {
     await page.getByRole("link", { name: "Restore it instead" }).click();
     await page.waitForURL("**/settings");
     await page.getByLabel("Select backup to restore").setInputFiles(path!);
-    await expect(page.getByText(/Restore rapport-export-/)).toBeVisible();
+    // The confirmation must name the backup before anything is overwritten. It
+    // identifies it by when it was exported rather than by filename: the file
+    // reaches the page through a temporary path whose name is meaningless, and
+    // the export date is the detail a person can check against what they did.
+    await expect(page.getByText(/Restore the backup from /)).toBeVisible();
     await page.getByRole("button", { name: "Restore this backup" }).click();
 
     await page.waitForURL(/\/$/);

@@ -83,11 +83,13 @@ export function buildWeeklyReview(input: WeeklyReviewInput): WeeklyReview {
     .slice(0, 3)
     .map((entry) => ({
       skillId: entry.state.skillId,
-      reason: `Not practised since ${entry.state.lastPractisedAt?.slice(0, 10) ?? "onboarding"}; estimated retention ${(entry.schedule.retention * 100).toFixed(0)}%.`,
+      reason: `Not practised since ${entry.state.lastPractisedAt ? localDateFrom(entry.state.lastPractisedAt, input.timezoneOffsetMinutes) : "onboarding"}; estimated retention ${(entry.schedule.retention * 100).toFixed(0)}%.`,
     }));
 
   const trends = difficultyTrends(
-    input.attempts.filter((attempt) => attempt.assignedAt.slice(0, 10) < weekEnd),
+    input.attempts.filter(
+      (attempt) => localDateFrom(attempt.assignedAt, input.timezoneOffsetMinutes) < weekEnd,
+    ),
     3,
   );
 

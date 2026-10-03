@@ -1,4 +1,5 @@
 import { stateFor } from "./mastery";
+import { localDateFrom } from "./scheduling";
 import { DOMAIN_LABELS, getSkill } from "./skills";
 import type { DomainEvent } from "./events";
 import type { Achievement, Id, IsoInstant, UserSkillState } from "./types";
@@ -55,7 +56,10 @@ export const MILESTONES: MilestoneDefinition[] = [
   {
     key: "twenty-real-world",
     label: "Twenty real attempts",
-    description: "Twenty real-world attempts. This is where transfer usually starts showing up.",
+    // The original wording here claimed this is "where transfer usually starts
+    // showing up". Rapport has no corpus showing twenty is a threshold, and the
+    // milestone fires on a count alone. So it says what the count is and stops.
+    description: "Twenty real-world attempts. Whether these have transferred is a separate question, answered on Progress.",
     test: (c) => c.completedChallenges >= 20,
   },
   {
@@ -106,7 +110,12 @@ export const MILESTONES: MilestoneDefinition[] = [
   },
 ];
 
-export function buildContext(states: UserSkillState[], events: DomainEvent[]): MilestoneContext {
+export function buildContext(
+  states: UserSkillState[],
+  events: DomainEvent[],
+  /** The user's UTC offset, so "active days" means their days and not Greenwich's. */
+  timezoneOffsetMinutes = 0,
+): MilestoneContext {
   const challengeEvents = events.filter(
     (event): event is Extract<DomainEvent, { kind: "challenge-attempted" }> => event.kind === "challenge-attempted",
   );
@@ -127,7 +136,7 @@ export function buildContext(states: UserSkillState[], events: DomainEvent[]): M
     simulations: events.filter((event) => event.kind === "simulation-evaluated").length,
     distinctSkills: skills.size,
     distinctDomains: domains.size,
-    activeDays: new Set(events.map((event) => event.at.slice(0, 10))).size,
+    activeDays: new Set(events.map((event) => localDateFrom(event.at, timezoneOffsetMinutes))).size,
   };
 }
 

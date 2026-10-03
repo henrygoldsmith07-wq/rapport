@@ -413,6 +413,39 @@ export interface Challenge {
 
 export type ChallengeOutcome = "yes" | "partly" | "no" | "no-opportunity" | "wrong-situation";
 
+/**
+ * Where a challenge came from.
+ *
+ * "daily" is the ordinary plan-driven loop. "social-gps" is a real-world
+ * situation mission, which carries a check-in the other loop does not.
+ */
+export type ChallengeSource = "daily" | "social-gps";
+
+/**
+ * The three questions asked after a real-world situation.
+ *
+ * This is a self-report and nothing in the product may present it as anything
+ * else. There is no observer in the room: the person answering is the same
+ * person the app is trying to help, and their memory of a conversation is
+ * exactly as fallible as anyone's. "no-opportunity" exists so that a week when
+ * the situation never came up is recorded as silence rather than as failure —
+ * a check-in that can only ever say yes is not measuring anything.
+ */
+export interface SocialGpsCheckin {
+  /**
+   * Whether they actually got the moment to try the behaviour.
+   *
+   * "partly" is kept rather than folded into yes or no. It is a real answer,
+   * and flattening it would quietly inflate the count of occasions where a
+   * behaviour held.
+   */
+  remembered: ChallengeOutcome;
+  /** Whether the conversation kept going afterwards. */
+  conversation: "continued" | "ended" | "unclear";
+  /** How easy it felt, 1-5. */
+  ease: 1 | 2 | 3 | 4 | 5;
+}
+
 export interface ChallengeAttempt {
   id: Id;
   userId: Id;
@@ -431,6 +464,10 @@ export interface ChallengeAttempt {
   outcome?: ChallengeOutcome;
   /** 1-5 as reported by the user. The primary difficulty-trend signal. */
   perceivedDifficulty?: number;
+  /** Which loop assigned this. Missions carry their origin so history stays legible. */
+  source?: ChallengeSource;
+  /** Set when the mission came from a named real-world situation. */
+  situationId?: string;
 }
 
 export interface Reflection {
@@ -447,6 +484,8 @@ export interface Reflection {
   createdAt: IsoInstant;
   /** Set once the retention policy has scrubbed the free text but kept the signals. */
   redactedAt?: IsoInstant;
+  /** The three-question real-world check-in, when the mission came from a situation. */
+  socialGps?: SocialGpsCheckin;
 }
 
 /** Non-diagnostic signals lifted from a reflection. Never a psychological interpretation. */

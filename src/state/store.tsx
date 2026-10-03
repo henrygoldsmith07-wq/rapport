@@ -8,15 +8,22 @@ import { behaviourForSkill } from "@/domain/behaviours";
 import { generateInsights } from "@/domain/analytics";
 import { selectChallenge } from "@/domain/challenges";
 import { evaluateSimulation, performanceFrom } from "@/domain/evaluation";
+import { assessIndependence } from "@/domain/independence";
+import { transferEvidence } from "@/domain/transfer-evidence";
+import { situationalMetrics, transferMap, nextBridge } from "@/domain/situations";
 import { focusHistoryFrom, recentEvidence, recomputeStates } from "@/domain/events";
+import { SKILLS } from "@/domain/skills";
 import type { DomainEvent } from "@/domain/events";
 import { buildContext, newlyUnlocked } from "@/domain/gamification";
 import { applyUserCorrection } from "@/domain/mastery";
 import { extractSignals, performanceFromReflection, screenReflection } from "@/domain/reflection";
-import { todayIso } from "@/domain/scheduling";
+import { localDateFrom, todayIso } from "@/domain/scheduling";
 import { buildSession, markStepComplete, restoreSessionProgress } from "@/domain/session";
 import { recentCompletedScenarioIds } from "@/domain/scenarios";
 import { activeChallengeAttempt } from "@/domain/training";
+import type { IndependenceAssessment } from "@/domain/independence";
+import type { TransferEvidence } from "@/domain/transfer-evidence";
+import type { SituationalMetrics, TransferMapItem, BridgeRecommendation } from "@/domain/situations";
 import type { SessionPlan } from "@/domain/session";
 import { buildWeeklyReview, weekStartFor } from "@/domain/weekly-review";
 import type {
@@ -76,6 +83,16 @@ interface StoreValue {
   observations: ExperimentObservation[];
   achievements: Achievement[];
   reviews: WeeklyReview[];
+  /** Where the user is on "needing Rapport less", with the evidence behind it. */
+  independence: IndependenceAssessment;
+  /** The real-world transfer evidence behind that stage, and its limits. */
+  transfer: TransferEvidence;
+  /** Where each behaviour actually holds, from the user's own check-ins. */
+  situational: SituationalMetrics;
+  /** The situation-by-situation transfer map. Self-reported throughout. */
+  situationMap: TransferMapItem[];
+  /** The next situation worth testing, chosen to test travel rather than repeat comfort. */
+  bridge: BridgeRecommendation | null;
   todayPlan: SessionPlan | null;
   /** Achievements unlocked during this session, for the one-time toast. */
   justUnlocked: Achievement[];
@@ -253,6 +270,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       focusHistory: focusHistoryFrom(events, timezoneOffsetMinutes),
       recentEvidence: recentEvidence(events),
       now,
+      timezoneOffsetMinutes,
     }),
     [states, goals, preference, events, now, timezoneOffsetMinutes],
   );
@@ -301,8 +319,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       attempts,
       events,
       now: insightNow,
+      timezoneOffsetMinutes,
     }).filter((item) => !dismissed.has(item.id));
-  }, [ready, events, states, attempts, insightNow, dismissedInsightIds]);
+  }, [ready, events, states, attempts, insightNow, dismissedInsightIds, timezoneOffsetMinutes]);
 
   const reviews = useMemo(() => {
     if (!ready || events.length === 0) return [];
@@ -339,6 +358,61 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       );
   }, [ready, events, attempts, goals, preference, now, timezoneOffsetMinutes]);
 
+  // Independence and its transfer evidence are derived, never stored, for the
+  // same reason insights and reviews are: a change to the scoring model has to
+  // regenerate them rather than leave a stale stage behind.
+  const transfer = useMemo(
+    () =>
+      transferEvidence({
+        trainedSkillIds: states.filter((state) => state.attemptCount > 0).map((state) => state.skillId),
+        evaluations,
+        simulations,
+        attempts,
+        reflections,
+      }),
+    [states, evaluations, simulations, attempts, reflections],
+  );
+
+  // Situational transfer is the cheap half of the evidence independence stands
+  // on: the user says where the behaviour held, rather than Rapport inferring
+  // it from a transcript it scored itself. Derived, never stored.
+  const situational = useMemo(
+    () => situationalMetrics(attempts, reflections),
+    [attempts, reflections],
+  );
+  const situationMap = useMemo(() => transferMap(attempts, reflections), [attempts, reflections]);
+  const bridge = useMemo(() => nextBridge(attempts, reflections), [attempts, reflections]);
+
+  const independence = useMemo(
+    () =>
+      assessIndependence({
+        states,
+        goals,
+        contexts: preference.contexts,
+        focusSkillId: focusOverride ?? todayPlan?.session.focusSkillId,
+        skills: SKILLS,
+        validatedTransfers: transfer.validatedLoops,
+        unpromptedMissions: transfer.landings,
+        // Most recent practice conversations, oldest first.
+        assistLevels: [...simulations]
+          .sort((a, b) => a.startedAt.localeCompare(b.startedAt))
+          .slice(-6)
+          .map((simulation) => simulation.assistLevel),
+        now,
+      }),
+    [
+      states,
+      goals,
+      preference.contexts,
+      focusOverride,
+      todayPlan,
+      transfer.validatedLoops,
+      transfer.landings,
+      simulations,
+      now,
+    ],
+  );
+
   const applyEvent = useCallback(async (event: DomainEvent): Promise<UserSkillState[]> => {
     const at = event.at;
     const nextStates = await repo.appendEvent(event, at);
@@ -346,7 +420,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setStates(nextStates);
     setEvents(nextEvents);
 
-    const context = buildContext(nextStates, nextEvents);
+    const context = buildContext(nextStates, nextEvents, timezoneOffsetMinutes);
     const unlocked = newlyUnlocked(LOCAL_USER_ID, context, achievementsRef.current, at);
     if (unlocked.length > 0) {
       achievementsRef.current = [...achievementsRef.current, ...unlocked];
@@ -355,7 +429,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setJustUnlocked(unlocked);
     }
     return nextStates;
-  }, []);
+  }, [timezoneOffsetMinutes]);
 
   const recordEvidenceEvent = useCallback<StoreValue["recordEvidenceEvent"]>(async (event) => {
     await applyEvent(event);
@@ -660,12 +734,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     reminder.setUTCDate(reminder.getUTCDate() + Math.max(0, days));
     const updated: ChallengeAttempt = {
       ...attempt,
-      postponedUntil: days > 0 ? reminder.toISOString().slice(0, 10) : undefined,
+      // "Tomorrow" means tomorrow where the user is, so the day stamp comes from
+      // their own calendar rather than whichever UTC date the instant lands on.
+      postponedUntil:
+        days > 0 ? localDateFrom(reminder.toISOString(), timezoneOffsetMinutes) : undefined,
       reminderAt: reminder.toISOString(),
     };
     await repo.put("attempts", updated);
     setAttempts((current) => current.map((item) => (item.id === attemptId ? updated : item)));
-  }, [attempts]);
+  }, [attempts, timezoneOffsetMinutes]);
 
   const correctSkill = useCallback<StoreValue["correctSkill"]>(async (skillId, values) => {
     const at = new Date().toISOString();
@@ -766,6 +843,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       observations,
       achievements,
       reviews,
+      independence,
+      transfer,
+      situational,
+      situationMap,
+      bridge,
       todayPlan,
       justUnlocked,
       dismissUnlocked: () => setJustUnlocked([]),
@@ -792,7 +874,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }),
     [
       ready, loadError, user, preference, states, goals, events, attempts, reflections, simulations, evaluations,
-      sessions, insights, experiments, observations, achievements, reviews, todayPlan, justUnlocked,
+      sessions, insights, experiments, observations, achievements, reviews, independence, transfer, situational, situationMap, bridge, todayPlan, justUnlocked,
       completeOnboarding, setFocus, recordLessonRead, recordExercise, saveSimulation, assignChallenge,
       completeChallenge, skipChallenge, swapChallenge, postponeChallenge, correctSkill, updatePreference,
       startExperiment, recordObservation, recordEvidenceEvent,

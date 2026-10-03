@@ -81,6 +81,7 @@ export function buildSession(input: BuildSessionInput): SessionPlan | null {
     focusHistory: input.focusHistory,
     now: input.now,
     preferenceAssistLevel: input.preference.assistLevel,
+    timezoneOffsetMinutes: input.timezoneOffsetMinutes ?? 0,
   });
   const difficulty = training?.scenario?.difficulty ?? nextDifficulty(state, performances);
 

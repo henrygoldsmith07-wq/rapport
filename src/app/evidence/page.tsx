@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Badge, PageHeader, Skeleton } from "@/components/ui";
+import { assessSufficiency } from "@/domain/evidence-sufficiency";
+import { SufficiencyBanner } from "./sufficiency-banner";
 import { SKILLS } from "@/domain/skills";
 import type { BehaviourKey, ChallengeOutcome, Simulation, SimulationTurn } from "@/domain/types";
 import { buildEvidenceLedger } from "@/domain/evidence";
@@ -385,6 +387,12 @@ export default function EvidencePage() {
         title="Evidence lab"
         subtitle="Human labels, system comparisons and real-world transfer — kept as inspectable evidence rather than folded into one score."
       />
+
+      {/* The standing answer to "may Rapport describe its evaluator as validated?".
+          It sits above every tab because the answer does not change with the
+          tab, and because it is the thing most likely to be quietly dropped
+          from a screen that is getting busier. */}
+      <SufficiencyBanner sufficiency={assessSufficiency(workingEvidence)} />
 
       <div className="mb-5 flex flex-wrap items-center gap-2">
         <Badge tone="accent">Local-only workspace</Badge>

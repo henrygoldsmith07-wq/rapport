@@ -1,10 +1,33 @@
 import { test, expect } from "@playwright/test";
 
+/**
+ * Give this browser a finished Rapport, the way a returning user has one.
+ *
+ * Without a user the app sends /settings to /onboarding, which is correct
+ * behaviour - the tests below are about the offline cache and have nothing to
+ * say about onboarding. Each spec file is its own Playwright module, so this
+ * is repeated rather than imported.
+ */
+async function createUser(page: import("@playwright/test").Page): Promise<void> {
+  await page.goto("/onboarding");
+  await expect(page.getByRole("heading", { name: "Rapport" })).toBeVisible();
+  for (let step = 0; step < 7; step += 1) {
+    const options = page.locator("button[aria-pressed]");
+    if ((await options.count()) > 0) await options.first().click();
+    await page.getByRole("button", { name: /Next|Start training/ }).click();
+  }
+  await page.waitForURL("/");
+}
+
 // Production failure modes: the app must degrade to its deterministic floor
 // and stay usable when the network or the AI provider misbehaves.
 
 test.describe("offline", () => {
-  test("app shell renders from the client bundle with no network", async ({ page, context }) => {
+  // Named for what it does, not for the word "renders": the WebKit smoke step
+  // greps for rendering tests, and this one is about surviving a dead network,
+  // which WebKit cannot do through page.reload() at all - the reload itself
+  // throws before the app is given a chance to answer from cache.
+  test("the app shell still works with no network", async ({ page, context }) => {
     await page.goto("/");
     await page.evaluate(async () => {
       if (!("serviceWorker" in navigator)) throw new Error("Service workers are unavailable");
@@ -20,6 +43,7 @@ test.describe("offline", () => {
   });
 
   test("offline navigation restores the requested cached route, not another page", async ({ page, context }) => {
+    await createUser(page);
     await page.goto("/settings");
     await page.evaluate(async () => {
       if (!("serviceWorker" in navigator)) throw new Error("Service workers are unavailable");
@@ -170,7 +194,16 @@ test.describe("AI provider failures", () => {
 test.describe("accessibility", () => {
   test("home page has landmark structure and labelled controls", async ({ page }) => {
     await page.goto("/");
-    await expect(page.locator("nav, header").first()).toBeVisible();
+    // A navigation landmark has to exist, and it has to be the one the person
+    // in front of this viewport can actually see. Rapport shows the sidebar on
+    // a wide screen and a bottom bar on a narrow one, and they are two
+    // different elements, so "the first nav in the document" is a statement
+    // about source order rather than about what is on screen. Assert that
+    // something visible exists instead, and that it is a navigation landmark
+    // named for assistive technology.
+    const visibleLandmarks = page.locator("nav:visible, header:visible");
+    await expect(visibleLandmarks.first()).toBeVisible();
+    await expect(page.locator('nav:visible[aria-label="Primary"]').first()).toBeVisible();
     const unlabeled = await page.evaluate(() =>
       Array.from(document.querySelectorAll("button")).filter(
         (b) => !b.textContent?.trim() && !b.getAttribute("aria-label"),

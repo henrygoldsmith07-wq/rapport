@@ -26,6 +26,7 @@ const [recording, setRecording] = useState(false);
   if (!focusSkillId) return null;
 
   const skill = getSkill(focusSkillId);
+  const offset = store.user?.timezoneOffsetMinutes ?? 0;
   const evidence = recentEvidence(store.events).filter((item) => item.skillId === focusSkillId);
   const guidance = buildTrainingGuidance({
     skillId: focusSkillId,
@@ -33,12 +34,13 @@ const [recording, setRecording] = useState(false);
     recentScenarioIds: recentCompletedScenarioIds(store.simulations, 6),
     recentPerformances: evidence.map((item) => item.performance),
     evaluations: store.evaluations,
-    focusHistory: focusHistoryFrom(store.events, store.user?.timezoneOffsetMinutes ?? 0),
+    focusHistory: focusHistoryFrom(store.events, offset),
     now,
     preferenceAssistLevel: store.preference.assistLevel,
+    timezoneOffsetMinutes: offset,
   });
   const openChallenge = activeChallengeAttempt(store.attempts);
-  const reminder = openChallenge ? challengeReminder(openChallenge, now) : null;
+  const reminder = openChallenge ? challengeReminder(openChallenge, now, offset) : null;
 
   if (!guidance) return null;
 

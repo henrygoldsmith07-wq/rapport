@@ -21,14 +21,21 @@ export default function OnboardingPage() {
   const [draftReady, setDraftReady] = useState(false);
 
   useEffect(() => {
+    // Restoring a saved draft is the "read from an external system" case: the
+    // sessionStorage draft does not exist during the server render, so the state
+    // can only be seeded after mount. Initialising it lazily instead would
+    // hydrate with mismatched markup for anyone who left a draft behind. Same
+    // pattern, and same reasoning, as the localStorage flags in settings.
     try {
       const raw = sessionStorage.getItem(ONBOARDING_DRAFT_KEY);
       if (raw) {
         const draft = parseOnboardingDraft(raw, ONBOARDING_QUESTIONS);
         if (draft) {
+          /* eslint-disable react-hooks/set-state-in-effect -- draft is only readable after mount */
           setAnswers(draft.answers);
           setStatement(draft.statement);
           setIndex(draft.index);
+          /* eslint-enable react-hooks/set-state-in-effect */
         } else {
           clearOnboardingDraft();
         }
