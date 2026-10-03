@@ -47,6 +47,28 @@ function isRapportBackup(json: string): boolean {
   }
 }
 
+/**
+ * A short, honest label for a backup the user is about to restore.
+ *
+ * Prefers when the backup was exported, because that is the fact a person can
+ * actually check against what they remember doing. Falls back to the filename
+ * when the payload has no usable timestamp, so the confirmation is never blank.
+ */
+function describeBackup(json: string, fileName: string): string {
+  try {
+    const parsed = JSON.parse(json) as { exportedAt?: unknown };
+    if (typeof parsed.exportedAt === "string") {
+      const when = new Date(parsed.exportedAt);
+      if (!Number.isNaN(when.getTime())) {
+        return when.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+      }
+    }
+  } catch {
+    // Fall through to the filename.
+  }
+  return fileName;
+}
+
 export default function SettingsPage() {
   const store = useStore();
   const router = useRouter();
@@ -55,7 +77,7 @@ export default function SettingsPage() {
   const [signedInAs, setSignedInAs] = useState<string | null>(null);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [confirmWipe, setConfirmWipe] = useState(false);
-  const [restoreCandidate, setRestoreCandidate] = useState<{ name: string; json: string } | null>(null);
+  const [restoreCandidate, setRestoreCandidate] = useState<{ name: string; label: string; json: string } | null>(null);
   const [restoreMessage, setRestoreMessage] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [aiStatus, setAiStatus] = useState<{ provider: { available: boolean; name: string | null }; stats: { calls: number; fallbackRate: number; estimatedCostUsd: number } } | null>(null);
@@ -107,7 +129,13 @@ export default function SettingsPage() {
         setRestoreMessage("Choose a Rapport JSON export.");
         return;
       }
-      setRestoreCandidate({ name: file.name, json });
+      // The backup knows when it was taken. Prefer that over the filename: a
+      // file that has been through a downloads folder, a sync client or an
+      // email attachment can be called almost anything, and "Restore the copy
+      // from 4 March" is a far better confirmation than "Restore a1b2c3?" when
+      // the whole point of the step is telling the user what is about to be
+      // overwritten.
+      setRestoreCandidate({ name: file.name, label: describeBackup(json, file.name), json });
     } catch {
       setRestoreMessage("Rapport could not read that file.");
     }
@@ -321,7 +349,7 @@ export default function SettingsPage() {
         </p>
         {restoreCandidate ? (
           <div className="mt-3 rounded-[10px] border p-3" style={{ borderColor: "var(--warn)", background: "var(--warn-soft)" }}>
-            <p className="text-sm font-medium">Restore {restoreCandidate.name}?</p>
+            <p className="text-sm font-medium">Restore the backup from {restoreCandidate.label}?</p>
             <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
               This is a full replacement of the data currently stored on this device.
             </p>
