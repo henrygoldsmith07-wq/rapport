@@ -170,7 +170,16 @@ test.describe("AI provider failures", () => {
 test.describe("accessibility", () => {
   test("home page has landmark structure and labelled controls", async ({ page }) => {
     await page.goto("/");
-    await expect(page.locator("nav, header").first()).toBeVisible();
+    // A navigation landmark has to exist, and it has to be the one the person
+    // in front of this viewport can actually see. Rapport shows the sidebar on
+    // a wide screen and a bottom bar on a narrow one, and they are two
+    // different elements, so "the first nav in the document" is a statement
+    // about source order rather than about what is on screen. Assert that
+    // something visible exists instead, and that it is a navigation landmark
+    // named for assistive technology.
+    const visibleLandmarks = page.locator("nav:visible, header:visible");
+    await expect(visibleLandmarks.first()).toBeVisible();
+    await expect(page.locator('nav:visible[aria-label="Primary"]').first()).toBeVisible();
     const unlabeled = await page.evaluate(() =>
       Array.from(document.querySelectorAll("button")).filter(
         (b) => !b.textContent?.trim() && !b.getAttribute("aria-label"),
