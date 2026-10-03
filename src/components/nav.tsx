@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { BarChart3, CalendarCheck, MessageCircle, Sparkles } from "lucide-react";
+import { BarChart3, CalendarCheck, MessageCircle, Network, Sparkles } from "lucide-react";
 
 // ---------------------------------------------------------------------------
 // Primary navigation: the core loop and nothing else.
@@ -12,8 +12,10 @@ import { BarChart3, CalendarCheck, MessageCircle, Sparkles } from "lucide-react"
 // see what matters today, practise it, check whether it is transferring, and
 // get unstuck. That is the whole product.
 //
-// Skills stays reachable from Today, from Progress and from Coach, because it
-// is a way of looking at training rather than a separate job to do. The
+// Skills stays out of the primary loop because it is a way of looking at
+// training rather than a separate job to do. It remains reachable from Today
+// and from Coach, which both link to the skill a session is about, and from
+// the mobile bar below, so it is never a dead end. The
 // Evidence Lab is research tooling — human-labelled corpora, inter-rater
 // reliability, adjudication — and it now lives under Settings → Advanced. It
 // is not deleted, and every entry point still works; it is simply no longer
@@ -31,6 +33,11 @@ const ITEMS = [
   { href: "/progress", label: "Progress", icon: BarChart3 },
   { href: "/coach", label: "Coach", icon: MessageCircle },
 ];
+
+// Not a fifth destination in the loop: on a wide screen Skills is a secondary
+// link in the sidebar, where it belongs. The bottom bar has no room for a
+// second tier, so a phone user needs it stated outright rather than inferred.
+const MOBILE_EXTRA_ITEMS = [{ href: "/skills", label: "Skills", icon: Network }];
 
 export function Nav() {
   const pathname = usePathname();
@@ -98,7 +105,7 @@ export function Nav() {
         style={{ background: "var(--surface)", borderColor: "var(--border)", paddingBottom: "env(safe-area-inset-bottom)" }}
       >
         <ul className="flex">
-          {ITEMS.map((item) => {
+          {[...ITEMS, ...MOBILE_EXTRA_ITEMS].map((item) => {
             const Icon = item.icon;
             const active = isActive(item.href);
             return (
