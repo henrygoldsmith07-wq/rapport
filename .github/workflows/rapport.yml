@@ -69,8 +69,11 @@ jobs:
       - name: Playwright E2E (mobile emulation)
         run: npm run test:e2e -- --project=mobile --reporter=github
 
+      # Safari smoke. WebKit cannot complete page.reload() while offline, so the
+      # offline suites stay on Chromium where they are meaningful; what Safari
+      # is here to check is that it lays out, navigates and themes the same pages.
       - name: Playwright E2E (Safari/WebKit smoke)
-        run: npm run test:e2e -- --project=webkit --grep "renders|flow" --reporter=github
+        run: npm run test:e2e -- --project=webkit --grep "renders without horizontal overflow|marks the current page|navigable by keyboard|honours a dark theme" --reporter=github
 
       - name: Lighthouse budgets
         run: npx -y @lhci/cli@0.13.x autorun

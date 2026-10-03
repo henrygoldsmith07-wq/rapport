@@ -23,7 +23,11 @@ async function createUser(page: import("@playwright/test").Page): Promise<void> 
 // and stay usable when the network or the AI provider misbehaves.
 
 test.describe("offline", () => {
-  test("app shell renders from the client bundle with no network", async ({ page, context }) => {
+  // Named for what it does, not for the word "renders": the WebKit smoke step
+  // greps for rendering tests, and this one is about surviving a dead network,
+  // which WebKit cannot do through page.reload() at all - the reload itself
+  // throws before the app is given a chance to answer from cache.
+  test("the app shell still works with no network", async ({ page, context }) => {
     await page.goto("/");
     await page.evaluate(async () => {
       if (!("serviceWorker" in navigator)) throw new Error("Service workers are unavailable");
