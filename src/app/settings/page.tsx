@@ -22,6 +22,31 @@ import type { TrainingIntensity } from "@/domain/types";
 // and the second is the one people actually care about.
 // ---------------------------------------------------------------------------
 
+/**
+ * Is this text actually a Rapport backup?
+ *
+ * Checked before offering to replace local data, because a restore is not
+ * undoable and the failure mode - silently importing the wrong file - is worse
+ * than refusing. `snapshot` is the part that makes it a Rapport export rather
+ * than any other JSON; `version` says which scoring model wrote it.
+ */
+function isRapportBackup(json: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(json);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+    const candidate = parsed as { snapshot?: unknown; version?: unknown; events?: unknown };
+    return (
+      typeof candidate.snapshot === "object" &&
+      candidate.snapshot !== null &&
+      !Array.isArray(candidate.snapshot) &&
+      typeof candidate.version === "number" &&
+      Array.isArray(candidate.events)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export default function SettingsPage() {
   const store = useStore();
   const router = useRouter();
@@ -70,12 +95,19 @@ export default function SettingsPage() {
       setRestoreMessage("That backup is larger than 50 MB. Choose a smaller Rapport JSON export.");
       return;
     }
-    if (!file.name.toLowerCase().endsWith(".json")) {
-      setRestoreMessage("Choose a Rapport JSON export.");
-      return;
-    }
     try {
-      setRestoreCandidate({ name: file.name, json: await file.text() });
+      const json = await file.text();
+      // What makes a file a Rapport backup is its shape, not its filename. A
+      // file can arrive from a download, a sync folder or an email client with
+      // any name at all, and a .json extension on its own proves nothing - a
+      // renamed settings file would pass an extension check and fail on restore.
+      // So read it and confirm it is actually an export before offering to
+      // overwrite this device's data with it.
+      if (!isRapportBackup(json)) {
+        setRestoreMessage("Choose a Rapport JSON export.");
+        return;
+      }
+      setRestoreCandidate({ name: file.name, json });
     } catch {
       setRestoreMessage("Rapport could not read that file.");
     }
