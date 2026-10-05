@@ -21,6 +21,9 @@ const { SKILLS, SKILL_DEPENDENCIES, graphIsAcyclic, getSkill } = await import(".
 const { LESSONS, lessonFor } = await import("../src/domain/lessons.ts");
 const { CHALLENGES } = await import("../src/domain/challenges.ts");
 const { SCENARIOS } = await import("../src/domain/scenarios.ts");
+const { SITUATIONS } = await import("../src/domain/situations.ts");
+const { behaviourForSkill } = await import("../src/domain/behaviours.ts");
+const { TRAINING_CONTEXTS } = await import("../src/domain/types.ts");
 const { checkPracticeRequest, checkFeedbackLanguage } = await import("../src/domain/safety.ts");
 
 const problems = [];
@@ -134,6 +137,49 @@ const domainsWithScenarios = new Set(
 );
 if (domainsWithScenarios.size < 6) {
   fail(`Only ${domainsWithScenarios.size} domains have a scenario; practice would be lopsided.`);
+}
+
+// --- Situations ------------------------------------------------------------
+// Situations drive the real-world half of the product, and until now this script
+// never looked at them. Independence cannot reach its later stages without
+// landings, and landings only happen when a mission exists for the skill being
+// trained, so an uncovered skill is not a cosmetic gap: it is a user who is
+// permanently unable to reach Maintaining or Independent. Check the content, then
+// check that every skill can actually produce a mission.
+
+const situationIds = new Set();
+for (const situation of SITUATIONS) {
+  if (situationIds.has(situation.id)) fail(`Duplicate situation id: ${situation.id}`);
+  situationIds.add(situation.id);
+  if (!getSkill(situation.skillId)) fail(`${situation.id}: unknown skill ${situation.skillId}`);
+  if (situation.mission.length < 20) fail(`${situation.id}: mission is too thin to act on.`);
+  if (situation.completionCriteria.length < 2) fail(`${situation.id}: needs at least two completion criteria.`);
+  if (situation.contexts.length === 0) fail(`${situation.id}: no contexts, so it can never be planned.`);
+  for (const context of situation.contexts) {
+    if (!TRAINING_CONTEXTS.includes(context)) fail(`${situation.id}: unknown context ${context}.`);
+  }
+  const text = [situation.mission, situation.context, ...situation.completionCriteria].join(" ");
+  for (const pattern of REACTION_DEPENDENT) {
+    if (pattern.test(text)) fail(`${situation.id}: mission depends on the other person's reaction (${pattern}).`);
+  }
+  const safety = checkPracticeRequest(text);
+  if (safety.verdict !== "ok") fail(`${situation.id}: fails the safety gate (${safety.reasons.join(", ")}).`);
+}
+
+// Every skill must be reachable by planMission, which matches on skillId or on
+// a shared behaviour. A skill with neither cannot be tested outside the
+// simulator, which caps the user below Maintaining for as long as they train it.
+const situationsByBehaviour = new Set(SITUATIONS.map((situation) => situation.behaviour));
+const unreachable = SKILLS.filter((skill) => {
+  if (SITUATIONS.some((situation) => situation.skillId === skill.id)) return false;
+  const behaviour = behaviourForSkill(skill.id);
+  return !behaviour || !situationsByBehaviour.has(behaviour);
+}).map((skill) => skill.id);
+if (unreachable.length > 0) {
+  fail(
+    `${unreachable.length} skill(s) have no real-world situation, so independence cannot reach its later stages for them: `
+    + unreachable.join(", "),
+  );
 }
 
 // --- Report ----------------------------------------------------------------

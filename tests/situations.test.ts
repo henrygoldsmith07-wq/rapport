@@ -8,6 +8,8 @@ import {
   transferMap,
 } from "@/domain/situations";
 import { initialSkillState } from "@/domain/mastery";
+import { behaviourForSkill } from "@/domain/behaviours";
+import { getSkill, SKILLS } from "@/domain/skills";
 import type { ChallengeAttempt, Reflection, SocialGpsCheckin } from "@/domain/types";
 
 // ---------------------------------------------------------------------------
@@ -220,6 +222,17 @@ describe("choosing the next situation", () => {
     expect(bridge?.basis).toBe("untested");
   });
 
+  it("does not bridge on a behaviour that has only been seen once", () => {
+    // A single ordinary check-in is a first signal, not proof the behaviour
+    // holds. "Clean test of whether it travels" is a claim about something
+    // already working in one room, so it must not be offered here — otherwise a
+    // new room is presented as progress when the behaviour has not yet worked
+    // anywhere. Regression: this returned "same-behaviour" for clarity.
+    const a = attempt("presentation");
+    const bridge = nextBridge([a], [reflectionFor(a, checkin())]);
+    expect(bridge?.basis).not.toBe("same-behaviour");
+  });
+
   it("repeats the weakest situation once everything has a signal", () => {
     // One holding, one first-signal, everything else gets a single no-opportunity
     // so the map is no longer untested anywhere.
@@ -306,5 +319,33 @@ describe("how much help is still warranted", () => {
     // The number is real; the claim attached to it must stay modest.
     expect(metrics.heldCount).toBe(3);
     expect(metrics.modeDetail).toMatch(/by your own report/i);
+  });
+});
+
+describe("mission coverage", () => {
+  it("gives every skill at least one real-world situation", () => {
+    // Independence is judged on landings, and landings only happen where a
+    // mission exists for the skill being trained. A skill with no situation is
+    // therefore a user who can practise forever and still never reach
+    // Maintaining, with no visible reason why. This guards the whole catalogue
+    // rather than the handful that happened to be covered.
+    const situationSkills = new Set<string>(SITUATIONS.map((situation) => situation.skillId));
+    const covered = new Set<string>(SITUATIONS.map((situation) => situation.behaviour));
+    const missing = SKILLS.filter((skill) => {
+      if (situationSkills.has(skill.id)) return false;
+      const behaviour = behaviourForSkill(skill.id);
+      return !behaviour || !covered.has(behaviour);
+    }).map((skill) => skill.id);
+    expect(missing).toEqual([]);
+  });
+
+  it("keeps situations unique and pointed at real skills", () => {
+    const ids = SITUATIONS.map((situation) => situation.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const situation of SITUATIONS) {
+      expect(getSkill(situation.skillId), situation.id).toBeDefined();
+      expect(situation.completionCriteria.length, situation.id).toBeGreaterThanOrEqual(2);
+      expect(situation.contexts.length, situation.id).toBeGreaterThan(0);
+    }
   });
 });
