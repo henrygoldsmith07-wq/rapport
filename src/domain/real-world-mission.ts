@@ -36,8 +36,48 @@ import { behaviourLabel } from "./behaviours";
 import type { BehaviourKey, ChallengeAttempt, Id, IsoInstant, Reflection } from "./types";
 
 export const FOLLOW_UP_DAYS = 5;
-/** A retention test after the follow-up confirms (or not) that it stuck. */
+/**
+ * A retention test after the follow-up confirms (or not) that it stuck.
+ *
+ * This is the fallback used when nothing better is known about the behaviour.
+ * A fixed twelve days is only a reasonable guess; see retentionWindowDays for
+ * why it should normally come from the behaviour's own half-life instead.
+ */
 export const RETENTION_TEST_DAYS = 12;
+
+/** Bounds on the calibrated window. Below/above these the test stops meaning anything. */
+export const MIN_RETENTION_TEST_DAYS = 7;
+export const MAX_RETENTION_TEST_DAYS = 120;
+
+/**
+ * How long after the follow-up to ask whether the behaviour has held.
+ *
+ * The question this answers is "did it fade?", so the test is only meaningful
+ * once enough time has passed for fading to be possible. Half of a half-life is
+ * the point where retention has dropped to about 0.7 — the behaviour has been
+ * asked to survive without practice, but has not yet had every chance to fail.
+ *
+ * A fixed window cannot do this. `retentionHalfLifeDays` ranges from roughly a
+ * week for a new, unreliable behaviour to several months for one that is well
+ * practised and has been fitted from realised performance. Testing both on day
+ * twelve made one of the two meaningless:
+ *
+ *   - A fragile behaviour is asked at day 12, long past the point it had faded,
+ *     so the answer is "no" regardless of what the user actually did. The test
+ *     reports the passage of time, not their skill.
+ *   - A solid behaviour is asked at day 12, far too early to have lost anything,
+ *     so it passes trivially and manufactures confidence.
+ *
+ * Both outcomes are worse than not asking, because each one is recorded as
+ * evidence. Calibrating to the behaviour's own half-life asks at the moment the
+ * answer is actually informative.
+ */
+export function retentionWindowDays(halfLifeDays: number): number {
+  if (!Number.isFinite(halfLifeDays) || halfLifeDays <= 0) return RETENTION_TEST_DAYS;
+  const days = Math.round(halfLifeDays * 0.5);
+  return Math.min(MAX_RETENTION_TEST_DAYS, Math.max(MIN_RETENTION_TEST_DAYS, days));
+}
+
 
 export interface MissionLadder {
   /** Stage 1 — did the real-world action happen at all? */
@@ -87,6 +127,12 @@ export interface MissionRecord {
   followUpAnswer: MissionFollowUpAnswer | null;
   /** Set once a post-follow-up simulation or second mission is scored. */
   retentionCheckedAt: string | null;
+  /**
+   * When the retention check comes due, decided from the behaviour's own
+   * half-life when the follow-up was logged. Older records predate this and fall
+   * back to the fixed window.
+   */
+  retentionDueAt?: string | null;
   /** The retention check's answer: did the behaviour hold after the gap? */
   retentionAnswer: MissionFollowUpAnswer | null;
 }
@@ -170,11 +216,25 @@ export function logFollowUp(
   mission: MissionRecord,
   answer: MissionFollowUpAnswer,
   now: string,
+  /**
+   * The behaviour's own retention half-life in days, when it is known. Supplying
+   * it schedules the retention test at a point where "did it hold?" can still be
+   * answered honestly; omitting it keeps the original fixed window.
+   */
+  halfLifeDays?: number,
 ): MissionRecord {
+  // Without a half-life, reproduce the original schedule exactly: the retention
+  // test fell RETENTION_TEST_DAYS - FOLLOW_UP_DAYS after the follow-up was
+  // answered, not RETENTION_TEST_DAYS after it. The follow-up has already
+  // consumed the first stretch of the window.
+  const window = halfLifeDays === undefined
+    ? RETENTION_TEST_DAYS - FOLLOW_UP_DAYS
+    : retentionWindowDays(halfLifeDays);
   return {
     ...mission,
     followUpAnswer: answer,
     followUpCompletedAt: now,
+    retentionDueAt: new Date(Date.parse(now) + window * 86_400_000).toISOString(),
   };
 }
 
@@ -210,7 +270,13 @@ export function missionStage(mission: MissionRecord, now: string): MissionStage 
     return Date.parse(now) >= Date.parse(mission.followUpDueAt) ? "follow-up-due" : "follow-up-pending";
   }
   if (!mission.retentionCheckedAt) {
-    const retentionDue = Date.parse(mission.followUpCompletedAt) + (RETENTION_TEST_DAYS - FOLLOW_UP_DAYS) * 86_400_000;
+    // Records written before the window was calibrated carry no retentionDueAt;
+    // they keep the original schedule rather than jumping to a new one after the
+    // fact, so a user's existing history stays consistent with what was asked of
+    // them at the time.
+    const retentionDue = mission.retentionDueAt
+      ? Date.parse(mission.retentionDueAt)
+      : Date.parse(mission.followUpCompletedAt) + (RETENTION_TEST_DAYS - FOLLOW_UP_DAYS) * 86_400_000;
     return Date.parse(now) >= retentionDue ? "retention-test-due" : "follow-up-pending";
   }
   return "complete";

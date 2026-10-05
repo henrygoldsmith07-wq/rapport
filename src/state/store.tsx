@@ -38,7 +38,7 @@ import { focusHistoryFrom, recentEvidence, recomputeStates } from "@/domain/even
 import { SKILLS } from "@/domain/skills";
 import type { DomainEvent } from "@/domain/events";
 import { buildContext, newlyUnlocked } from "@/domain/gamification";
-import { applyUserCorrection } from "@/domain/mastery";
+import { applyUserCorrection, retentionHalfLifeDays } from "@/domain/mastery";
 import { extractSignals, performanceFromReflection, screenReflection } from "@/domain/reflection";
 import { localDateFrom, todayIso } from "@/domain/scheduling";
 import { buildSession, markStepComplete, restoreSessionProgress } from "@/domain/session";
@@ -866,10 +866,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const at = new Date().toISOString();
     const mission = missions.find((item) => item.id === missionId);
     if (!mission) return;
-    const updated = logFollowUp(mission, answer, at);
+    // Schedule the later retention test against this behaviour's own half-life,
+    // so "did it hold?" is asked when fading is actually possible rather than on
+    // a fixed day that is far too late for a fragile behaviour and far too early
+    // for a well-practised one.
+    const state = states.find((item) => item.skillId === mission.skillId);
+    const updated = logFollowUp(mission, answer, at, state ? retentionHalfLifeDays(state) : undefined);
     await repo.put("missions", updated);
     setMissions((current) => current.map((item) => (item.id === updated.id ? updated : item)));
-  }, [missions]);
+  }, [missions, states]);
 
   const answerMissionRetention = useCallback<StoreValue["answerMissionRetention"]>(async (missionId, answer) => {
     const at = new Date().toISOString();
