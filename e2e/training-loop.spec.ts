@@ -132,6 +132,10 @@ test.describe("core training loop", () => {
     await expect(page.getByRole("heading", { name: "How did it go?" })).toBeVisible();
     await page.getByRole("button", { name: "Yes", exact: true }).click();
     await page.getByRole("button", { name: "3 out of 5" }).click();
+    // A situation mission asks whether the conversation kept going, and Save
+    // stays disabled until it is answered: whether the exchange survived is
+    // evidence, and skipping it must not quietly produce a record.
+    await page.getByRole("button", { name: "It carried on" }).click();
     await page.getByLabel("What went well?").fill("Asked one follow-up and they kept talking.");
     await page.getByRole("button", { name: "Save" }).click();
 
