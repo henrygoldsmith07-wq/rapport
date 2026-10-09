@@ -14,9 +14,17 @@ import type { Id, IsoInstant, Skill, TrainingContext, UserSkillState } from "./t
 // test of whether the training transfers.
 //
 // This module turns a sentence about the future into a preparation pathway, and
-// tracks the situation from preparation → event → reflection → outcome, so the
-// real attempt counts as evidence for the skills it exercised — exactly the
-// evidence loop missions already produce.
+// tracks the situation from preparation → event → outcome, so a real attempt the
+// user prepared for counts as real-world evidence for the skills it exercised.
+//
+// What it counts as is deliberately narrow. A recorded situation feeds the
+// real-world landing count — the same self-reported transfer evidence a
+// completed mission produces — and it clears the same bar: the behaviours were
+// actually used, and the moment was not rated as hard. It does NOT move the
+// skill estimate. A one-tap self-report about a single conversation is not a
+// graded performance, and treating it as one would let the user raise their own
+// mastery by answering a question. The landing rule itself lives in
+// real-world-mission.ts, because only one module may define "landed".
 //
 // Two constraints from the rest of the architecture carry over unchanged.
 //
@@ -54,6 +62,16 @@ export interface UpcomingSituation {
 export interface SituationOutcome {
   /** Did the prepared behaviours actually happen in the moment? */
   usedTheSkills: "yes" | "partly" | "no" | "not-needed";
+  /**
+   * 1–5, how hard the moment felt. Only asked, and only meaningful, when the
+   * behaviours were actually used — a difficulty rating for a conversation that
+   * never happened would be a number about nothing.
+   *
+   * It exists so a situation can be judged by the same bar as a mission. Without
+   * it there is no way to tell a moment that landed from one that was survived,
+   * and assuming the kind reading is how a "landed" count becomes vanity.
+   */
+  difficulty?: number;
   /** Free text. Kept under the same retention policy as reflections. */
   notes: string;
   recordedAt: IsoInstant;

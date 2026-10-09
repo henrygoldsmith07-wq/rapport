@@ -414,16 +414,27 @@ function UpcomingSituationCard() {
   if (!situation || !plan) return null;
 
   const days = daysUntil(situation.happensOn, todayIso(new Date(now)));
-  const whenLabel = days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`;
+  // A date can pass before the user records what happened. That is a nudge to
+  // close the loop, never a negative countdown.
+  const overdue = days < 0;
+  const whenLabel =
+    days === 0 ? "today" : days === 1 ? "tomorrow" : overdue ? "already passed" : `in ${days} days`;
   const firstPrep = plan.steps.find((step) => step.minutes > 0 && step.id !== "read-the-plan");
 
   return (
     <Card className="rise">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge tone={days <= 1 ? "danger" : days <= 4 ? "warn" : "accent"}>Coming up {whenLabel}</Badge>
+        <Badge tone={overdue || days <= 1 ? "danger" : days <= 4 ? "warn" : "accent"}>
+          {overdue ? "How did it go?" : `Coming up ${whenLabel}`}
+        </Badge>
       </div>
       <p className="mt-3 text-[15px] leading-relaxed font-medium">{situation.description}</p>
-      {firstPrep ? (
+      {overdue ? (
+        <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+          This was {Math.abs(days)} {Math.abs(days) === 1 ? "day" : "days"} ago. Recording what happened —
+          including that it did not come up — is what turns the preparation into evidence.
+        </p>
+      ) : firstPrep ? (
         <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
           <span className="font-medium" style={{ color: "var(--text)" }}>
             First step: {firstPrep.title.toLowerCase()}
@@ -433,7 +444,7 @@ function UpcomingSituationCard() {
       ) : null}
       <div className="mt-3 flex gap-2">
         <Link href="/prepare">
-          <Button>See the plan</Button>
+          <Button>{overdue ? "Record what happened" : "See the plan"}</Button>
         </Link>
       </div>
     </Card>

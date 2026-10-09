@@ -243,7 +243,12 @@ function ResolveSituation({ situation }: { situation: UpcomingSituation }) {
   const store = useStore();
   const [open, setOpen] = useState(false);
   const [answer, setAnswer] = useState<"yes" | "partly" | "no" | "not-needed" | null>(null);
+  const [difficulty, setDifficulty] = useState<number | null>(null);
   const [notes, setNotes] = useState("");
+  // Difficulty is only meaningful if something actually happened, so it is asked
+  // only then — and it is required, because "it landed" has to be distinguishable
+  // from "I got through it", or the count only ever goes up.
+  const used = answer === "yes" || answer === "partly";
 
   if (!open) {
     return (
@@ -271,6 +276,29 @@ function ResolveSituation({ situation }: { situation: UpcomingSituation }) {
           ))}
         </div>
       </div>
+      {used ? (
+        <fieldset>
+          <legend className="text-sm font-medium">How difficult did it feel?</legend>
+          <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Difficulty from 1 to 5">
+            {[1, 2, 3, 4, 5].map((value) => (
+              <Button
+                key={value}
+                size="sm"
+                variant={difficulty === value ? "primary" : "secondary"}
+                aria-pressed={difficulty === value}
+                aria-label={`${value} out of 5`}
+                onClick={() => setDifficulty(value)}
+                className="w-11"
+              >
+                {value}
+              </Button>
+            ))}
+          </div>
+          <p className="mt-1.5 text-xs leading-relaxed" style={{ color: "var(--text-faint)" }}>
+            1 = easy, 5 = very hard. Same question whether you practised it here or did it for real.
+          </p>
+        </fieldset>
+      ) : null}
       <div>
         <label htmlFor={`notes-${situation.id}`} className="text-sm font-medium">
           What happened?
@@ -288,10 +316,15 @@ function ResolveSituation({ situation }: { situation: UpcomingSituation }) {
       <div className="flex gap-2">
         <Button
           size="sm"
-          disabled={answer === null}
+          disabled={answer === null || (used && difficulty === null)}
           onClick={() => {
             if (!answer) return;
-            void store.resolveUpcomingSituation(situation.id, { usedTheSkills: answer, notes: notes.trim() });
+            if (used && difficulty === null) return;
+            void store.resolveUpcomingSituation(situation.id, {
+              usedTheSkills: answer,
+              difficulty: used && difficulty !== null ? difficulty : undefined,
+              notes: notes.trim(),
+            });
           }}
         >
           Save

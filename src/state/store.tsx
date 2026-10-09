@@ -484,7 +484,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // The mission lifecycle: what is due, and what each mission is worth.
   const missionCheckIns = useMemo(() => dueMissionCheckins(missions, now), [missions, now]);
   const missionEvidence = useMemo(() => missionEvidenceCounts(missions), [missions]);
-  const landings = useMemo(() => realWorldLandingCount(attempts, missions), [attempts, missions]);
+  // Real-world landings come from two places with their own records: completed
+  // missions, and situations the user prepared for and then handled. Both clear
+  // the same bar, so they are counted by the same rule in one place.
+  const landings = useMemo(
+    () => realWorldLandingCount(attempts, missions, upcoming),
+    [attempts, missions, upcoming],
+  );
 
   // Upcoming situations. The plan is re-derived whenever the situation or the
   // user's states move, because it is a function of both: a rehearsal that was

@@ -8,7 +8,8 @@ import {
   parseWhen,
   prepUrgency,
 } from "@/domain/preparation";
-import type { UpcomingSituation } from "@/domain/preparation";
+import type { UpcomingSituation, SituationOutcome } from "@/domain/preparation";
+import { realWorldLandingCount, situationLanded } from "@/domain/real-world-mission";
 import { SKILLS, getSkill } from "@/domain/skills";
 import { initialSkillState } from "@/domain/mastery";
 import type { UserSkillState } from "@/domain/types";
@@ -252,5 +253,62 @@ describe("recording the outcome", () => {
     const closed = { ...situation(), resolvedAt: NOW, outcome };
     expect(closed.outcome?.usedTheSkills).toBe("no");
     expect(nextUpcoming([closed])).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A prepared situation is a real conversation, so it earns real-world credit —
+// but only by clearing the same bar a mission clears. These tests exist to stop
+// the count drifting upward on optimism, which is the failure mode that would
+// make every downstream "you are becoming independent" claim worthless.
+// ---------------------------------------------------------------------------
+
+describe("whether a situation landed", () => {
+  const resolved = (outcome: Partial<SituationOutcome>) =>
+    situation({
+      resolvedAt: NOW,
+      outcome: { usedTheSkills: "yes", notes: "", recordedAt: NOW, ...outcome } as SituationOutcome,
+    });
+
+  it("counts a situation handled without much difficulty", () => {
+    expect(situationLanded(resolved({ difficulty: 2 }))).toBe(true);
+  });
+
+  it("counts partial use — the bar is that it happened, not that it was perfect", () => {
+    expect(situationLanded(resolved({ usedTheSkills: "partly", difficulty: 3 }))).toBe(true);
+  });
+
+  it("does not count a moment the user got through but rated as hard", () => {
+    expect(situationLanded(resolved({ difficulty: 4 }))).toBe(false);
+    expect(situationLanded(resolved({ difficulty: 5 }))).toBe(false);
+  });
+
+  it("does not count 'I did it' when no difficulty was given", () => {
+    // The one-tap answer cannot tell a landing from a survival. Assuming the
+    // kind reading is exactly how this number stops meaning anything.
+    expect(situationLanded(resolved({}))).toBe(false);
+  });
+
+  it("does not count a situation where the behaviours were never used", () => {
+    expect(situationLanded(resolved({ usedTheSkills: "no", difficulty: 2 }))).toBe(false);
+    expect(situationLanded(resolved({ usedTheSkills: "not-needed", difficulty: 2 }))).toBe(false);
+  });
+
+  it("does not count an unresolved situation", () => {
+    expect(situationLanded(situation())).toBe(false);
+  });
+
+  it("adds situations to the real-world landing count", () => {
+    const landed = resolved({ difficulty: 2 });
+    const hard = resolved({ difficulty: 5 });
+    expect(realWorldLandingCount([], [], [landed])).toBe(1);
+    expect(realWorldLandingCount([], [], [landed, hard])).toBe(1);
+    expect(realWorldLandingCount([], [], [])).toBe(0);
+  });
+
+  it("leaves the mission count untouched when no situations are passed", () => {
+    // Backwards compatibility: existing callers pass two arguments and must keep
+    // getting exactly the number they got before.
+    expect(realWorldLandingCount([], [])).toBe(0);
   });
 });

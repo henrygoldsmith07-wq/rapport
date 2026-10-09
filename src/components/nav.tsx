@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { BarChart3, CalendarCheck, CalendarClock, MessageCircle, Network, Sparkles } from "lucide-react";
+import { BarChart3, CalendarCheck, MessageCircle, Network, Sparkles } from "lucide-react";
 
 // ---------------------------------------------------------------------------
 // Primary navigation: the core loop and nothing else.
@@ -35,16 +35,18 @@ const ITEMS = [
 ];
 
 // Not a fifth destination in the loop: on a wide screen Skills is a secondary
-// link in the sidebar, where it belongs. Preparation is secondary too — it is a
+// link in the sidebar, where it belongs, and Preparation sits beside it — it is a
 // way into the same loop (an upcoming event is just a deadline for the mission),
-// not a separate job. The bottom bar has no room for a second tier, so a phone
-// user gets Preparation in place of Skills, which stays reachable from Today
-// and from every skill page.
+// not a separate job.
+//
+// The bottom bar has no room for a second tier, so it keeps Skills. Preparation
+// is contextual on a phone: it appears on Today when there is something coming
+// up, which is the only time it is worth a tap.
 const SECONDARY_ITEMS = [
-  { href: "/prepare", label: "Prepare", icon: CalendarClock },
-  { href: "/skills", label: "All skills", icon: Network },
+  { href: "/prepare", label: "Prepare" },
+  { href: "/skills", label: "All skills" },
 ];
-const MOBILE_EXTRA_ITEMS = [{ href: "/prepare", label: "Prepare", icon: CalendarClock }];
+const MOBILE_EXTRA_ITEMS = [{ href: "/skills", label: "Skills", icon: Network }];
 
 export function Nav() {
   const pathname = usePathname();
