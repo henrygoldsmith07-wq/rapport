@@ -172,15 +172,27 @@ function answerValues(answers: AssessmentAnswer[], questionId: string): string[]
  * Turn answers into priors. Deltas are small on purpose: after three
  * simulations and one real attempt, evidence should dominate what someone
  * clicked during onboarding.
+ *
+ * Uncertainty is calibrated to how much the answers actually established
+ * rather than being a flat constant. A self-claim is weaker evidence than one
+ * simulation (which leaves ~0.27), so the tightest onboarding prior stays
+ * wider than that — but a user who answered several discriminating questions
+ * about a skill has said more than one who never mentioned it, and a skill the
+ * answers never touched keeps the untouched prior (0.3) exactly as it was.
  */
 export function buildInitialProfile(userId: Id, assessment: Assessment, now: IsoInstant): AssessmentResult {
   const states = new Map<Id, UserSkillState>(
     SKILLS.map((skill) => [skill.id, initialSkillState(userId, skill.id, now)]),
   );
   const priority = new Set<Id>();
+  // Per skill, how many distinct questions spoke to it. Direct skill answers
+  // count fully; domain-wide answers are diluted, consistent with the mastery
+  // deltas below being halved for domains.
+  const signalsBySkill = new Map<Id, number>();
 
   const apply = (
     signals: NonNullable<AssessmentOption["signals"]>,
+    questionId: string,
   ) => {
     for (const signal of signals) {
       const targets = signal.skillId
@@ -198,23 +210,45 @@ export function buildInitialProfile(userId: Id, assessment: Assessment, now: Iso
           ...state,
           mastery: clamp01(state.mastery + (signal.masteryDelta ?? 0) * scale),
           confidence: clamp01(state.confidence + (signal.confidenceDelta ?? 0) * scale),
-          // Onboarding is weak evidence, so uncertainty stays wide.
-          masteryUncertainty: 0.28,
-          confidenceUncertainty: 0.26,
+          updatedAt: now,
         });
+        const key = `${questionId}:${signal.skillId ? `skill:${signal.skillId}` : `domain:${signal.domain}`}`;
+        if (!countedSignals.has(`${id}:${key}`)) {
+          countedSignals.add(`${id}:${key}`);
+          signalsBySkill.set(id, (signalsBySkill.get(id) ?? 0) + (signal.skillId ? 1 : 0.5));
+        }
         if (signal.skillId) priority.add(id);
       }
     }
   };
 
+  const countedSignals = new Set<string>();
+
   for (const question of ONBOARDING_QUESTIONS) {
     const values = answerValues(assessment.answers, question.id);
     for (const value of values) {
       const option = question.options?.find((o) => o.value === value);
-      if (option?.signals) apply(option.signals);
+      if (option?.signals) apply(option.signals, question.id);
     }
   }
 
+  // Calibrate each signalled skill's uncertainty to its signal weight. One
+  // distinct self-claim is the weakest claim here; several converging ones
+  // deserve a somewhat tighter prior, but never tighter than a single
+  // simulation would leave (~0.27) — self-report does not beat observation.
+  for (const [skillId, count] of signalsBySkill) {
+    const state = states.get(skillId);
+    if (!state) continue;
+    const masteryUncertainty = count >= 3 ? 0.24 : count >= 2 ? 0.26 : 0.28;
+    states.set(skillId, {
+      ...state,
+      masteryUncertainty,
+      confidenceUncertainty: Math.min(0.3, masteryUncertainty + 0.02),
+    });
+  }
+  // Skills the answers never touched keep the untouched prior: silence is not
+  // evidence, and the fold must not read the assessment as saying anything
+  // about them.
   const goalDomains = answerValues(assessment.answers, "goals").filter((value): value is SkillDomain =>
     SKILLS.some((skill) => skill.domain === value),
   );

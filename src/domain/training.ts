@@ -129,11 +129,27 @@ export interface RecurringError {
   evaluationIds: Id[];
   exercise: Exercise;
   message: string;
+  /**
+   * "confirmed" = seen in two or more reliable evaluations and strong enough to
+   * recycle into the session as a drill. "watch" = seen once, reliably — worth
+   * naming to the user, but one low score is a prompt to look again, not a
+   * diagnosis, so it never pushes a drill into the session plan.
+   */
+  strength: "confirmed" | "watch";
 }
 
 /**
- * Recycle only a weakness that has appeared in at least two reliable
- * evaluations. One low score is a prompt to look again, not a diagnosis.
+ * Surface a measured weakness. Two tiers:
+ *
+ * - Two or more reliable evaluations scoring the same behaviour below 0.55
+ *   recycle it into the session as a focused exercise ("confirmed") — the
+ *   original behaviour, unchanged.
+ * - One reliable weak evaluation is returned with strength "watch" so the
+ *   plan and the skill page can name it honestly ("one score asked us to look
+ *   again") without treating a single bad conversation as a diagnosis.
+ *
+ * Callers decide what each tier earns; `session.ts` only pushes the exercise
+ * for "confirmed".
  */
 export function recurringErrorFor(
   evaluations: SimulationEvaluation[],
@@ -155,18 +171,31 @@ export function recurringErrorFor(
     }
   }
 
-  const recurring = [...byBehaviour.entries()]
-    .filter(([, value]) => value.ids.length >= 2)
-    .sort(([, a], [, b]) => b.ids.length - a.ids.length)[0];
-  if (!recurring) return null;
+  const ranked = [...byBehaviour.entries()]
+    .sort(([, a], [, b]) => b.ids.length - a.ids.length)
+    .map(([behaviour, value]) => ({
+      behaviour,
+      value,
+      confirmed: value.ids.length >= 2,
+    }));
 
-  const [behaviour, value] = recurring;
+  // Prefer the most-repeated confirmed weakness; fall back to a single
+  // occurrence only when nothing is confirmed.
+  const confirmed = ranked.filter((item) => item.confirmed)[0];
+  const watched = ranked.filter((item) => !item.confirmed)[0];
+  const picked = confirmed ?? watched;
+  if (!picked) return null;
+
+  const { behaviour, value } = picked;
   return {
     behaviour,
     count: value.ids.length,
     evaluationIds: value.ids,
     exercise: value.exercise,
-    message: `${labelForBehaviour(behaviour)} has been the clearest repeat signal. The next exercise recycles it in a new situation.`,
+    strength: confirmed ? "confirmed" : "watch",
+    message: confirmed
+      ? `${labelForBehaviour(behaviour)} has been the clearest repeat signal. The next exercise recycles it in a new situation.`
+      : `${labelForBehaviour(behaviour)} scored low once — worth watching rather than drilling. It becomes a targeted exercise if the next evaluation repeats it.`,
   };
 }
 

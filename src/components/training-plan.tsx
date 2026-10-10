@@ -102,50 +102,60 @@ const [recording, setRecording] = useState(false);
       </div>
 
       {guidance.recurringError ? (
-        <section className="mt-3 rounded-[10px] border p-4" style={{ borderColor: "var(--warn)" }}>
-          <Badge tone="warn">Recurring error recycled</Badge>
-          <h3 className="mt-2 text-sm font-semibold">{guidance.recurringError.message}</h3>
-          <p className="mt-2 text-sm leading-relaxed">{guidance.recurringError.exercise.prompt}</p>
-          <Evidence items={guidance.recurringError.exercise.criteria} />
-          {exerciseDone ? (
-            <p className="mt-3 text-xs" style={{ color: "var(--accent)" }}>Recycled exercise recorded.</p>
-          ) : (
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={recording}
-                onClick={async () => {
-                  setRecording(true);
-                  try {
-                    await store.recordExercise(guidance.recurringError!.exercise, 0.7);
-                    setExerciseDone(true);
-                  } finally {
-                    setRecording(false);
-                  }
-                }}
-              >
-                I practised it
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={recording}
-                onClick={async () => {
-                  setRecording(true);
-                  try {
-                    await store.recordExercise(guidance.recurringError!.exercise, 0.9);
-                    setExerciseDone(true);
-                  } finally {
-                    setRecording(false);
-                  }
-                }}
-              >
-                It felt solid
-              </Button>
-            </div>
-          )}
-        </section>
+        guidance.recurringError.strength === "confirmed" ? (
+          <section className="mt-3 rounded-[10px] border p-4" style={{ borderColor: "var(--warn)" }}>
+            <Badge tone="warn">Recurring error recycled</Badge>
+            <h3 className="mt-2 text-sm font-semibold">{guidance.recurringError.message}</h3>
+            <p className="mt-2 text-sm leading-relaxed">{guidance.recurringError.exercise.prompt}</p>
+            <Evidence items={guidance.recurringError.exercise.criteria} />
+            {exerciseDone ? (
+              <p className="mt-3 text-xs" style={{ color: "var(--accent)" }}>Recycled exercise recorded.</p>
+            ) : (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={recording}
+                  onClick={async () => {
+                    setRecording(true);
+                    try {
+                      await store.recordExercise(guidance.recurringError!.exercise, 0.7);
+                      setExerciseDone(true);
+                    } finally {
+                      setRecording(false);
+                    }
+                  }}
+                >
+                  I practised it
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={recording}
+                  onClick={async () => {
+                    setRecording(true);
+                    try {
+                      await store.recordExercise(guidance.recurringError!.exercise, 0.9);
+                      setExerciseDone(true);
+                    } finally {
+                      setRecording(false);
+                    }
+                  }}
+                >
+                  It felt solid
+                </Button>
+              </div>
+            )}
+          </section>
+        ) : (
+          <section className="mt-3 rounded-[10px] border p-4" style={{ borderColor: "var(--border)" }}>
+            <Badge>Watch</Badge>
+            <h3 className="mt-2 text-sm font-semibold">{guidance.recurringError.message}</h3>
+            <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+              {guidance.recurringError.exercise.prompt}
+            </p>
+          </section>
+        )
       ) : null}
 
       <div className="mt-3 space-y-3">

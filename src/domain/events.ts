@@ -76,8 +76,18 @@ export type DomainEvent =
       kind: "assessment-completed";
       at: IsoInstant;
       assessmentId: Id;
-      /** Priors from onboarding, applied before any other evidence. */
-      priors: { skillId: Id; mastery: number; confidence: number }[];
+      /**
+       * Priors from onboarding, applied before any other evidence. Uncertainty
+       * is calibrated to how much the answers established (assessment.ts) —
+       * optional so older logs without it still fold at the previous constant.
+       */
+      priors: {
+        skillId: Id;
+        mastery: number;
+        confidence: number;
+        masteryUncertainty?: number;
+        confidenceUncertainty?: number;
+      }[];
     }
   | {
       kind: "user-corrected-skill";
@@ -202,8 +212,20 @@ export function recomputeStates(
           ...state,
           mastery: prior.mastery,
           confidence: prior.confidence,
-          masteryUncertainty: 0.28,
-          confidenceUncertainty: 0.26,
+          // Calibration happens in buildInitialProfile, which knows how much
+          // each answer established. Logs written before that change carry no
+          // uncertainty here and keep the previous flat prior. The Math.min
+          // means a prior can only tighten the untouched starting belief
+          // (0.3) for skills the answers actually spoke about — an unpicked
+          // skill is untouched by the assessment either way.
+          masteryUncertainty: Math.min(
+            state.masteryUncertainty,
+            prior.masteryUncertainty ?? 0.28,
+          ),
+          confidenceUncertainty: Math.min(
+            state.confidenceUncertainty,
+            prior.confidenceUncertainty ?? 0.26,
+          ),
           updatedAt: event.at,
         });
       }
