@@ -11,7 +11,9 @@ import {
   selectTrainingScenario,
   trainingStageFor,
 } from "@/domain/training";
+import { buildSession } from "@/domain/session";
 import { initialSkillState } from "@/domain/mastery";
+import { DEFAULT_PREFERENCE } from "@/data/repository";
 import { recentCompletedChallengeIds, selectChallenge } from "@/domain/challenges";
 import { extractSignals, performanceFromReflection, REFLECTION_PROMPTS } from "@/domain/reflection";
 import { SCENARIOS } from "@/domain/scenarios";
@@ -108,12 +110,61 @@ describe("adaptive training policy", () => {
     expect(selection.reason).toMatch(/follow-up/i);
   });
 
-  it("recycles an error only after it recurs", () => {
-    expect(recurringErrorFor([evaluation("e1", 0.4)])).toBeNull();
+  it("names one weak score as a watch signal and recycles only a repeat", () => {
+    // A single occurrence is surfaced honestly but is not a diagnosis.
+    const watched = recurringErrorFor([evaluation("e1", 0.4)]);
+    expect(watched?.strength).toBe("watch");
+    expect(watched?.count).toBe(1);
+    expect(watched?.message).toMatch(/watch/i);
+    // Two occurrences confirm it and recycle the exercise.
     const recycled = recurringErrorFor([evaluation("e1", 0.4), evaluation("e2", 0.45)]);
     expect(recycled?.behaviour).toBe("followUpQuality");
     expect(recycled?.count).toBe(2);
+    expect(recycled?.strength).toBe("confirmed");
     expect(recycled?.exercise.prompt).toBe("Write one follow-up.");
+  });
+
+  it("names a single weak score as a watch signal, not a drill", () => {
+    const watched = recurringErrorFor([evaluation("e1", 0.4)]);
+    expect(watched).not.toBeNull();
+    expect(watched?.strength).toBe("watch");
+    expect(watched?.count).toBe(1);
+    // The message says why it is not a diagnosis yet.
+    expect(watched?.message).toMatch(/watch/i);
+  });
+
+  it("marks a twice-seen weakness as confirmed", () => {
+    const confirmed = recurringErrorFor([evaluation("e1", 0.4), evaluation("e2", 0.45)]);
+    expect(confirmed?.strength).toBe("confirmed");
+  });
+
+  it("prefers the confirmed weakness over a single occurrence of another", () => {
+    // e2/e3 repeat followUpQuality twice; e4 is one unrelated weak skill.
+    const mixed = recurringErrorFor([
+      evaluation("e2", 0.45),
+      evaluation("e3", 0.4),
+      evaluation("e4", 0.4, "conf.groups"),
+    ]);
+    expect(mixed?.behaviour).toBe("followUpQuality");
+    expect(mixed?.strength).toBe("confirmed");
+  });
+
+  it("does not schedule session work for a watch-strength weakness", () => {
+    const state = initialSkillState("u", "conv.follow-up", NOW);
+    const plan = buildSession({
+      userId: "u",
+      states: [state],
+      goals: [],
+      preference: { ...DEFAULT_PREFERENCE, userId: "u", updatedAt: NOW },
+      focusHistory: [],
+      recentEvidence: [],
+      recentScenarioIds: [],
+      now: NOW,
+      challengeHistory: [],
+      evaluations: [evaluation("e1", 0.4)],
+      missionHistory: { attempts: [], missions: [], reflections: [] },
+    });
+    expect(plan?.session.steps.some((step) => step.kind === "exercise")).toBe(false);
   });
 
   it("chooses a fresh scenario and scales it to recent performance", () => {

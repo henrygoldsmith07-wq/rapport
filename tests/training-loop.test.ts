@@ -58,6 +58,74 @@ describe("onboarding", () => {
     }
   });
 
+  it("calibrates uncertainty to how much the answers established, not a flat constant", () => {
+    const result = buildInitialProfile("u", assessment, NOW);
+    const widths = new Set(result.states.map((state) => state.masteryUncertainty));
+    // More than one width exists: the answers distinguish skills they spoke
+    // about a lot from skills they barely touched.
+    expect(widths.size).toBeGreaterThan(1);
+    // Nothing tightens below what a single simulation would leave (~0.27):
+    // self-report never beats observation. Nothing widens past the untouched
+    // prior either — the assessment never makes the model *less* sure.
+    expect(Math.min(...widths)).toBeGreaterThanOrEqual(0.24);
+    expect(Math.max(...widths)).toBeLessThanOrEqual(0.3);
+  });
+
+  it("leaves skills the answers never touched at the untouched prior", () => {
+    const result = buildInitialProfile("u", assessment, NOW);
+    // "asrt.no" is only reachable via "saying-no"; this fixture did not pick
+    // it, and no answered domain reaches the assertiveness domain.
+    const untouched = result.states.find((state) => state.skillId === "asrt.no");
+    expect(untouched).toBeDefined();
+    expect(untouched?.masteryUncertainty).toBe(0.3);
+    // A directly named difficulty ("keeping-going" -> conv.follow-up) is
+    // touched, so it must sit inside the calibrated band rather than at 0.3.
+    const touched = result.states.find((state) => state.skillId === "conv.follow-up");
+    expect(touched?.masteryUncertainty).toBeLessThan(0.3);
+    expect(touched?.masteryUncertainty).toBeGreaterThanOrEqual(0.24);
+  });
+
+  it("folds an assessment event with calibrated uncertainty from the log", () => {
+    const profile = buildInitialProfile("u", assessment, NOW);
+    const event: DomainEvent = {
+      kind: "assessment-completed",
+      at: NOW,
+      assessmentId: "a1",
+      priors: profile.states.map((state) => ({
+        skillId: state.skillId,
+        mastery: state.mastery,
+        confidence: state.confidence,
+        masteryUncertainty: state.masteryUncertainty,
+        confidenceUncertainty: state.confidenceUncertainty,
+      })),
+    };
+    const states = recomputeStates("u", [event], NOW);
+    for (const state of profile.states) {
+      const folded = states.find((item) => item.skillId === state.skillId);
+      expect(folded?.masteryUncertainty).toBeCloseTo(state.masteryUncertainty, 5);
+    }
+  });
+
+  it("still folds a pre-calibration assessment log at the previous flat prior", () => {
+    const profile = buildInitialProfile("u", assessment, NOW);
+    const event: DomainEvent = {
+      kind: "assessment-completed",
+      at: NOW,
+      assessmentId: "a1",
+      priors: profile.states.map((state) => ({
+        skillId: state.skillId,
+        mastery: state.mastery,
+        confidence: state.confidence,
+      })),
+    };
+    const states = recomputeStates("u", [event], NOW);
+    for (const state of states) {
+      expect(state.masteryUncertainty).toBeLessThanOrEqual(0.3);
+    }
+    const signalled = states.find((item) => item.skillId === "conv.follow-up");
+    expect(signalled?.masteryUncertainty).toBe(0.28);
+  });
+
   it("moves named difficulties down and named strengths up", () => {
     const result = buildInitialProfile("u", assessment, NOW);
     const followUp = result.states.find((state) => state.skillId === "conv.follow-up");

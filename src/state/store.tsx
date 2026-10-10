@@ -603,6 +603,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         skillId: state.skillId,
         mastery: state.mastery,
         confidence: state.confidence,
+        masteryUncertainty: state.masteryUncertainty,
+        confidenceUncertainty: state.confidenceUncertainty,
       })),
     };
 

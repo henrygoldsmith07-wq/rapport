@@ -161,8 +161,10 @@ export function buildSession(input: BuildSessionInput): SessionPlan | null {
 
   // Recycle a recurring measured error before asking for another full
   // conversation. This is deliberately small: one focused retrieval is more
-  // useful than adding a second lesson to an already tight session.
-  if (training?.recurringError && spent + 2 <= budget) {
+  // useful than adding a second lesson to an already tight session. Only a
+  // *confirmed* weakness earns the drill; a single low score is surfaced as a
+  // watch signal on the plan, not converted into session work off one sample.
+  if (training?.recurringError?.strength === "confirmed" && spent + 2 <= budget) {
     steps.push({
       kind: "exercise",
       refId: training.recurringError.exercise.id,
