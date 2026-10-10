@@ -100,7 +100,7 @@ export async function run<T>(options: RunOptions<T>): Promise<AiEnvelope<T>> {
       latencyMs: Date.now() - started,
       at: new Date().toISOString(),
     });
-    return { data: fallback, source: "fallback", note: "No AI provider configured." };
+    return { data: fallback, source: "fallback", note: "Showing the built-in version — no model is configured, so wording is simpler." };
   }
 
   try {
