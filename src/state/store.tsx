@@ -39,6 +39,19 @@ import { SKILLS } from "@/domain/skills";
 import type { DomainEvent } from "@/domain/events";
 import { buildContext, newlyUnlocked } from "@/domain/gamification";
 import { applyUserCorrection, retentionHalfLifeDays } from "@/domain/mastery";
+import {
+  activeUpcoming,
+  analyseDescription,
+  buildPreparationPlan,
+  nextUpcoming,
+  parseWhen,
+} from "@/domain/preparation";
+import type {
+  PreparationPlan,
+  SituationAnalysis,
+  SituationOutcome,
+  UpcomingSituation,
+} from "@/domain/preparation";
 import { extractSignals, performanceFromReflection, screenReflection } from "@/domain/reflection";
 import { localDateFrom, todayIso } from "@/domain/scheduling";
 import { buildSession, markStepComplete, restoreSessionProgress } from "@/domain/session";
@@ -127,6 +140,12 @@ interface StoreValue {
   missions: MissionRecord[];
   /** Delayed mission check-ins that are due right now. One per mission, ever. */
   missionCheckIns: MissionCheckin[];
+  /** Situations the user knows are coming, soonest first. */
+  upcoming: UpcomingSituation[];
+  /** The one situation worth surfacing on Today, or null. */
+  nextSituation: UpcomingSituation | null;
+  /** The full preparation pathway for every unresolved situation. */
+  upcomingPlans: PreparationPlan[];
   todayPlan: SessionPlan | null;
   /** Achievements unlocked during this session, for the one-time toast. */
   justUnlocked: Achievement[];
@@ -154,6 +173,25 @@ interface StoreValue {
   postponeChallenge(attemptId: Id, days?: number): Promise<void>;
   correctSkill(skillId: Id, values: { mastery?: number; confidence?: number }): Promise<void>;
   updatePreference(patch: Partial<Preference>): Promise<void>;
+  /**
+   * Add a situation the user knows is coming. `description` is their own words;
+   * the date and context default from parsing it, and both stay editable.
+   * Returns the analysis so the UI can show what was recognised and let the
+   * user correct it.
+   */
+  addUpcomingSituation(
+    description: string,
+    when: string,
+  ): Promise<{ situation: UpcomingSituation; analysis: SituationAnalysis }>;
+  /** Correct a recognised skill, room or date the user got wrong. */
+  updateUpcomingSituation(
+    id: Id,
+    patch: Partial<Pick<UpcomingSituation, "happensOn" | "context" | "skillIds">>,
+  ): Promise<void>;
+  /** Record what actually happened, which is the evidence the whole loop exists for. */
+  resolveUpcomingSituation(id: Id, outcome: Omit<SituationOutcome, "recordedAt">): Promise<void>;
+  /** Drop a situation the user no longer plans to do. */
+  removeUpcomingSituation(id: Id): Promise<void>;
   startExperiment(experiment: Experiment): Promise<void>;
   recordObservation(observation: ExperimentObservation): Promise<void>;
   endExperiment(experimentId: Id): Promise<void>;
@@ -188,6 +226,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [experiments, setExperiments] = useState<Experiment[]>([]);
   const [observations, setObservations] = useState<ExperimentObservation[]>([]);
   const [missions, setMissions] = useState<MissionRecord[]>([]);
+  const [upcoming, setUpcoming] = useState<UpcomingSituation[]>([]);
   const [achievements, setAchievements] = useState<Achievement[]>([]);
   const [justUnlocked, setJustUnlocked] = useState<Achievement[]>([]);
   // Mirror of `achievements` updated synchronously with every unlock. Two
@@ -218,6 +257,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         loadedAchievements,
         loadedFocusOverride,
         loadedMissions,
+        loadedUpcoming,
       ] = await Promise.all([
         repo.getUser(),
         repo.getPreference(),
@@ -235,6 +275,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         repo.all("achievements"),
         repo.getDailyFocusOverride(todayIso(new Date(now))),
         repo.all("missions"),
+        repo.all("upcomingSituations"),
       ]);
 
       setUser(loadedUser);
@@ -261,6 +302,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         await repo.putMany("missions", reconciledMissions);
       }
       setMissions(reconciledMissions);
+      setUpcoming(loadedUpcoming);
 
       if (loadedPreference.retentionDays > 0) {
         const redacted = await repo.applyRetention(loadedPreference.retentionDays, now);
@@ -442,7 +484,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // The mission lifecycle: what is due, and what each mission is worth.
   const missionCheckIns = useMemo(() => dueMissionCheckins(missions, now), [missions, now]);
   const missionEvidence = useMemo(() => missionEvidenceCounts(missions), [missions]);
-  const landings = useMemo(() => realWorldLandingCount(attempts, missions), [attempts, missions]);
+  // Real-world landings come from two places with their own records: completed
+  // missions, and situations the user prepared for and then handled. Both clear
+  // the same bar, so they are counted by the same rule in one place.
+  const landings = useMemo(
+    () => realWorldLandingCount(attempts, missions, upcoming),
+    [attempts, missions, upcoming],
+  );
+
+  // Upcoming situations. The plan is re-derived whenever the situation or the
+  // user's states move, because it is a function of both: a rehearsal that was
+  // the right call last week stops being one once the skill has been practised.
+  // The clock is quantized to the hour like insights, so the plan cannot churn.
+  const upcomingActive = useMemo(() => activeUpcoming(upcoming), [upcoming]);
+  const upcomingPlans = useMemo(
+    () =>
+      upcomingActive.map((situation) =>
+        buildPreparationPlan({ situation, states, today: todayIso(new Date(insightNow)) }),
+      ),
+    [upcomingActive, states, insightNow],
+  );
+  const nextSituation = useMemo(() => nextUpcoming(upcoming), [upcoming]);
 
   const independence = useMemo(
     () =>
@@ -862,6 +924,73 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return assignChallenge(attempt.challenge.skillId, { situationId });
   }, [attempts, skipChallenge, assignChallenge]);
 
+  // --- Upcoming situations -------------------------------------------------
+
+  const addUpcomingSituation = useCallback<StoreValue["addUpcomingSituation"]>(
+    async (description, when) => {
+      const at = new Date().toISOString();
+      const analysis = analyseDescription(description);
+      // Prefer the date the user typed; fall back to parsing it from the words.
+      const typed = when.trim();
+      const happensOn = /^\d{4}-\d{2}-\d{2}$/.test(typed)
+        ? typed
+        : parseWhen(typed === "" ? description : typed, new Date(at)) ??
+          // Nothing parsed and no date given: tomorrow is the honest default,
+          // and the card shows it plainly so it can be corrected in one tap.
+          (() => {
+            const d = new Date(at);
+            d.setDate(d.getDate() + 1);
+            return d.toISOString().slice(0, 10);
+          })();
+
+      const situation: UpcomingSituation = {
+        id: `upcoming:${crypto.randomUUID()}`,
+        userId: user?.id ?? LOCAL_USER_ID,
+        description: description.trim(),
+        happensOn,
+        context: analysis.context ?? "work",
+        skillIds: analysis.skillIds,
+        createdAt: at,
+      };
+      await repo.put("upcomingSituations", situation);
+      setUpcoming((current) => [...current, situation]);
+      return { situation, analysis };
+    },
+    [user],
+  );
+
+  const updateUpcomingSituation = useCallback<StoreValue["updateUpcomingSituation"]>(
+    async (id, patch) => {
+      const existing = upcoming.find((item) => item.id === id);
+      if (!existing) return;
+      const updated: UpcomingSituation = { ...existing, ...patch };
+      await repo.put("upcomingSituations", updated);
+      setUpcoming((current) => current.map((item) => (item.id === id ? updated : item)));
+    },
+    [upcoming],
+  );
+
+  const resolveUpcomingSituation = useCallback<StoreValue["resolveUpcomingSituation"]>(
+    async (id, outcome) => {
+      const existing = upcoming.find((item) => item.id === id);
+      if (!existing) return;
+      const at = new Date().toISOString();
+      const updated: UpcomingSituation = {
+        ...existing,
+        resolvedAt: at,
+        outcome: { ...outcome, recordedAt: at },
+      };
+      await repo.put("upcomingSituations", updated);
+      setUpcoming((current) => current.map((item) => (item.id === id ? updated : item)));
+    },
+    [upcoming],
+  );
+
+  const removeUpcomingSituation = useCallback<StoreValue["removeUpcomingSituation"]>(async (id) => {
+    await repo.remove("upcomingSituations", id);
+    setUpcoming((current) => current.filter((item) => item.id !== id));
+  }, []);
+
   const answerMissionFollowUp = useCallback<StoreValue["answerMissionFollowUp"]>(async (missionId, answer) => {
     const at = new Date().toISOString();
     const mission = missions.find((item) => item.id === missionId);
@@ -980,6 +1109,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     achievementsRef.current = [];
     setAchievements([]);
     setMissions([]);
+    setUpcoming([]);
     setPreference(EMPTY_PREFERENCE);
   }, []);
 
@@ -1011,6 +1141,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       bridge,
       missions,
       missionCheckIns,
+      upcoming,
+      nextSituation,
+      upcomingPlans,
       todayPlan,
       justUnlocked,
       dismissUnlocked: () => setJustUnlocked([]),
@@ -1025,6 +1158,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       skipChallenge,
       swapChallenge,
       swapMissionContext,
+      addUpcomingSituation,
+      updateUpcomingSituation,
+      resolveUpcomingSituation,
+      removeUpcomingSituation,
       answerMissionFollowUp,
       answerMissionRetention,
       postponeChallenge,
@@ -1041,9 +1178,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [
       ready, loadError, user, preference, states, goals, events, attempts, reflections, simulations, evaluations,
       sessions, insights, experiments, observations, achievements, reviews, independence, transfer, situational,
-      situationMap, behaviourMap, bridge, missions, missionCheckIns, todayPlan, justUnlocked,
+      situationMap, behaviourMap, bridge, missions, missionCheckIns, upcoming, nextSituation, upcomingPlans,
+      todayPlan, justUnlocked,
       completeOnboarding, setFocus, recordLessonRead, recordExercise, saveSimulation, assignChallenge,
-      completeChallenge, skipChallenge, swapChallenge, swapMissionContext, answerMissionFollowUp,
+      completeChallenge, skipChallenge, swapChallenge, swapMissionContext,
+      addUpcomingSituation, updateUpcomingSituation, resolveUpcomingSituation, removeUpcomingSituation,
+      answerMissionFollowUp,
       answerMissionRetention, postponeChallenge, correctSkill, updatePreference,
       startExperiment, recordObservation, recordEvidenceEvent,
       endExperiment, dismissInsight, exportData, importData, wipeData,

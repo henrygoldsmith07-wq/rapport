@@ -255,6 +255,52 @@ test.describe("core training loop", () => {
     await page.waitForURL(/\/$/);
     await expect(page.getByRole("heading", { name: "Today" })).toBeVisible();
   });
+
+  test("an upcoming situation becomes a plan and then real-world evidence", async ({ page }) => {
+    await completeOnboarding(page);
+
+    // The whole preparation slice, in the same no-provider configuration as
+    // everything else: a sentence in, a dated plan out, an outcome recorded.
+    await page.goto("/prepare");
+    await page.getByRole("button", { name: /I have something coming up/ }).click();
+
+    await page.getByLabel("What is happening?").fill("I have a presentation next Thursday");
+    await page.getByRole("button", { name: "Build my plan" }).click();
+
+    // The user's own words are kept, and the recognition is shown rather than
+    // silently replacing what they typed.
+    await expect(page.getByText("I have a presentation next Thursday").first()).toBeVisible();
+    await expect(page.getByText(/steps? ·/)).toBeVisible();
+
+    // A situation with no date must not invent one.
+    await page.getByRole("button", { name: /I have something coming up/ }).click();
+    await page.getByLabel("What is happening?").fill("something vague");
+    await page.getByRole("button", { name: "Build my plan" }).click();
+    await expect(page.getByText("something vague").first()).toBeVisible();
+
+    // Recording the outcome asks for difficulty only once the behaviours were
+    // actually used — a difficulty rating for a conversation that did not happen
+    // would be a number about nothing.
+    await page.getByRole("button", { name: /Show my plan/ }).first().click();
+    await page.getByRole("button", { name: /It happened/ }).first().click();
+    await expect(page.getByText("Did you use it in the moment?")).toBeVisible();
+    await expect(page.getByRole("group", { name: "Difficulty from 1 to 5" })).toHaveCount(0);
+    await page.getByRole("button", { name: "I did it" }).click();
+    await expect(page.getByRole("group", { name: "Difficulty from 1 to 5" })).toBeVisible();
+
+    // Save stays disabled until the difficulty is given, because a landing has to
+    // be distinguishable from a moment the user merely got through.
+    const save = page.getByRole("button", { name: "Save" });
+    await expect(save).toBeDisabled();
+    await page.getByRole("button", { name: "2 out of 5" }).click();
+    await expect(save).toBeEnabled();
+    await save.click();
+
+    // And it survives a reload, because the situation is persisted rather than
+    // held in component state.
+    await page.reload();
+    await expect(page.getByText("I have a presentation next Thursday").first()).toBeVisible();
+  });
 });
 
 test.describe("accessibility and responsiveness", () => {
@@ -278,7 +324,7 @@ test.describe("accessibility and responsiveness", () => {
 
   test("renders without horizontal overflow on a phone", async ({ page }) => {
     await completeOnboarding(page);
-    for (const path of ["/", "/practise", "/skills", "/progress", "/coach"]) {
+    for (const path of ["/", "/practise", "/skills", "/prepare", "/progress", "/coach"]) {
       await page.goto(path);
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,

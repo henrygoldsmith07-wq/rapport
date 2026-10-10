@@ -34,6 +34,9 @@
 
 import { behaviourLabel } from "./behaviours";
 import type { BehaviourKey, ChallengeAttempt, Id, IsoInstant, Reflection } from "./types";
+// Type-only: erased at compile time, so this module keeps owning the landing rule
+// without creating any runtime dependency on the preparation feature.
+import type { UpcomingSituation } from "./preparation";
 
 export const FOLLOW_UP_DAYS = 5;
 /**
@@ -462,14 +465,49 @@ export interface MissionEvidenceCounts {
 }
 
 /**
+ * The bar a real-world report has to clear to count as a landing: the behaviour
+ * happened, and the moment was not rated as hard. Deliberately one number in one
+ * place, because "landed" has to mean the same thing for every source that can
+ * claim it.
+ */
+const LANDING_MAX_DIFFICULTY = 3;
+
+/**
+ * Did a prepared situation produce a real-world landing?
+ *
+ * A situation the user prepared for is a real conversation like any other, so it
+ * clears the same bar a mission does rather than a softer one for being newer:
+ * the behaviour was actually used, and the moment was not rated as hard. Partial
+ * use counts — the bar is "it happened", not "it was perfect".
+ *
+ * The difficulty rating is required. A one-tap "I did it" cannot distinguish a
+ * moment that landed from one the user got through by the skin of their teeth,
+ * and reading it in the user's favour is how a landing count becomes a number
+ * that only goes up.
+ */
+export function situationLanded(situation: UpcomingSituation): boolean {
+  const outcome = situation.outcome;
+  if (!outcome) return false;
+  if (outcome.usedTheSkills !== "yes" && outcome.usedTheSkills !== "partly") return false;
+  if (typeof outcome.difficulty !== "number") return false;
+  return outcome.difficulty <= LANDING_MAX_DIFFICULTY;
+}
+
+/**
  * Real-world landing count over the whole record. Each mission counts at most
  * once, if EITHER its ladder/follow-up says it landed OR its recorded outcome
  * says it worked at a manageable difficulty — so the two self-report sources
  * can never double-count the same mission.
+ *
+ * Prepared situations are added on top: they are separate real-world attempts
+ * with their own record, so there is nothing to de-duplicate against. Pass them
+ * in and a presentation the user prepared for and then handled counts toward
+ * their real-world evidence, exactly as a completed mission does.
  */
 export function realWorldLandingCount(
   attempts: readonly ChallengeAttempt[],
   missions: readonly MissionRecord[],
+  situations: readonly UpcomingSituation[] = [],
 ): number {
   const byAttempt = new Map(missions.map((mission) => [mission.attemptId, mission]));
   let count = 0;
@@ -481,10 +519,10 @@ export function realWorldLandingCount(
       attempt.outcome !== undefined &&
       attempt.outcome !== "no" &&
       typeof attempt.perceivedDifficulty === "number" &&
-      attempt.perceivedDifficulty <= 3;
+      attempt.perceivedDifficulty <= LANDING_MAX_DIFFICULTY;
     if (tierLanded || outcomeLanded) count += 1;
   }
-  return count;
+  return count + situations.filter(situationLanded).length;
 }
 
 export function missionEvidenceCounts(missions: MissionRecord[]): MissionEvidenceCounts {

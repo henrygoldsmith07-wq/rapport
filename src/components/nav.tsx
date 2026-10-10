@@ -35,8 +35,17 @@ const ITEMS = [
 ];
 
 // Not a fifth destination in the loop: on a wide screen Skills is a secondary
-// link in the sidebar, where it belongs. The bottom bar has no room for a
-// second tier, so a phone user needs it stated outright rather than inferred.
+// link in the sidebar, where it belongs, and Preparation sits beside it — it is a
+// way into the same loop (an upcoming event is just a deadline for the mission),
+// not a separate job.
+//
+// The bottom bar has no room for a second tier, so it keeps Skills. Preparation
+// is contextual on a phone: it appears on Today when there is something coming
+// up, which is the only time it is worth a tap.
+const SECONDARY_ITEMS = [
+  { href: "/prepare", label: "Prepare" },
+  { href: "/skills", label: "All skills" },
+];
 const MOBILE_EXTRA_ITEMS = [{ href: "/skills", label: "Skills", icon: Network }];
 
 export function Nav() {
@@ -79,14 +88,17 @@ export function Nav() {
         </ul>
         {/* Secondary: views onto training rather than parts of the loop. */}
         <nav aria-label="Secondary" className="mb-3 border-t pt-3" style={{ borderColor: "var(--border)" }}>
-          <Link
-            href="/skills"
-            aria-current={pathname.startsWith("/skills") ? "page" : undefined}
-            className="rounded-[10px] px-3 py-2 text-sm"
-            style={{ color: pathname.startsWith("/skills") ? "var(--accent)" : "var(--text-faint)" }}
-          >
-            All skills
-          </Link>
+          {SECONDARY_ITEMS.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              aria-current={pathname.startsWith(item.href) ? "page" : undefined}
+              className="block rounded-[10px] px-3 py-2 text-sm"
+              style={{ color: pathname.startsWith(item.href) ? "var(--accent)" : "var(--text-faint)" }}
+            >
+              {item.label}
+            </Link>
+          ))}
         </nav>
         <Link
           href="/settings"

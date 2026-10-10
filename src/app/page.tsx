@@ -12,6 +12,8 @@ import { activeChallengeAttempt, challengeReminder } from "@/domain/training";
 import { behaviourLabel } from "@/domain/behaviours";
 import { MISSION_FOLLOW_UP_LABELS, MISSION_FOLLOW_UP_ANSWERS } from "@/domain/real-world-mission";
 import type { MissionCheckin } from "@/domain/real-world-mission";
+import { daysUntil } from "@/domain/preparation";
+import { todayIso } from "@/domain/scheduling";
 import { Badge, Button, Card, Evidence, PageHeader, Skeleton } from "@/components/ui";
 import { LessonPanel } from "@/components/lesson-panel";
 import { ReflectionForm } from "@/components/reflection-form";
@@ -139,6 +141,8 @@ export default function TodayPage() {
           <Evidence items={fading.evidence} />
         </Card>
       ) : null}
+
+      <UpcomingSituationCard />
 
       {/* 2 + 3. The behaviour and the mission. This is the point of the app. */}
       <Card className="rise">
@@ -394,6 +398,56 @@ export default function TodayPage() {
         Training more than this does not speed anything up.
       </p>
     </>
+  );
+}
+
+/**
+ * The soonest situation the user said is coming, if there is one. It sits above
+ * today's mission because it outranks it: a presentation tomorrow is more urgent
+ * than general practice, and the plan behind it is sized to exactly that.
+ */
+function UpcomingSituationCard() {
+  const store = useStore();
+  const now = useNow();
+  const situation = store.nextSituation;
+  const plan = store.upcomingPlans.find((item) => item.situation.id === situation?.id);
+  if (!situation || !plan) return null;
+
+  const days = daysUntil(situation.happensOn, todayIso(new Date(now)));
+  // A date can pass before the user records what happened. That is a nudge to
+  // close the loop, never a negative countdown.
+  const overdue = days < 0;
+  const whenLabel =
+    days === 0 ? "today" : days === 1 ? "tomorrow" : overdue ? "already passed" : `in ${days} days`;
+  const firstPrep = plan.steps.find((step) => step.minutes > 0 && step.id !== "read-the-plan");
+
+  return (
+    <Card className="rise">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge tone={overdue || days <= 1 ? "danger" : days <= 4 ? "warn" : "accent"}>
+          {overdue ? "How did it go?" : `Coming up ${whenLabel}`}
+        </Badge>
+      </div>
+      <p className="mt-3 text-[15px] leading-relaxed font-medium">{situation.description}</p>
+      {overdue ? (
+        <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+          This was {Math.abs(days)} {Math.abs(days) === 1 ? "day" : "days"} ago. Recording what happened —
+          including that it did not come up — is what turns the preparation into evidence.
+        </p>
+      ) : firstPrep ? (
+        <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+          <span className="font-medium" style={{ color: "var(--text)" }}>
+            First step: {firstPrep.title.toLowerCase()}
+          </span>{" "}
+          — {firstPrep.rationale}
+        </p>
+      ) : null}
+      <div className="mt-3 flex gap-2">
+        <Link href="/prepare">
+          <Button>{overdue ? "Record what happened" : "See the plan"}</Button>
+        </Link>
+      </div>
+    </Card>
   );
 }
 
