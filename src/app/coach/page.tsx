@@ -87,7 +87,17 @@ export default function CoachPage() {
         setSource(payload.source ?? "fallback");
         setNote(payload.note);
       }
-    } catch {
+      } catch {
+      // Transport failed (connection refused, no provider reachable, aborted).
+      // The server's model path never ran, so the deterministic fallback has
+      // to happen here — the routing is still in hand and is the single
+      // source of truth for what to show. This mirrors the server-side
+      // fallbackFor("coach-explain") so the two cannot drift.
+      setExplanation({
+        explanation: [result.routing.diagnosis, result.routing.technique, contextLine(result.routing.skillId, store.states)].filter(Boolean).join(" "),
+        example: "",
+      });
+      setSource("fallback");
       setNote("Offline — showing the built-in explanation.");
     }
     setBusy(false);
