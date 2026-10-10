@@ -1,14 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
   FOLLOW_UP_DAYS,
+  logFollowUp,
   logLadder,
+  MAX_RETENTION_TEST_DAYS,
+  MIN_RETENTION_TEST_DAYS,
   missionStage,
   missionText,
   missionVerdict,
   newMission,
   retentionOutcome,
+  retentionWindowDays,
   RETENTION_TEST_DAYS,
 } from "@/domain/real-world-mission";
+import { initialSkillState, retentionHalfLifeDays } from "@/domain/mastery";
 import type { ChallengeAttempt } from "@/domain/types";
 
 const NOW = "2026-07-01T09:00:00.000Z";
@@ -102,5 +107,68 @@ describe("mission lifecycle", () => {
     const verdict = missionVerdict(m);
     expect(verdict.tier).toBe("partial");
     expect(verdict.note).toContain("forced");
+  });
+});
+
+describe("calibrating the retention window to the behaviour", () => {
+  function followedUpOn(at: string, halfLifeDays?: number) {
+    let m = newMission(attempt(), NOW);
+    m = logLadder(m, { ...full }, NOW);
+    return logFollowUp(m, "natural", at, halfLifeDays);
+  }
+
+  it("waits longer for a behaviour that lasts longer", () => {
+    // Half a half-life each: a fragile behaviour is asked sooner, a durable one
+    // later. Asking both on the same fixed day made one answer meaningless.
+    expect(retentionWindowDays(8)).toBeLessThan(retentionWindowDays(90));
+  });
+
+  it("clamps the window so the question stays meaningful", () => {
+    expect(retentionWindowDays(1)).toBe(MIN_RETENTION_TEST_DAYS);
+    expect(retentionWindowDays(10_000)).toBe(MAX_RETENTION_TEST_DAYS);
+  });
+
+  it("falls back to the fixed window when the half-life is unknown or nonsensical", () => {
+    expect(retentionWindowDays(Number.NaN)).toBe(RETENTION_TEST_DAYS);
+    expect(retentionWindowDays(0)).toBe(RETENTION_TEST_DAYS);
+    expect(retentionWindowDays(-5)).toBe(RETENTION_TEST_DAYS);
+  });
+
+  it("stamps the calibrated window onto the mission when logging the follow-up", () => {
+    const fragile = followedUpOn(NOW, 14);
+    const durable = followedUpOn(NOW, 120);
+    expect(fragile.retentionDueAt).not.toBeNull();
+    expect(Date.parse(durable.retentionDueAt!)).toBeGreaterThan(Date.parse(fragile.retentionDueAt!));
+    // Each mission becomes due on its own schedule, not a shared fixed day.
+    expect(missionStage(fragile, fragile.retentionDueAt!)).toBe("retention-test-due");
+    expect(missionStage(durable, fragile.retentionDueAt!)).toBe("follow-up-pending");
+    expect(missionStage(durable, durable.retentionDueAt!)).toBe("retention-test-due");
+  });
+
+  it("keeps the original schedule when no half-life is supplied", () => {
+    // Older records were written before this existed, and the store may still be
+    // asked about a mission whose skill state is unavailable. They must not be
+    // silently rescheduled: the retention test falls RETENTION_TEST_DAYS -
+    // FOLLOW_UP_DAYS after the follow-up, because the follow-up already consumed
+    // the first stretch of the window.
+    const m = followedUpOn(NOW);
+    expect(m.retentionDueAt).not.toBeNull();
+    const legacy = { ...m, retentionDueAt: undefined };
+    const before = new Date(Date.parse(NOW) + (RETENTION_TEST_DAYS - FOLLOW_UP_DAYS - 1) * DAY).toISOString();
+    const due = new Date(Date.parse(NOW) + (RETENTION_TEST_DAYS - FOLLOW_UP_DAYS) * DAY).toISOString();
+    expect(missionStage(legacy, before)).toBe("follow-up-pending");
+    expect(missionStage(legacy, due)).toBe("retention-test-due");
+    // The stamped fallback agrees with the legacy computation.
+    expect(missionStage(m, due)).toBe("retention-test-due");
+  });
+
+  it("agrees with the behaviour's own retention model", () => {
+    // The point of calibrating is that the ask lands where retention has
+    // actually decayed. At half a half-life it should be well below 1 — that is
+    // the difference between a test that can fail and one that cannot.
+    const state = { ...initialSkillState("u", "grp.include", NOW), mastery: 0.3, successEvidence: 1 };
+    const halfLife = retentionHalfLifeDays(state);
+    const window = retentionWindowDays(halfLife);
+    expect(Math.pow(0.5, window / halfLife)).toBeLessThan(0.8);
   });
 });
