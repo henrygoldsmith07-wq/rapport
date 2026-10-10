@@ -7,6 +7,7 @@ import { emptyHumanEvidence } from "@/domain/human-evidence";
 import type { HumanEvidenceState } from "@/domain/human-evidence";
 import { redact, shouldRedact } from "@/domain/reflection";
 import type { MissionRecord } from "@/domain/real-world-mission";
+import type { UpcomingSituation } from "@/domain/preparation";
 import type {
   Achievement,
   Challenge,
@@ -130,10 +131,10 @@ async function loadLearnedRetention(): Promise<void> {
     learnedHalfLivesCache = {};
   }
 }
-// v2 adds the `missions` store (the real-world mission lifecycle). The
-// upgrade is written defensively so an existing v1 database picks up only the
-// stores it is missing.
-const DB_VERSION = 2;
+// v3 adds the `upcomingSituations` store (preparation for events the user knows
+// are coming). v2 added `missions`. The upgrade is written defensively so an
+// existing database picks up only the stores it is missing.
+const DB_VERSION = 3;
 
 const OBJECT_STORES = [
   "meta",
@@ -155,6 +156,7 @@ const OBJECT_STORES = [
   "challenges",
   "scenarios",
   "missions",
+  "upcomingSituations",
 ] as const;
 
 interface RapportSchema extends DBSchema {
@@ -177,6 +179,7 @@ interface RapportSchema extends DBSchema {
   challenges: { key: string; value: Challenge };
   scenarios: { key: string; value: SimulationScenario };
   missions: { key: string; value: MissionRecord };
+  upcomingSituations: { key: string; value: UpcomingSituation };
 }
 
 let dbPromise: Promise<IDBPDatabase<RapportSchema>> | null = null;
@@ -205,6 +208,7 @@ function db(): Promise<IDBPDatabase<RapportSchema>> {
           challenges: "id",
           scenarios: "id",
           missions: "id",
+          upcomingSituations: "id",
         };
         for (const name of OBJECT_STORES) {
           if (database.objectStoreNames.contains(name)) continue;
@@ -477,7 +481,8 @@ type Collection =
   | "exercises"
   | "challenges"
   | "scenarios"
-  | "missions";
+  | "missions"
+  | "upcomingSituations";
 
 export async function put<K extends Collection>(collection: K, value: RapportSchema[K]["value"]): Promise<void> {
   const database = await db();
@@ -536,6 +541,7 @@ export async function snapshot(now: string): Promise<Snapshot> {
     challenges,
     scenarios,
     missions,
+    upcomingSituations,
   ] = await Promise.all([
     getUser(),
     getPreference(),
@@ -556,6 +562,7 @@ export async function snapshot(now: string): Promise<Snapshot> {
     all("challenges"),
     all("scenarios"),
     all("missions"),
+    all("upcomingSituations"),
   ]);
 
   return {
@@ -584,6 +591,7 @@ export async function snapshot(now: string): Promise<Snapshot> {
     generatedChallenges: challenges,
     savedScenarios: scenarios,
     missions,
+    upcomingSituations,
   };
 }
 
@@ -815,6 +823,7 @@ export async function wipe(): Promise<void> {
     "challenges",
     "scenarios",
     "missions",
+    "upcomingSituations",
   ] as const;
   const tx = database.transaction(stores as never, "readwrite");
   for (const store of stores) {
@@ -970,6 +979,7 @@ export async function mergeImport(
     localChallenges,
     localScenarios,
     localMissions,
+    localUpcomingSituations,
     localHumanEvidence,
     localDismissed,
     localCapabilities,
@@ -993,6 +1003,7 @@ export async function mergeImport(
     all("challenges"),
     all("scenarios"),
     all("missions"),
+    all("upcomingSituations"),
     getHumanEvidence(),
     dismissedInsightIds(),
     getEvaluatorCapabilityConfig(),
@@ -1052,9 +1063,14 @@ export async function mergeImport(
     challenges: mergeItems("challenges", localChallenges, payload.snapshot.generatedChallenges),
     scenarios: mergeItems("scenarios", localScenarios, payload.snapshot.savedScenarios),
     missions: mergeItems("missions", localMissions, payload.snapshot.missions ?? []),
+    upcomingSituations: mergeItems(
+      "upcomingSituations",
+      localUpcomingSituations,
+      payload.snapshot.upcomingSituations ?? [],
+    ),
   };
 
-  const tx = database.transaction(["events","skillStates","meta","goals","simulations","evaluations","attempts","reflections","signals","sessions","insights","experiments","observations","reviews","achievements","exercises","challenges","scenarios","missions"] as never, "readwrite");
+  const tx = database.transaction(["events","skillStates","meta","goals","simulations","evaluations","attempts","reflections","signals","sessions","insights","experiments","observations","reviews","achievements","exercises","challenges","scenarios","missions","upcomingSituations"] as never, "readwrite");
   const statesStore = tx.objectStore("skillStates" as never);
   void statesStore.clear();
   for (const state of projectedStates) void statesStore.put(state as never);
@@ -1137,6 +1153,7 @@ export async function importAll(payload: ImportPayload, now: string): Promise<vo
     "challenges",
     "scenarios",
     "missions",
+    "upcomingSituations",
   ] as const;
 
   const tx = database.transaction(stores as never, "readwrite");
@@ -1187,6 +1204,7 @@ export async function importAll(payload: ImportPayload, now: string): Promise<vo
   putAll("challenges", payload.snapshot.generatedChallenges);
   putAll("scenarios", payload.snapshot.savedScenarios);
   putAll("missions", payload.snapshot.missions ?? []);
+  putAll("upcomingSituations", payload.snapshot.upcomingSituations ?? []);
 
   await tx.done;
   learnedHalfLivesCache = null;

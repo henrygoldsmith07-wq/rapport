@@ -12,6 +12,7 @@
 // ---------------------------------------------------------------------------
 
 import type { MissionRecord } from "./real-world-mission";
+import type { UpcomingSituation } from "./preparation";
 
 export type Id = string;
 /** YYYY-MM-DD in the user's local timezone. */
@@ -675,5 +676,10 @@ export interface Snapshot {
    * outside the app. See real-world-mission.ts.
    */
   missions: MissionRecord[];
+  /**
+   * Situations the user knows are coming, prepared for in advance. Optional so
+   * older exports still validate; see preparation.ts.
+   */
+  upcomingSituations?: UpcomingSituation[];
 }
 
