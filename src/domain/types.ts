@@ -645,6 +645,7 @@ export const RECOMMENDATION_FACTORS = [
   "recentProgress",
   "contextRelevance",
   "fatigue",
+  "upcomingSituation",
 ] as const;
 export type RecommendationFactor = (typeof RECOMMENDATION_FACTORS)[number];
 

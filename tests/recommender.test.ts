@@ -5,6 +5,7 @@ import { initialSkillState } from "@/domain/mastery";
 import { SKILLS } from "@/domain/skills";
 import { DEFAULT_PREFERENCE } from "@/data/repository";
 import type { Goal, Preference, UserSkillState } from "@/domain/types";
+import type { UpcomingSituation } from "@/domain/preparation";
 
 const NOW = "2026-03-01T09:00:00.000Z";
 const daysAgo = (n: number) => new Date(Date.parse(NOW) - n * 86_400_000).toISOString();
@@ -139,6 +140,61 @@ describe("recommendation engine", () => {
 
   it("is deterministic for identical inputs", () => {
     expect(recommend(input(), 5)).toEqual(recommend(input(), 5));
+  });
+});
+
+describe("upcoming situation runway", () => {
+  // A skill the user has a near-term situation for is given a bounded nudge, not
+  // an automatic top slot — the other factors still gate it.
+  it("ranks a soon situation's skill above an equally weak unrelated skill", () => {
+    const soonSituation: UpcomingSituation = {
+      id: "sit-1",
+      userId: "u",
+      description: "group conversation",
+      happensOn: "2026-03-03",
+      context: "social",
+      skillIds: ["conf.groups"],
+      createdAt: NOW,
+    };
+    const withSituation = input({ upcomingSituations: [soonSituation] });
+    const base = input();
+    const ranked = recommend(withSituation, 10);
+    const baseRanked = recommend(base, 10);
+
+    // With a situation two days out, the skill the user said they need is
+    // brought into the top slot; without it, it does not appear in the top 10.
+    expect(ranked.findIndex((r) => r.skillId === "conf.groups")).toBe(0);
+    expect(baseRanked.findIndex((r) => r.skillId === "conf.groups")).toBe(-1);
+  });
+
+  it("does not move a skill when it has no upcoming situation (default input)", () => {
+    const withFactor = recommend(input(), 10);
+    // without upcomingSituations the upcomingSituation factor is 0 for every skill
+    const withExplicit = recommend({ ...input(), upcomingSituations: [] }, 10);
+    expect(withFactor).toEqual(withExplicit);
+  });
+
+  it("reports the situation nudge as a factor on matching skills only", () => {
+    const ranked = recommend(
+      input({
+        upcomingSituations: [
+          {
+            id: "sit-1",
+            userId: "u",
+            description: "group conversation",
+            happensOn: "2026-03-02",
+            context: "social",
+            skillIds: ["conf.groups"],
+            createdAt: NOW,
+          },
+        ],
+      }),
+      10,
+    );
+    const targeted = ranked.find((r) => r.skillId === "conf.groups")?.factors;
+    const other = ranked.find((r) => r.skillId !== "conf.groups")?.factors;
+    expect(targeted?.some((f) => f.key === "upcomingSituation" && f.value > 0)).toBe(true);
+    expect(other?.every((f) => f.key !== "upcomingSituation" || f.value === 0)).toBe(true);
   });
 });
 
