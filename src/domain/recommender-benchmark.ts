@@ -275,6 +275,7 @@ const FACTORS: RecommendationFactor[] = [
   "recentProgress",
   "contextRelevance",
   "fatigue",
+  "upcomingSituation",
 ];
 
 export function ablateRecommender(profiles: Profile[]): AblationRow[] {

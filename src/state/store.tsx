@@ -367,8 +367,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       recentEvidence: recentEvidence(events),
       now,
       timezoneOffsetMinutes,
+      upcomingSituations: upcoming,
     }),
-    [states, goals, preference, events, now, timezoneOffsetMinutes],
+    [states, goals, preference, events, now, timezoneOffsetMinutes, upcoming],
   );
 
   const todayPlan = useMemo(() => {

@@ -1,6 +1,7 @@
 import { confidenceGap, correctionIsFresh, effectiveMastery, stateFor } from "./mastery";
 import { focusFatigue, scheduleFor, spacingScore, todayIso } from "./scheduling";
 import { getSkill, requireSkill, unmetPrerequisites } from "./skills";
+import { daysUntil, prepUrgency } from "./preparation";
 import type {
   Goal,
   Id,
@@ -13,6 +14,7 @@ import type {
   TrainingContext,
   UserSkillState,
 } from "./types";
+import type { UpcomingSituation } from "./preparation";
 
 // ---------------------------------------------------------------------------
 // The adaptive training engine.
@@ -43,6 +45,13 @@ export interface RecommendationInput {
   context?: TrainingContext;
   /** The user's UTC offset, so day-bucketed checks use their calendar. */
   timezoneOffsetMinutes?: number;
+  /**
+   * Situations the user has prepared for (see preparation.ts). A skill that is
+   * on the runway to a real event gets a bounded urgency nudge — one factor
+   * among many, never an override of competence. Optional so callers without
+   * upcoming situations (and the ablation benchmark) see no change.
+   */
+  upcomingSituations?: UpcomingSituation[];
 }
 
 const WEIGHTS: Record<RecommendationFactor, number> = {
@@ -56,6 +65,7 @@ const WEIGHTS: Record<RecommendationFactor, number> = {
   recentProgress: 0.45,
   contextRelevance: 0.5,
   fatigue: -1.0,
+  upcomingSituation: 1.35,
 };
 
 interface FactorValue {
@@ -97,6 +107,29 @@ export function recommend(
   const practisedDomains = new Set(
     focusHistory.filter((entry) => entry.date >= addDaysStr(today, -7)).map((entry) => getSkill(entry.skillId)?.domain),
   );
+
+  // Upcoming-situation runway: for each skill, the urgency of the nearest real
+  // event it is prepared for. Bounded to [0,1]; a weak skill on a distant
+  // runway gets a small nudge, a neglected skill about to be needed soon gets
+  // more — but the factor value is never an override of competence, only a
+  // tie-breaker so "what should I work on today" points at what the user actually
+  // has coming up. Uses the same `today` bucket as the other day-based factors
+  // so the model stays internally consistent (happensOn is a local date and the
+  // bucket window is coarse, so a sub-day timezone slip does not move a skill
+  // between urgency tiers).
+  const upcoming = input.upcomingSituations ?? [];
+  const urgencyBySkill = new Map<Id, number>();
+  if (upcoming.length > 0) {
+    for (const situation of upcoming) {
+      if (situation.resolvedAt) continue;
+      const days = daysUntil(situation.happensOn, today);
+      const value = upcomingUrgencyValue(prepUrgency(days));
+      for (const skillId of situation.skillIds) {
+        const existing = urgencyBySkill.get(skillId);
+        if (existing === undefined || value > existing) urgencyBySkill.set(skillId, value);
+      }
+    }
+  }
 
   const recommendations: Recommendation[] = states.map((state) => {
     const skill = requireSkill(state.skillId);
@@ -186,6 +219,20 @@ export function recommend(
       note: relevant ? "Fits the settings you are in" : "Less relevant to your usual settings",
     });
 
+    // Upcoming situation: a bounded nudge toward skills the user has said they
+    // need soon. The value is the urgency of the nearest prepared event that
+    // touches this skill (imminent > soon > comfortable), already clamped to
+    // [0,1]. It is one positive factor among several and cannot, by itself,
+    // elevate a skill whose mastery or spacing argues against it today.
+    const upcomingValue = urgencyBySkill.get(skill.id) ?? 0;
+    factors.push({
+      key: "upcomingSituation",
+      value: upcomingValue,
+      note: upcomingValue > 0
+        ? `You have a situation coming up that touches this (${situationUrgencyNote(upcomingValue)})`
+        : "No upcoming situation touches this skill",
+    });
+
     // Fatigue — negative weight.
     const fatigue = focusFatigue(focusHistory, skill.id, today);
     factors.push({
@@ -237,6 +284,21 @@ function explain(factors: FactorValue[], skillName: string): string {
 function avg(values: number[]): number {
   if (values.length === 0) return 0;
   return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+/** Maps a prepared situation's urgency to a bounded [0,1] factor value. */
+function upcomingUrgencyValue(urgency: "imminent" | "soon" | "comfortable"): number {
+  // imminent (<=1 day) is a strong nudge, soon (<=4) still material, comfortable
+  // (a week+) is a gentle reminder — never a hijack.
+  if (urgency === "imminent") return 1;
+  if (urgency === "soon") return 0.7;
+  return 0.4;
+}
+
+function situationUrgencyNote(value: number): string {
+  if (value >= 1) return "in the next day";
+  if (value >= 0.7) return "within the week";
+  return "coming up soon";
 }
 
 function addDaysStr(date: IsoDate, days: number): IsoDate {
