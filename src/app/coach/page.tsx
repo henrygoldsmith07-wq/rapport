@@ -86,6 +86,18 @@ export default function CoachPage() {
         setExplanation(payload.data);
         setSource(payload.source ?? "fallback");
         setNote(payload.note);
+      } else {
+        // The request landed (200 OK, parseable) but returned no feedback and no
+        // refusal — an envelope shape the routing did not expect. Never render a
+        // blank explanation: treat it the same as a transport failure and show
+        // the deterministic fallback so the user still gets the principle they
+        // asked for. Mirrors the catch below so the two cannot drift.
+        setExplanation({
+          explanation: [result.routing.diagnosis, result.routing.technique, contextLine(result.routing.skillId, store.states)].filter(Boolean).join(" "),
+          example: "",
+        });
+        setSource("fallback");
+        setNote("Showing the built-in explanation — the request did not return feedback.");
       }
       } catch {
       // Transport failed (connection refused, no provider reachable, aborted).
