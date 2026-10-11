@@ -196,6 +196,39 @@ describe("upcoming situation runway", () => {
     expect(targeted?.some((f) => f.key === "upcomingSituation" && f.value > 0)).toBe(true);
     expect(other?.every((f) => f.key !== "upcomingSituation" || f.value === 0)).toBe(true);
   });
+
+  it("propagates a situation's urgency one level to unmet prerequisites", () => {
+    // conf.groups builds on conf.opinions (minMastery 0.35). An imminent
+    // situation that needs groups should raise pressure on a weak opinions
+    // base — you cannot speak up in Thursday's meeting from nothing to say.
+    const lowOpinions = { "conf.opinions": { mastery: 0.1, masteryUncertainty: 0.2 } };
+    const withSituation = input({
+      states: states(lowOpinions),
+      upcomingSituations: [
+        {
+          id: "sit-1",
+          userId: "u",
+          description: "team meeting on Thursday",
+          happensOn: "2026-03-02",
+          context: "work",
+          skillIds: ["conf.groups"],
+          createdAt: NOW,
+        },
+      ],
+    });
+    const without = input({ states: states(lowOpinions) });
+
+    const pressured = recommend(withSituation, 100)
+      .find((r) => r.skillId === "conf.opinions")
+      ?.factors.find((f) => f.key === "prerequisite");
+    const baseline = recommend(without, 100)
+      .find((r) => r.skillId === "conf.opinions")
+      ?.factors.find((f) => f.key === "prerequisite");
+
+    expect(baseline?.value ?? 0).toBe(0);
+    expect(pressured?.value ?? 0).toBeGreaterThan(0);
+    expect(pressured?.note).toMatch(/groups/i);
+  });
 });
 
 describe("difficulty and assistance", () => {

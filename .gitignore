@@ -7,5 +7,8 @@ test-results
 *.tsbuildinfo
 next-env.d.ts
 
+# Local server and E2E scratch output, never part of the product.
+*.log
+
 # Written by the screenshot E2E step.
 screenshots/
