@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { completeWithRetry } from "@/ai/provider";
 import type { AiProvider } from "@/ai/provider";
+import { run } from "@/ai/tasks";
 import { fallbackEnvelope } from "@/ai/types";
 import { evaluateSimulation } from "@/domain/evaluation";
 import type { Simulation, SimulationScenario, SimulationTurn } from "@/domain/types";
@@ -112,5 +113,65 @@ describe("AI outage handling", () => {
     expect(envelope.source).toBe("fallback");
     expect(envelope.provider).toBeNull();
     expect(envelope.note).toContain("built-in version");
+  });
+
+  it("rejects a schema-valid reply that invents a score, through the real runner", async () => {
+    // The runtime boundary layer: the reply parses and matches its schema, but
+    // carries a metric that is not in the deterministic evidence, so it must
+    // not reach the user. checkAiBoundary exists for this and had no caller.
+    const originalFetch = globalThis.fetch;
+    const originalEnv = { ...process.env };
+    process.env.AI_PROVIDER = "openai-compatible";
+    process.env.OPENAI_COMPATIBLE_BASE_URL = "https://provider.test/v1";
+    process.env.OPENAI_COMPATIBLE_MODEL = "test-model";
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  whatWorked: ["You kept the thread going."],
+                  observation: "Your relevance score was 8/10 this time.",
+                  principle: "Staying with their point keeps it alive.",
+                  exampleAlternative: "Reply to one detail first.",
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      )) as typeof fetch;
+
+    try {
+      const fallback = {
+        whatWorked: ["Counted: 2 of 4 replies referenced them."],
+        observation: "o",
+        principle: "p",
+        exampleAlternative: "e",
+      };
+      const envelope = await run({
+        request: {
+          task: "phrase-feedback",
+          scores: [{ key: "relevance", score: 0.5, evidence: "2 of 4 replies referenced something they had said" }],
+          improvement: {
+            behaviour: "relevance",
+            observation: "2 of 4 replies referenced something they had said",
+            principle: "p",
+            exampleAlternative: "e",
+          },
+          whatWorked: ["You kept the thread going."],
+          excerpts: [],
+          skillName: "Staying with what they said",
+        },
+        fallback,
+        rateLimitKey: "boundary-test",
+      });
+      expect(envelope.source).toBe("fallback");
+      expect(envelope.data).toEqual(fallback);
+    } finally {
+      globalThis.fetch = originalFetch;
+      process.env = originalEnv;
+    }
   });
 });
