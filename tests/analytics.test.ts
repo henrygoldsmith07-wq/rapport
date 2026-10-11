@@ -109,6 +109,37 @@ describe("insight engine", () => {
     expect(confidenceLabel({ kind: "interpretation", confidence: 0.35 } as never)).toMatch(/guess/i);
   });
 
+  it("surfaces practice that has stopped paying", () => {
+    // A long run on one skill that improves early then flattens: the pattern
+    // the diminishing-returns module detects, which the insight engine must
+    // actually surface rather than compute and discard.
+    const flat = Array.from({ length: 10 }, (_, index): DomainEvent => ({
+      kind: "simulation-evaluated",
+      at: at(20 - index),
+      simulationId: `sim.${index}`,
+      skillIds: ["conv.follow-up"],
+      // Climbs for the first half, then plateaus around 0.7.
+      performance: index < 5 ? 0.3 + index * 0.08 : 0.7,
+      difficulty: 3,
+      reliability: 0.8,
+      behaviours: [{ key: "followUpQuality", score: 0.6 }],
+    }));
+
+    const insights = generateInsights({
+      userId: "u",
+      states,
+      previousStates: states,
+      attempts: [],
+      events: flat,
+      now: NOW,
+    });
+    const found = insights.find((item) => item.id.includes("diminishing-returns"));
+    expect(found).toBeDefined();
+    expect(found!.kind).toBe("interpretation");
+    expect(found!.possibleExplanation).toMatch(/one explanation/i);
+    expect(found!.recommendedAction).toMatch(/real conversation|raise the difficulty/i);
+  });
+
   it("finds skills where confidence lags competence", () => {
     const gapped = states.map((state) =>
       state.skillId === "asrt.no" ? { ...state, attemptCount: 5, mastery: 0.75, confidence: 0.4 } : state,
