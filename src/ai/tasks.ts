@@ -1,5 +1,7 @@
 import "server-only";
+import { checkAiBoundary } from "@/domain/ai-boundaries";
 import { checkCriticismBalance, checkFeedbackLanguage, checkGeneratedContent } from "@/domain/safety";
+import type { BehaviourKey } from "@/domain/types";
 import * as cache from "./cache";
 import { JSON_HINTS, MAX_TOKENS, PROMPT_VERSIONS, SYSTEM_PROMPTS, TEMPERATURES } from "./prompts";
 import { completeWithRetry, extractJson, getProvider } from "./provider";
@@ -150,6 +152,26 @@ export async function run<T>(options: RunOptions<T>): Promise<AiEnvelope<T>> {
       return { data: fallback, source: "fallback", note: safety };
     }
 
+    // The documented third enforcement layer: schema shape is not enough, and
+    // the content checks above do not look for invented numbers. checkAiBoundary
+    // rejects an AI reply that carries a score absent from the deterministic
+    // evidence, or that drifts away from the behaviour that was actually
+    // flagged. It was written for exactly this pipeline and had no caller, so
+    // the runtime layer the architecture describes was not actually running.
+    const boundary = checkAiBoundary(task, data, deterministicBoundaryEvidence(request));
+    if (!boundary.ok) {
+      telemetry.record({
+        task,
+        provider: provider.name,
+        model: provider.model,
+        promptVersion,
+        outcome: "unsafe-output",
+        latencyMs: Date.now() - started,
+        at: new Date().toISOString(),
+      });
+      return { data: fallback, source: "fallback", note: boundary.fallbackMessage };
+    }
+
     if (options.validate && !options.validate(data)) {
       telemetry.record({
         task,
@@ -245,6 +267,30 @@ function stripForPrompt(request: AiRequest): Record<string, unknown> {
   const rest: Record<string, unknown> = { ...(request as Record<string, unknown>) };
   delete rest.task;
   return rest;
+}
+
+/**
+ * The deterministic evidence the model was given, in the shape checkAiBoundary
+ * needs to judge whether a reply stayed inside it. Only the tasks that carry
+ * measurable evidence expose any: the others legitimately have none, and the
+ * boundary check treats an absent source as "nothing to contradict".
+ */
+function deterministicBoundaryEvidence(request: AiRequest): {
+  behaviour?: BehaviourKey;
+  evidence?: string;
+  scores?: { key: BehaviourKey; score: number }[];
+} {
+  if (request.task === "phrase-feedback") {
+    return {
+      behaviour: request.improvement.behaviour,
+      evidence: request.improvement.observation,
+      scores: request.scores.map((score) => ({ key: score.key, score: score.score })),
+    };
+  }
+  if (request.task === "explain-insight") {
+    return { evidence: request.observation };
+  }
+  return {};
 }
 
 export { telemetry };
