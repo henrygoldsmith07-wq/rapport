@@ -19,7 +19,7 @@
 // this defines exactly what those studies must measure.
 // ---------------------------------------------------------------------------
 
-import { analyseTurn, LONG_PAUSE_MS, type TranscriptWord } from "./voice";
+import { analyseTurn, LONG_PAUSE_MS, transcriptCoverage, type TranscriptWord } from "./voice";
 
 export type Confidence = "high" | "medium" | "low";
 
@@ -58,14 +58,20 @@ export function assessVoiceQuality(words: TranscriptWord[], turnDurationMs: numb
       if (w.startMs < prev.endMs) anomalies += 1;
     }
   }
-  // Huge mid-turn dropouts count against coverage even though they are pauses.
-  const expectedWords = Math.max(1, Math.round((turnDurationMs / 60_000) * 150));
-  const density = words.length / expectedWords;
-  const coverage = Math.max(0, Math.min(1, density)) * (turnDurationMs > 0 ? Math.min(1, usableSpeechMs / turnDurationMs) : 0);
+  // Coverage shares one definition with the advice path, so a change to what
+  // counts as "enough transcript" cannot make the two disagree about the same
+  // turn — the confidence grade and the advice would otherwise drift apart.
+  const coverage = transcriptCoverage(words.length, turnDurationMs, usableSpeechMs);
   return { usableSpeechMs, coverage: Number(coverage.toFixed(3)), anomalies };
 }
 
-function confidenceFor(quality: VoiceInputQuality): Confidence {
+/**
+ * The single definition of a voice input's confidence. Exported so the feedback
+ * path and the measurement bench cannot drift apart — the bench previously
+ * carried its own private copy of these thresholds, which meant a change to one
+ * would silently stop validating the other.
+ */
+export function confidenceForVoice(quality: VoiceInputQuality): Confidence {
   if (quality.anomalies >= 3 || quality.coverage < 0.5 || quality.usableSpeechMs < MIN_MEDIUM_CONFIDENCE_MS) return "low";
   if (quality.usableSpeechMs >= MIN_HIGH_CONFIDENCE_MS && quality.coverage >= 0.85 && quality.anomalies === 0) return "high";
   return "medium";
@@ -76,7 +82,7 @@ export function attachConfidence(
   metrics: { wordsPerMinute: number; fillerCount: number; longPauseCount: number },
   quality: VoiceInputQuality,
 ): ConfidentMetric[] {
-  const confidence = confidenceFor(quality);
+  const confidence = confidenceForVoice(quality);
   const seconds = Math.round(quality.usableSpeechMs / 1000);
   const basis = [
     `${Math.floor(seconds / 60)}m ${seconds % 60}s usable speech`,
@@ -104,8 +110,6 @@ export function attachConfidence(
     },
   ];
 }
-
-export { confidenceFor as confidenceForVoice };
 
 // ---------------------------------------------------------------------------
 // Pipeline validation bench — fixtures with known ground truth.
@@ -189,11 +193,3 @@ export function benchmarkVoicePipeline(): VoiceBenchResult {
     interruptedSpeechFlagged,
   };
 }
-
-function confidenceForVoice(quality: VoiceInputQuality): Confidence {
-  if (quality.anomalies >= 3 || quality.coverage < 0.5 || quality.usableSpeechMs < MIN_MEDIUM_CONFIDENCE_MS) return "low";
-  if (quality.usableSpeechMs >= MIN_HIGH_CONFIDENCE_MS && quality.coverage >= 0.85 && quality.anomalies === 0) return "high";
-  return "medium";
-}
-
-export { confidenceFor as confidenceForVoiceExport };

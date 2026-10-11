@@ -410,7 +410,20 @@ export function SimulationRunner({
                 ))}
               </ul>
             ) : null}
-            <details className="mt-3">
+            {/* When the transcript covers too little of the turn, the caveat
+                belongs above the numbers rather than inside the disclosure:
+                a figure the user cannot trust should not be read as fact
+                before they open it. */}
+            {voice.thin ? (
+              <p
+                className="mt-3 rounded-[10px] border px-3 py-2.5 text-sm leading-relaxed"
+                style={{ borderColor: "var(--warn)", background: "var(--bg)" }}
+              >
+                There was not enough transcribed speech here for a reliable pace reading. The figures below are a
+                rough indication only, so no suggestion is being made from them.
+              </p>
+            ) : null}
+            <details className="mt-3" open={voice.thin}>
               <summary className="cursor-pointer text-sm" style={{ color: "var(--text-muted)" }}>
                 Show the measurements
               </summary>
