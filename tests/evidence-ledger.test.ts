@@ -53,8 +53,7 @@ const evaluation: SimulationEvaluation = {
   createdAt: "2026-08-18T10:00:00.000Z",
 };
 
-const attempt: ChallengeAttempt = {
-  id: "attempt.1",
+const attempt: ChallengeAttempt = {  id: "attempt.1",
   userId: "u",
   challengeId: "ch.one-follow-up",
   challenge: {
@@ -72,6 +71,32 @@ const attempt: ChallengeAttempt = {
   completedAt: "2026-08-19T11:00:00.000Z",
   outcome: "yes",
 };
+
+/** The same simulation, but with a real multi-turn transcript behind it. */
+function simulationWithTurns(): Simulation {
+  const lines: [speaker: "user" | "character", text: string][] = [
+    ["user", "How was your weekend?"],
+    ["character", "Good, I went walking along the coast."],
+    ["user", "What made you pick the coast? I keep meaning to go."],
+    ["character", "The weather finally held."],
+    ["user", "That sounds like the right way to use it. Which part did you walk?"],
+    ["character", "The northern stretch."],
+    ["user", "Was it busy up there, or did you have it to yourself?"],
+    ["character", "Quiet, mostly."],
+  ];
+  return {
+    ...simulation,
+    turns: lines.map(([speaker, text], index) => ({
+      id: `t${index}`,
+      simulationId: simulation.id,
+      index,
+      speaker,
+      characterId: speaker === "character" ? "c1" : undefined,
+      text,
+      createdAt: new Date(Date.UTC(2026, 7, 18, 10, index)).toISOString(),
+    })),
+  };
+}
 
 describe("source-separated evidence ledger", () => {
   it("keeps simulator and self-reported mission evidence distinct", () => {
@@ -116,6 +141,56 @@ describe("source-separated evidence ledger", () => {
     expect(profile.sources["human-rated"].count).toBe(1);
     expect(profile.sources["validated-transfer"].count).toBe(1);
     expect(profile.amountOfEvidence).toBe(1);
+  });
+});
+
+describe("ledger confidence uses the shared five-factor model", () => {
+  it("grades an empty transcript as low confidence, not a confident sample", () => {
+    // The same evaluation scored against a simulation with no turns. The old
+    // local formula saw only the observation count, so this read as a normal
+    // single-observation sample; the shared model weighs transcript quality and
+    // must refuse to call a turn with nothing in it confident.
+    const thin: Simulation = { ...simulation, turns: [] };
+    const thinProfile = buildEvidenceLedger({
+      evaluations: [evaluation],
+      simulations: [thin],
+      attempts: [],
+      states: [],
+    }).find((item) => item.behaviour === "followUpQuality")!;
+    const fullProfile = buildEvidenceLedger({
+      evaluations: [evaluation],
+      simulations: [simulationWithTurns()],
+      attempts: [],
+      states: [],
+    }).find((item) => item.behaviour === "followUpQuality")!;
+
+    // The empty transcript must not be graded above the real one.
+    expect(thinProfile.confidence).toBeLessThan(fullProfile.confidence);
+  });
+
+  it("never asserts rubric reliability when no human ratings exist", () => {
+    const profile = buildEvidenceLedger({
+      evaluations: [evaluation],
+      simulations: [simulationWithTurns()],
+      attempts: [],
+      states: [],
+    }).find((item) => item.behaviour === "followUpQuality")!;
+    // No raters means the rubric is unmeasured. The old code substituted 0.6
+    // and then reported "good rubric reliability" as the reason for a level.
+    expect(profile.confidenceReasons.join(" ")).not.toMatch(/good rubric reliability/i);
+  });
+
+  it("exposes confidence as a level and reasons rather than only a number", () => {
+    const profile = buildEvidenceLedger({
+      evaluations: [evaluation],
+      simulations: [simulationWithTurns()],
+      attempts: [attempt],
+      states: [],
+    }).find((item) => item.behaviour === "followUpQuality")!;
+    expect(["high", "moderate", "low", "insufficient evidence"]).toContain(profile.confidenceLevel);
+    expect(profile.confidenceReasons.length).toBeGreaterThan(0);
+    expect(profile.confidence).toBeGreaterThan(0);
+    expect(profile.confidence).toBeLessThanOrEqual(1);
   });
 });
 
