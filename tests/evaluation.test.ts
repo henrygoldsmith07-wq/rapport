@@ -160,6 +160,23 @@ describe("behaviour scoring", () => {
     }
   });
 
+  it("never invents evidence: every span quote is a verbatim transcript turn", () => {
+    // Regression for the promise feedback.ts used to pin and then lost when that
+    // orphaned duplicate was removed: the spans the evaluator attaches to scores
+    // must quote real turns verbatim, so feedback never shows text the user did
+    // not say. Checked directly on the live evaluateSimulation path rather than
+    // on the deleted buildDeterministicFeedback wrapper.
+    for (const simulation of [GOOD_FOLLOW_UP, TOPIC_HOPPING, INTERVIEW]) {
+      const evaluation = evaluateSimulation(simulation, `eval.${simulation.id}`, "2026-01-01T11:00:00.000Z");
+      const turns = new Set(simulation.turns.map((t) => t.text.trim()));
+      for (const score of evaluation.scores) {
+        for (const span of score.evidenceSpans ?? []) {
+          expect(turns.has(span.quote.trim()), `${score.key}: span quote not a verbatim turn: ${span.quote}`).toBe(true);
+        }
+      }
+    }
+  });
+
   it("attaches exact transcript spans for replay", () => {
     const evaluation = evaluateSimulation(TOPIC_HOPPING, "eval.replay", "2026-01-01T11:00:00.000Z");
     const replay = replayFor(evaluation);
