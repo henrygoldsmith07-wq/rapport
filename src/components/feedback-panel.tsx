@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Badge, Button, Card, Evidence, Hedged, Meter, SourceNote } from "@/components/ui";
-import type { SimulationEvaluation } from "@/domain/types";
+import type { EvidenceSpan, SimulationEvaluation } from "@/domain/types";
 
 // ---------------------------------------------------------------------------
 // Post-conversation feedback.
@@ -73,6 +73,12 @@ export function FeedbackPanel({ evaluation, skillName }: { evaluation: Simulatio
   const worked = phrasing?.whatWorked ?? evaluation.whatWorked;
   const improvement = evaluation.highestImpactImprovement;
   const reliable = evaluation.scores.filter((score) => score.reliable);
+  // The exact transcript spans behind the single named improvement. The product
+  // promises every feedback item carries its evidence; the spans were computed
+  // and carried through the type system but never shown, so the claim rested on
+  // the summary line alone.
+  const primarySpans =
+    evaluation.scores.find((score) => score.key === improvement.behaviour)?.evidenceSpans ?? [];
 
   return (
     <Card as="section" className="rise">
@@ -99,6 +105,14 @@ export function FeedbackPanel({ evaluation, skillName }: { evaluation: Simulatio
         <p className="mt-2 text-sm" style={{ color: "var(--text-muted)" }}>
           {phrasing?.observation ?? improvement.observation}
         </p>
+        {primarySpans.length > 0 ? (
+          <div className="mt-3">
+            <p className="text-xs font-medium uppercase tracking-wide" style={{ color: "var(--text-faint)" }}>
+              From the transcript
+            </p>
+            <TranscriptQuotes spans={primarySpans} />
+          </div>
+        ) : null}
         <p className="mt-3 text-[15px] leading-relaxed">{phrasing?.principle ?? improvement.principle}</p>
         <Hedged label="One way it could go">
           {phrasing?.exampleAlternative ?? improvement.exampleAlternative}
@@ -165,5 +179,36 @@ function label(key: string): string {
     interruptionHandling: "Handling interruptions",
   };
   return labels[key] ?? key;
+}
+
+/**
+ * The exact spans behind a score, in transcript order. Missed opportunities are
+ * shown as plainly as supports — the point of quoting is that the user can
+ * disagree with the specific moment, which they cannot do with a summary count.
+ * Capped at four: a wall of quotes is read as a verdict rather than as evidence.
+ */
+function TranscriptQuotes({ spans }: { spans: EvidenceSpan[] }) {
+  const shown = [...spans].sort((a, b) => a.turnIndex - b.turnIndex).slice(0, 4);
+  return (
+    <ul className="mt-2 space-y-2">
+      {shown.map((item) => (
+        <li
+          key={`${item.turnId}-${item.role}`}
+          className="rounded-[10px] border-l-2 py-1.5 pl-3"
+          style={{
+            borderColor: item.role === "support" ? "var(--accent)" : "var(--border)",
+            background: "var(--bg)",
+          }}
+        >
+          <p className="text-sm leading-relaxed" style={{ color: "var(--text)" }}>
+            &ldquo;{item.quote}&rdquo;
+          </p>
+          <p className="mt-0.5 text-xs" style={{ color: "var(--text-faint)" }}>
+            {item.role === "support" ? "This one landed" : "This is the one to try differently"}
+          </p>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
