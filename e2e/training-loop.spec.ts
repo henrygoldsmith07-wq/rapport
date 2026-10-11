@@ -118,6 +118,11 @@ test.describe("core training loop", () => {
     await expect(page.getByRole("heading", { name: "Next exercise" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "What the transcript shows" })).toBeVisible();
 
+    // The named improvement carries the exact quotes it was drawn from, so the
+    // user can disagree with a specific moment rather than with a summary count.
+    await expect(page.getByText("From the transcript")).toBeVisible();
+    await expect(page.locator("text=/This one landed|This is the one to try differently/").first()).toBeVisible();
+
     // The measurements must be inspectable, and labelled as computed locally.
     await page.getByRole("button", { name: /Show the measurements/ }).click();
     await expect(page.getByText(/behaviours had enough material to score/)).toBeVisible();
