@@ -163,6 +163,9 @@ test.describe("offline", () => {
 test.describe("AI provider failures", () => {
   test("provider outage falls back to deterministic content", async ({ page }) => {
     await page.route("**/api/ai", (route) => route.abort("connectionrefused"));
+    // A finished user first: without one the app sends /coach to /onboarding,
+    // and the outage assertion below would never get a chance to run.
+    await createUser(page);
     try {
       await page.goto("/coach");
       await page.getByLabel(/What is happening/i).fill("I freeze up in group conversations.");
@@ -179,6 +182,7 @@ test.describe("AI provider failures", () => {
     await page.route("**/api/ai", (route) =>
       route.fulfill({ status: 200, contentType: "application/json", body: "[" }),
     );
+    await createUser(page);
     try {
       await page.goto("/coach");
       await page.getByLabel(/What is happening/i).fill("I freeze up in group conversations.");

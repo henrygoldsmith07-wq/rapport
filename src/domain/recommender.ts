@@ -131,6 +131,23 @@ export function recommend(
     }
   }
 
+  // One level of closure: a situation needs a skill, that skill builds on a
+  // prerequisite, and the prerequisite is not there yet — "you cannot speak up
+  // in Thursday's meeting from a weak opinion-stating base". The prerequisite
+  // inherits the situation's urgency scaled by the mastery shortfall, so it
+  // competes with the goal-driven pressure above on the same terms and stays
+  // bounded at 1.
+  for (const [skillId, urgency] of urgencyBySkill) {
+    for (const dep of unmetPrerequisites(skillId, masteryOf)) {
+      const shortfall = Math.max(0, dep.minMastery - masteryOf(dep.requires)) / Math.max(dep.minMastery, 0.01);
+      const weight = Math.min(1, shortfall * urgency);
+      const existing = prerequisitePressure.get(dep.requires);
+      if (!existing || existing.weight < weight) {
+        prerequisitePressure.set(dep.requires, { weight, blocks: skillId });
+      }
+    }
+  }
+
   const recommendations: Recommendation[] = states.map((state) => {
     const skill = requireSkill(state.skillId);
     const schedule = scheduleFor(state, now);
