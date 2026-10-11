@@ -1,6 +1,8 @@
 import { confidenceGap } from "./mastery";
 import { daysBetween, localDateFrom, scheduleFor } from "./scheduling";
 import { getSkill } from "./skills";
+import { detectDiminishingReturns, diminishingReturnsInsight } from "./diminishing-returns";
+import { evidenceFrom } from "./events";
 import type { DomainEvent } from "./events";
 import type { ChallengeAttempt, Id, Insight, IsoInstant, UserSkillState } from "./types";
 
@@ -246,6 +248,7 @@ export function generateInsights(input: InsightInput, limit = 4): Insight[] {
     ...(simImprovement ? [simImprovement as Insight] : []),
     ...decayWarnings(input),
     ...(rhythm ? [rhythm as Insight] : []),
+    ...diminishingReturnInsights(input),
   ];
 
   return candidates
@@ -256,6 +259,30 @@ export function generateInsights(input: InsightInput, limit = 4): Insight[] {
       return b.confidence - a.confidence;
     })
     .slice(0, limit);
+}
+
+/**
+ * Practice that has stopped paying. The recommender's fatigue factor notices a
+ * skill being focused too often; this notices a skill whose improvement per
+ * attempt has collapsed while the user keeps grinding it — the specific waste
+ * the engine exists to prevent. Derived from the same evidence log every other
+ * insight reads, so it needs no new events and no provider.
+ *
+ * At most one such insight is surfaced, for the flattest skill, because the
+ * answer ("do something different") is the same for all of them.
+ */
+function diminishingReturnInsights(input: InsightInput): Insight[] {
+  const attempts = input.events.flatMap((event) =>
+    evidenceFrom(event).map((evidence) => ({
+      skillId: evidence.skillId,
+      at: evidence.at,
+      performance: evidence.performance,
+    })),
+  );
+  const [worst] = detectDiminishingReturns(attempts);
+  if (!worst) return [];
+  const insight = diminishingReturnsInsight(worst, input.userId, input.now);
+  return insight ? [insight] : [];
 }
 
 /** How the UI labels an insight's certainty. Deliberately blunt wording. */
