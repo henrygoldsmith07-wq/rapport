@@ -50,6 +50,47 @@ test.describe("core training loop", () => {
     await expect(page.getByRole("button", { name: /Why this skill/ })).toBeVisible();
   });
 
+  test("declaring where you are today is optional, persisted, and clearable", async ({ page }) => {
+    await completeOnboarding(page);
+
+    // Optional: the prompt is present but nothing is required to use the app.
+    await expect(page.getByText("Where are you today?")).toBeVisible();
+    await page.getByRole("button", { name: "Set it" }).click();
+    const group = page.getByRole("group", { name: "Where you are today" });
+    await expect(group).toBeVisible();
+
+    // Choosing a setting states it back and offers to change or clear it.
+    await group.getByRole("button", { name: "Work" }).click();
+    await expect(page.getByText("Today is mostly work")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Change" })).toBeVisible();
+
+    // The declaration is written to IndexedDB asynchronously; wait for the
+    // write to land before reloading, or the reload races the commit.
+    await page.waitForFunction(async () => {
+      const request = indexedDB.open("rapport");
+      const database = await new Promise<IDBDatabase>((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const stored = await new Promise<{ context?: string } | undefined>((resolve, reject) => {
+        const tx = database.transaction("meta", "readonly");
+        const get = tx.objectStore("meta").get("dailyContext.v1");
+        get.onsuccess = () => resolve(get.result as { context?: string } | undefined);
+        get.onerror = () => reject(get.error);
+      });
+      return stored?.context === "work";
+    });
+
+    // It is a declaration about today, so it survives a reload.
+    await page.reload();
+    await expect(page.getByText("Today is mostly work")).toBeVisible();
+
+    // Clearing it returns to the prompt rather than leaving a stale claim.
+    await page.getByRole("button", { name: "Change" }).click();
+    await page.getByRole("button", { name: "Clear" }).click();
+    await expect(page.getByText("Where are you today?")).toBeVisible();
+  });
+
   test("a practice conversation produces measured feedback without a model", async ({ page }) => {
     await completeOnboarding(page);
 

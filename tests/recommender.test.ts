@@ -231,6 +231,33 @@ describe("upcoming situation runway", () => {
   });
 });
 
+describe("today's declared context", () => {
+  // dig.invitations fits social/online; lead.initiative fits work/study.
+  it("narrows context relevance to the declared room", () => {
+    const social = recommend(input({ context: "social" }), 100);
+    const work = recommend(input({ context: "work" }), 100);
+    const relevance = (ranked: typeof social, skillId: string) =>
+      ranked.find((r) => r.skillId === skillId)?.factors.find((f) => f.key === "contextRelevance");
+
+    expect(relevance(social, "dig.invitations")?.value).toBe(1);
+    expect(relevance(work, "dig.invitations")?.value).toBe(0.2);
+    expect(relevance(work, "lead.initiative")?.value).toBe(1);
+    expect(relevance(social, "lead.initiative")?.value).toBe(0.2);
+  });
+
+  it("falls back to every chosen context when none is declared", () => {
+    // The default preference contexts are ["social", "work"], so both match.
+    const ranked = recommend(input(), 100);
+    for (const skillId of ["dig.invitations", "lead.initiative"]) {
+      expect(relevanceOf(ranked, skillId)).toBe(1);
+    }
+  });
+});
+
+function relevanceOf(ranked: ReturnType<typeof recommend>, skillId: string): number | undefined {
+  return ranked.find((r) => r.skillId === skillId)?.factors.find((f) => f.key === "contextRelevance")?.value;
+}
+
 describe("difficulty and assistance", () => {
   it("steps difficulty up after a good run and down after a bad one", () => {
     const base = { ...initialSkillState("u", "conv.start", NOW), difficultyTolerance: 3 };

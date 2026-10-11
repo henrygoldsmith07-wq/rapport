@@ -14,6 +14,8 @@ import { MISSION_FOLLOW_UP_LABELS, MISSION_FOLLOW_UP_ANSWERS } from "@/domain/re
 import type { MissionCheckin } from "@/domain/real-world-mission";
 import { daysUntil } from "@/domain/preparation";
 import { todayIso } from "@/domain/scheduling";
+import { TRAINING_CONTEXTS } from "@/domain/types";
+import type { TrainingContext } from "@/domain/types";
 import { Badge, Button, Card, Evidence, PageHeader, Skeleton } from "@/components/ui";
 import { LessonPanel } from "@/components/lesson-panel";
 import { ReflectionForm } from "@/components/reflection-form";
@@ -33,6 +35,15 @@ import { useNow } from "@/state/clock";
 //
 // A user who can answer those five should not need another screen.
 // ---------------------------------------------------------------------------
+
+const CONTEXT_LABEL: Record<TrainingContext, string> = {
+  work: "Work",
+  study: "Study",
+  social: "Social",
+  family: "Family",
+  strangers: "New people",
+  online: "Online",
+};
 
 export default function TodayPage() {
   const store = useStore();
@@ -143,6 +154,8 @@ export default function TodayPage() {
       ) : null}
 
       <UpcomingSituationCard />
+
+      <TodayContextPicker />
 
       {/* 2 + 3. The behaviour and the mission. This is the point of the app. */}
       <Card className="rise">
@@ -447,6 +460,73 @@ function UpcomingSituationCard() {
           <Button>{overdue ? "Record what happened" : "See the plan"}</Button>
         </Link>
       </div>
+    </Card>
+  );
+}
+
+/**
+ * Where are you today? One optional, day-scoped declaration that narrows the
+ * recommender's context relevance to a single room. Absent an answer nothing
+ * changes — every context the user selected still counts — so this is a
+ * refinement the user opts into, never a required setup step.
+ *
+ * It sits directly above today's focus because that is the decision it informs:
+ * "you are in a work day, so today's practice favours what work needs."
+ */
+function TodayContextPicker() {
+  const store = useStore();
+  const [open, setOpen] = useState(false);
+  const current = store.todayContext;
+  const label = current ? CONTEXT_LABEL[current] : null;
+
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-medium">
+            {label ? `Today is mostly ${label.toLowerCase()}` : "Where are you today?"}
+          </p>
+          <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--text-faint)" }}>
+            {label
+              ? "Today's practice favours what that setting needs. Change it or clear it any time."
+              : "Optional. Tell Rapport where your conversations will happen and today's practice will favour it."}
+          </p>
+        </div>
+        <Button size="sm" variant="ghost" onClick={() => setOpen((value) => !value)}>
+          {open ? "Close" : label ? "Change" : "Set it"}
+        </Button>
+      </div>
+
+      {open ? (
+        <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Where you are today">
+          {TRAINING_CONTEXTS.map((context) => (
+            <Button
+              key={context}
+              size="sm"
+              variant={current === context ? "primary" : "secondary"}
+              aria-pressed={current === context}
+              onClick={() => {
+                void store.setTodayContext(current === context ? null : context);
+                setOpen(false);
+              }}
+            >
+              {CONTEXT_LABEL[context]}
+            </Button>
+          ))}
+          {current ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                void store.setTodayContext(null);
+                setOpen(false);
+              }}
+            >
+              Clear
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
     </Card>
   );
 }
