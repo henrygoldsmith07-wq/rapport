@@ -197,6 +197,37 @@ describe("daily session", () => {
     expect(built?.session.focusSkillId).toBe("asrt.no");
   });
 
+  it("plans today's mission for the declared context, not every chosen one", () => {
+    // conv.follow-up has context-specific missions: a work day and an online
+    // day need different real-world actions, and neither is the generic one.
+    const build = (context?: "work" | "online") =>
+      buildSession({
+        userId: "u",
+        states,
+        goals: [],
+        preference,
+        focusHistory: [],
+        recentEvidence: [],
+        now: NOW,
+        recentScenarioIds: [],
+        challengeHistory: [],
+        missionHistory: { attempts: [], missions: [], reflections: [] },
+        focusSkillId: "conv.follow-up",
+        ...(context ? { context } : {}),
+      });
+
+    const work = build("work")?.missionPlan?.situation.id;
+    const online = build("online")?.missionPlan?.situation.id;
+    const generic = build()?.missionPlan?.situation.id;
+
+    // Declaring a room changes the mission, and the two rooms differ from each
+    // other and from the undeclared plan — otherwise the declaration is inert.
+    expect(work).toBeDefined();
+    expect(online).toBeDefined();
+    expect(work).not.toBe(online);
+    expect(work).not.toBe(generic);
+  });
+
   it("drops the lesson once the skill has evidence behind it", () => {
     const practised = states.map((state) =>
       state.skillId === "conf.groups"

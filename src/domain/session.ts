@@ -112,11 +112,19 @@ export function buildSession(input: BuildSessionInput): SessionPlan | null {
   // The real-world mission is planned from the user's actual life: their
   // contexts, recent difficulty, what has already been attempted, and where
   // the behaviour has not yet been seen to travel.
+  //
+  // When the user has declared where they are today, that one room replaces
+  // their whole list for today's planning. A mission is an action to take in a
+  // specific place, so "you are at work today" is a more useful input than
+  // "you sometimes go to work, study and social settings" — and it is what the
+  // recommender above already used to pick the skill. Planning a social mission
+  // on a work day would contradict the reason the skill was chosen.
+  const planningContexts = input.context ? [input.context] : input.preference.contexts;
   const missionPlan = input.missionHistory
     ? planMission({
         focusSkillId: skill.id,
         states: input.states,
-        contexts: input.preference.contexts,
+        contexts: planningContexts,
         attempts: input.missionHistory.attempts,
         reflections: input.missionHistory.reflections,
         now: input.now,
@@ -138,7 +146,7 @@ export function buildSession(input: BuildSessionInput): SessionPlan | null {
           skill.id,
           state,
           input.challengeHistory,
-          input.preference.contexts,
+          planningContexts,
           training?.recurringError?.behaviour,
         );
 
