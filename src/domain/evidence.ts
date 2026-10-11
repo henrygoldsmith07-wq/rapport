@@ -1,8 +1,12 @@
 import { behaviourForSkill, skillForBehaviour } from "./behaviours";
 import { BEHAVIOUR_KEYS } from "./types";
+import { ledgerConfidence } from "./confidence";
+import { reliabilityByBehaviour } from "./agreement";
+import type { BehaviourRaterItem, BehaviourReliability } from "./agreement";
 import type {
   AssistLevel,
   BehaviourKey,
+  BehaviourScore,
   ChallengeAttempt,
   Id,
   IsoInstant,
@@ -61,6 +65,8 @@ interface Observation {
   performance: number;
   at: IsoInstant;
   scenarioId?: Id;
+  /** The simulation this observation came from, so its transcript quality can be graded. */
+  simulationId?: Id;
   assistance?: AssistLevel;
 }
 
@@ -135,6 +141,7 @@ function observationsFor(
         performance: score.score,
         at: evaluation.createdAt,
         scenarioId: simulation?.scenarioId,
+        simulationId: simulation?.id,
         assistance: simulation?.assistLevel,
       });
     }
@@ -194,53 +201,36 @@ function observationsFor(
   return byBehaviour;
 }
 
-function confidenceLevelFor(params: {
-  amountOfEvidence: number;
-  uncertainty: number;
-  consistency: number | null;
-  scenarioDiversity: number;
-  rubricReliabilityApprox: number;
-}): { level: ConfidenceLevel; reasons: string[] } {
-  const { amountOfEvidence, uncertainty, consistency, scenarioDiversity, rubricReliabilityApprox } = params;
-  const reasons: string[] = [];
-  if (amountOfEvidence === 0) return { level: "insufficient evidence", reasons: ["No independent observations yet for this behaviour."] };
-  if (amountOfEvidence === 1) reasons.push("Only one observation — not enough to be sure.");
-  if (consistency !== null && consistency < 0.55) reasons.push(`Observations disagree (consistency ${consistency.toFixed(2)}).`);
-  if (scenarioDiversity <= 1 && amountOfEvidence >= 3) reasons.push("Observations come from very few situations — variety is low.");
-  if (rubricReliabilityApprox < 0.5) reasons.push("Human raters disagree on this behaviour — scores are tentative.");
-  // uncertainty directly from amount
-  const confidence = 1 - uncertainty;
-  let level: ConfidenceLevel;
-  if (amountOfEvidence < 2 || confidence < 0.32) level = "low";
-  else if (confidence < 0.58 || amountOfEvidence < 4) level = "moderate";
-  else if (confidence >= 0.72 && amountOfEvidence >= 4) level = "high";
-  else level = "moderate";
-  if (amountOfEvidence === 1 && confidence < 0.45) level = "insufficient evidence";
-  if (level === "high" && rubricReliabilityApprox < 0.55) {
-    level = "moderate";
-    reasons.push("Capped at moderate because rubric reliability is limited.");
-  }
-  if (reasons.length === 0) {
-    if (level === "high") reasons.push("Multiple consistent observations with good rubric reliability.");
-    else if (level === "moderate") reasons.push("Some evidence, broadly consistent.");
-    else reasons.push("Limited or mixed evidence — more observations would clarify.");
-  }
-  return { level, reasons };
-}
-
-function consistencyFor(observations: Observation[]): number | null {
-  if (observations.length < 2) return null;
-  const scores = observations.map((o) => o.performance);
-  const meanVal = scores.reduce((a, b) => a + b, 0) / scores.length;
-  const variance = scores.reduce((sum, v) => sum + (v - meanVal) ** 2, 0) / scores.length;
-  const sd = Math.sqrt(variance);
-  return Math.max(0, 1 - sd * 2);
+/**
+ * Collapse a per-behaviour reliability row into the single 0-1 figure the
+ * confidence model expects. Agreement statistics are only comparable within
+ * their own family, so this takes the strongest available evidence of
+ * consistency in a fixed order rather than averaging incompatible numbers:
+ * categorical agreement (kappa) first, then weighted agreement, then exact
+ * agreement, and finally the inverse of mean score disagreement.
+ *
+ * Returns null when the row carries no usable statistic — an unmeasured rubric
+ * is unknown, not reliable, and confidenceFor treats null as "no signal".
+ */
+function reliabilityScore(reliability: BehaviourReliability): number | null {
+  const { cohenKappa, weightedAgreement, exactAgreement, meanAbsDisagreement } = reliability;
+  if (cohenKappa !== null && cohenKappa !== undefined) return clamp01(cohenKappa);
+  if (weightedAgreement !== null && weightedAgreement !== undefined) return clamp01(weightedAgreement);
+  if (exactAgreement !== null && exactAgreement !== undefined) return clamp01(exactAgreement);
+  if (meanAbsDisagreement !== null && meanAbsDisagreement !== undefined) return clamp01(1 - meanAbsDisagreement);
+  return null;
 }
 
 function profileFor(
   behaviour: BehaviourKey,
   observations: Observation[],
   states: UserSkillState[],
+  /** Latest evaluation's scores for this behaviour, for extraction uncertainty. */
+  recentBehaviourScores?: BehaviourScore[],
+  /** Per-behaviour human agreement, when any human ratings exist. */
+  reliability?: BehaviourReliability | null,
+  /** Simulations by id, for transcript quality. */
+  simulationsById?: Map<Id, Simulation>,
 ): BehaviourEvidenceProfile {
   const ordered = [...observations].sort((a, b) => a.at.localeCompare(b.at));
   const skillId = ordered.find((item) => item.skillId)?.skillId ?? skillForBehaviour(behaviour);
@@ -252,15 +242,33 @@ function profileFor(
   const uncertainty = independentCount === 0 ? 0.75 : Math.max(0.15, Math.min(0.75, 0.7 / Math.sqrt(independentCount)));
   const simulator = ordered.filter((item) => item.source === "simulator");
   const recent = ordered[ordered.length - 1];
-  const consistency = consistencyFor(ordered);
   const scenarioDiversity = new Set(simulator.flatMap((item) => (item.scenarioId ? [item.scenarioId] : []))).size;
-  // Rubric reliability placeholder: if we have human-rated data for this behaviour, treat as moderate-high, otherwise default to 0.6
-  const rubricReliabilityApprox = sources["human-rated"].count > 0 ? 0.65 : 0.6;
-  const conf = confidenceLevelFor({ amountOfEvidence: independentCount, uncertainty, consistency, scenarioDiversity, rubricReliabilityApprox });
+
+  // Confidence is the shared five-factor implementation in confidence.ts, not a
+  // second local formula. The two previously shared identical thresholds while
+  // this one silently ignored transcript quality and extraction uncertainty —
+  // the two factors that most often make a thin transcript look stronger than
+  // it is — and substituted a constant for rubric reliability.
+  const latestSimulationId = [...simulator].reverse().find((item) => item.simulationId)?.simulationId;
+  const conf = ledgerConfidence({
+    behaviour,
+    amountOfEvidence: independentCount,
+    recentScores: ordered.map((item) => item.performance),
+    ...(latestSimulationId && simulationsById?.get(latestSimulationId)
+      ? { simulation: simulationsById.get(latestSimulationId)! }
+      : {}),
+    ...(recentBehaviourScores ? { recentBehaviourScores } : {}),
+    rubricReliability: reliability ? reliabilityScore(reliability) : null,
+    behaviourReliability: reliability ?? null,
+    // An observation only reaches this ledger when the evaluator marked it
+    // reliable, so the hard gate in confidenceFor is already satisfied.
+    reliable: independentCount > 0,
+  });
+
   const profile: BehaviourEvidenceProfile = {
     behaviour,
     amountOfEvidence: independentCount,
-    confidence: Number((1 - uncertainty).toFixed(3)),
+    confidence: conf.score,
     confidenceLevel: conf.level,
     confidenceReasons: conf.reasons,
     recentPerformance: recent?.performance ?? null,
@@ -277,7 +285,62 @@ function profileFor(
 /** Build a behaviour-level ledger without ever pretending the sources are interchangeable. */
 export function buildEvidenceLedger(input: EvidenceLedgerInput): BehaviourEvidenceProfile[] {
   const observations = observationsFor(input);
-  return BEHAVIOUR_KEYS.map((behaviour) => profileFor(behaviour, observations.get(behaviour) ?? [], input.states));
+  const simulationsById = new Map(input.simulations.map((simulation) => [simulation.id, simulation]));
+
+  // Human agreement per behaviour, when raters exist. Without ratings the row is
+  // absent and rubric reliability stays null — unknown, never assumed good.
+  const reliabilityByKey = new Map<string, BehaviourReliability>();
+  if (input.humanEvidence) {
+    const entries = raterEntriesFor(input.humanEvidence);
+    if (entries.length > 0) {
+      for (const row of reliabilityByBehaviour(entries)) reliabilityByKey.set(row.behaviour, row);
+    }
+  }
+
+  // The most recent evaluation's scores per behaviour, so extraction uncertainty
+  // reflects the transcript the user actually produced rather than a constant.
+  const recentScoresByBehaviour = new Map<BehaviourKey, BehaviourScore[]>();
+  const newestFirst = [...input.evaluations].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  for (const evaluation of newestFirst) {
+    for (const score of evaluation.scores) {
+      if (!recentScoresByBehaviour.has(score.key)) {
+        recentScoresByBehaviour.set(
+          score.key,
+          evaluation.scores.filter((item) => item.key === score.key),
+        );
+      }
+    }
+  }
+
+  return BEHAVIOUR_KEYS.map((behaviour) =>
+    profileFor(
+      behaviour,
+      observations.get(behaviour) ?? [],
+      input.states,
+      recentScoresByBehaviour.get(behaviour),
+      reliabilityByKey.get(behaviour) ?? null,
+      simulationsById,
+    ),
+  );
+}
+
+/**
+ * Per-behaviour rater entries from human evidence, in the shape the agreement
+ * module expects. Kept local rather than importing the benchmark's corpus
+ * builder because this reads the user's own ratings, not the research corpus.
+ */
+function raterEntriesFor(state: HumanEvidenceState): BehaviourRaterItem[] {
+  const groups = new Map<string, BehaviourRaterItem>();
+  for (const rating of state.ratings) {
+    if (rating.status === "excluded") continue;
+    for (const label of rating.labels) {
+      const entry = groups.get(label.key) ?? { behaviour: label.key, categorical: [], scores: [] };
+      entry.categorical.push(label.decision);
+      entry.scores.push(label.score);
+      groups.set(label.key, entry);
+    }
+  }
+  return [...groups.values()];
 }
 
 export function evidenceSourceLabel(source: EvidenceSource): string {
