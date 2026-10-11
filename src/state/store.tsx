@@ -81,6 +81,7 @@ import type {
   Reflection,
   Simulation,
   SimulationEvaluation,
+  TrainingContext,
   TrainingSession,
   User,
   UserSkillState,
@@ -146,6 +147,8 @@ interface StoreValue {
   nextSituation: UpcomingSituation | null;
   /** The full preparation pathway for every unresolved situation. */
   upcomingPlans: PreparationPlan[];
+  /** Where the user said they are today, or null. Day-scoped; resets daily. */
+  todayContext: TrainingContext | null;
   todayPlan: SessionPlan | null;
   /** Achievements unlocked during this session, for the one-time toast. */
   justUnlocked: Achievement[];
@@ -154,6 +157,8 @@ interface StoreValue {
   completeOnboarding(assessment: Assessment, statement: string): Promise<void>;
   recordEvidenceEvent(event: DomainEvent): Promise<void>;
   setFocus(skillId: Id): Promise<void>;
+  /** Declare where today's conversations will happen, or clear it. Day-scoped. */
+  setTodayContext(context: TrainingContext | null): Promise<void>;
   recordLessonRead(skillId: Id, lessonId: Id): Promise<void>;
   recordExercise(exercise: Exercise, performance: number): Promise<void>;
   saveSimulation(simulation: Simulation): Promise<SimulationEvaluation | null>;
@@ -236,6 +241,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const achievementsRef = useRef<Achievement[]>([]);
   const challengeAssignmentRef = useRef<Promise<ChallengeAttempt> | null>(null);
   const [focusOverride, setFocusOverride] = useState<Id | null>(null);
+  // Where the user says they are today. Narrows the recommender's context
+  // relevance to one declared room rather than every room they have ever
+  // chosen; cleared automatically when the day changes (see load()).
+  const [todayContext, setTodayContextState] = useState<TrainingContext | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -256,6 +265,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         loadedObservations,
         loadedAchievements,
         loadedFocusOverride,
+        loadedTodayContext,
         loadedMissions,
         loadedUpcoming,
       ] = await Promise.all([
@@ -274,6 +284,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         repo.all("observations"),
         repo.all("achievements"),
         repo.getDailyFocusOverride(todayIso(new Date(now))),
+        repo.getDailyContext(todayIso(new Date(now))),
         repo.all("missions"),
         repo.all("upcomingSituations"),
       ]);
@@ -294,6 +305,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setAchievements(loadedAchievements);
       achievementsRef.current = loadedAchievements;
       setFocusOverride(loadedFocusOverride);
+      setTodayContextState(loadedTodayContext);
       // Missions are the real-world lifecycle. Attempts written before the
       // lifecycle existed get their record derived here, once, so follow-ups
       // cover the whole history rather than only what happened after today.
@@ -368,8 +380,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       now,
       timezoneOffsetMinutes,
       upcomingSituations: upcoming,
+      // Only today's declared context narrows relevance; absent that, the
+      // recommender falls back to every context the user selected.
+      ...(todayContext ? { context: todayContext } : {}),
     }),
-    [states, goals, preference, events, now, timezoneOffsetMinutes, upcoming],
+    [states, goals, preference, events, now, timezoneOffsetMinutes, upcoming, todayContext],
   );
 
   const todayPlan = useMemo(() => {
@@ -629,6 +644,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const date = todayIso(new Date());
     await repo.saveDailyFocusOverride(skillId, date);
     setFocusOverride(skillId);
+  }, []);
+
+  const setTodayContext = useCallback<StoreValue["setTodayContext"]>(async (context) => {
+    const date = todayIso(new Date());
+    await repo.saveDailyContext(context, date);
+    setTodayContextState(context);
   }, []);
 
   const recordLessonRead = useCallback<StoreValue["recordLessonRead"]>(async (skillId, lessonId) => {
@@ -1147,12 +1168,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       upcoming,
       nextSituation,
       upcomingPlans,
+      todayContext,
       todayPlan,
       justUnlocked,
       dismissUnlocked: () => setJustUnlocked([]),
       completeOnboarding,
       recordEvidenceEvent,
       setFocus,
+      setTodayContext,
       recordLessonRead,
       recordExercise,
       saveSimulation,
@@ -1182,8 +1205,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ready, loadError, user, preference, states, goals, events, attempts, reflections, simulations, evaluations,
       sessions, insights, experiments, observations, achievements, reviews, independence, transfer, situational,
       situationMap, behaviourMap, bridge, missions, missionCheckIns, upcoming, nextSituation, upcomingPlans,
-      todayPlan, justUnlocked,
-      completeOnboarding, setFocus, recordLessonRead, recordExercise, saveSimulation, assignChallenge,
+      todayContext, todayPlan, justUnlocked,
+      completeOnboarding, setFocus, setTodayContext, recordLessonRead, recordExercise, saveSimulation, assignChallenge,
       completeChallenge, skipChallenge, swapChallenge, swapMissionContext,
       addUpcomingSituation, updateUpcomingSituation, resolveUpcomingSituation, removeUpcomingSituation,
       answerMissionFollowUp,

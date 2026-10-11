@@ -25,6 +25,7 @@ import type {
   SimulationEvaluation,
   SimulationScenario,
   Snapshot,
+  TrainingContext,
   TrainingSession,
   User,
   UserSkillState,
@@ -51,6 +52,7 @@ export const BENCHMARK_CONSENT_KEY = "benchmarkConsent";
 const DB_NAME = "rapport";
 const LEARNED_RETENTION_KEY = "learnedRetention.v1";
 const DAILY_FOCUS_KEY = "dailyFocus.v1";
+const DAILY_CONTEXT_KEY = "dailyContext.v1";
 const DELETION_TOMBSTONES_KEY = "deletionTombstones.v1";
 
 /** Write an out-of-line-keyed meta row (used by migration fixtures too). */
@@ -279,6 +281,28 @@ export async function getDailyFocusOverride(date: string): Promise<Id | null> {
 export async function saveDailyFocusOverride(skillId: Id, date: string): Promise<void> {
   const database = await db();
   await database.put("meta", { skillId, date }, DAILY_FOCUS_KEY);
+}
+
+/**
+ * Where the user says they are today. Day-scoped like the focus override: a
+ * declaration about today is not a claim about tomorrow, and carrying it over
+ * would silently narrow the recommender to a room the user has left.
+ */
+export async function getDailyContext(date: string): Promise<TrainingContext | null> {
+  const database = await db();
+  const stored = (await database.get("meta", DAILY_CONTEXT_KEY)) as
+    | { context?: TrainingContext; date?: string }
+    | undefined;
+  return stored?.date === date && stored.context ? stored.context : null;
+}
+
+export async function saveDailyContext(context: TrainingContext | null, date: string): Promise<void> {
+  const database = await db();
+  if (!context) {
+    await database.delete("meta", DAILY_CONTEXT_KEY);
+    return;
+  }
+  await database.put("meta", { context, date }, DAILY_CONTEXT_KEY);
 }
 
 /**
