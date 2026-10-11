@@ -3,10 +3,11 @@ import {
   assessVoiceQuality,
   attachConfidence,
   benchmarkVoicePipeline,
+  confidenceForVoice,
   degradeTranscript,
   fixtureTranscript,
 } from "@/domain/voice-confidence";
-import { analyseTurn } from "@/domain/voice";
+import { analyseTurn, feedbackFor, wordsFromTranscript } from "@/domain/voice";
 
 describe("input quality assessment", () => {
   it("rates a full clean transcript as high confidence with strong basis", () => {
@@ -19,7 +20,6 @@ describe("input quality assessment", () => {
     expect(pace!.basis[0]).toContain("usable speech");
     expect(pace!.basis.join(" ")).toMatch(/transcript coverage/);
   });
-
   it("drops to low confidence when coverage collapses", () => {
     // 30 words spread thin over a long turn: density near zero.
     const words = fixtureTranscript({ words: 20, wpm: 150 });
@@ -63,5 +63,37 @@ describe("degradation helper", () => {
     const degraded = degradeTranscript(clean, 0.3, 0.3);
     expect(degraded.length).toBeLessThan(clean.length);
     expect(degraded.some((w) => w.word === "???")).toBe(true);
+  });
+});
+
+describe("thin transcripts do not become advice", () => {
+  it("gives no suggestion from a transcript that covers little of the turn", () => {
+    // 12 words spread over 30 seconds: enough words to pass the old gate, but
+    // only ~19% coverage. The advice path must refuse to act on it.
+    const words = wordsFromTranscript("yeah I think so maybe we could do that on friday if you like", 30_000);
+    const feedback = feedbackFor([analyseTurn(words, 30_000)]);
+    expect(feedback.thin).toBe(true);
+    expect(feedback.suggestion).toBeNull();
+    // And it says why, rather than quietly withholding the suggestion.
+    expect(feedback.observations.join(" ")).toMatch(/accounted for by transcribed words|rough indication/i);
+  });
+
+  it("still advises when the transcript covers the turn", () => {
+    // 150 words over 60s is 150 wpm at full coverage — a normal, measurable turn.
+    const words = fixtureTranscript({ words: 150, wpm: 150 });
+    const feedback = feedbackFor([analyseTurn(words, 60_000)]);
+    expect(feedback.thin).toBe(false);
+    expect(feedback.observations.join(" ")).not.toMatch(/rough indication/i);
+  });
+
+  it("uses one coverage definition for grading and for advice", () => {
+    // The same turn must not be simultaneously "low confidence" for one caller
+    // and "fine to advise on" for the other.
+    const words = wordsFromTranscript("yeah I think so maybe we could do that on friday if you like", 30_000);
+    const quality = assessVoiceQuality(words, 30_000);
+    const feedback = feedbackFor([analyseTurn(words, 30_000)]);
+    expect(quality.coverage).toBeCloseTo(feedback.coverage, 2);
+    expect(confidenceForVoice(quality)).toBe("low");
+    expect(feedback.thin).toBe(true);
   });
 });

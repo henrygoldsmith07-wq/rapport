@@ -4,8 +4,8 @@ import type { VoiceTurnMetrics } from "./types";
 // Voice practice metrics.
 //
 // Hard constraint, enforced by the shape of this module: the only inputs are a
-// transcript, its word timings and pause lengths. No audio features — no pitch,
-// timbre, formants, energy — are extracted or stored anywhere. That is not an
+// transcript, its word timings and pause lengths. No audio features â€” no pitch,
+// timbre, formants, energy â€” are extracted or stored anywhere. That is not an
 // oversight to be optimised later; it is what makes it structurally impossible
 // for this code to infer accent, gender, age, health or emotional state from a
 // user's voice.
@@ -30,6 +30,30 @@ export const LONG_PAUSE_MS = 1500;
 
 /** Conversational English sits around here; outside it, pace is worth mentioning. */
 export const COMFORTABLE_WPM = { min: 120, max: 175, ideal: 150 };
+
+/**
+ * How much of the turn the transcript actually accounts for, 0-1: words
+ * produced against the words a normal speaking rate would produce in the same
+ * span, further reduced by the share of the turn that carries word-level
+ * timing at all (a long mid-turn dropout is missing transcript, not a pause).
+ *
+ * This is the single definition of "is there enough here to measure?", and it
+ * lives in the measurement module so the advice below and the confidence
+ * grading in voice-confidence.ts use the same number rather than each keeping
+ * a copy. A precise pace figure computed from a transcript that only caught a
+ * fraction of the turn is a fabricated number, and stopping one from being
+ * shown is the entire point of the confidence layer.
+ *
+ * `usableSpeechMs` defaults to the whole turn, which is the honest assumption
+ * when the caller has no word-level timing to compare against.
+ */
+export function transcriptCoverage(wordCount: number, durationMs: number, usableSpeechMs = durationMs): number {
+  if (durationMs <= 0 || wordCount <= 0) return 0;
+  const expectedWords = Math.max(1, Math.round((durationMs / 60_000) * COMFORTABLE_WPM.ideal));
+  const density = Math.min(1, wordCount / expectedWords);
+  const spanned = Math.max(0, Math.min(1, usableSpeechMs / durationMs));
+  return Math.max(0, Math.min(1, density * spanned));
+}
 
 export function analyseTurn(words: TranscriptWord[], durationMs?: number): VoiceTurnMetrics {
   if (words.length === 0) {
@@ -95,26 +119,50 @@ export interface VoiceFeedback {
   observations: string[];
   /** At most one thing to change next time. */
   suggestion: string | null;
+  /**
+   * How much of the spoken turn the transcript accounted for, 0-1. Below the
+   * usable floor the numbers above are estimates from a partial transcript, and
+   * the UI says so rather than presenting them as measurements.
+   */
+  coverage: number;
+  /** True when coverage is too low for the figures to be worth acting on. */
+  thin: boolean;
 }
+
+/** Below this share of the turn, a pace figure is an artefact of what was caught. */
+const USABLE_COVERAGE = 0.5;
 
 /**
  * Turn metrics into advice. Ranked so only the most useful item is surfaced:
  * being told four things about your voice at once changes none of them.
+ *
+ * Advice is only given when the transcript covers enough of the turn to support
+ * it. A suggestion to slow down, derived from a pace figure the transcript
+ * cannot actually support, is worse than no suggestion: it asks the user to
+ * change something on the strength of a measurement error.
  */
 export function feedbackFor(metrics: VoiceTurnMetrics[]): VoiceFeedback {
   const usable = metrics.filter((item) => item.wordCount >= 8);
   if (usable.length === 0) {
-    return { observations: ["Not enough speech yet to say anything useful."], suggestion: null };
+    return {
+      observations: ["Not enough speech yet to say anything useful."],
+      suggestion: null,
+      coverage: 0,
+      thin: true,
+    };
   }
 
   const totalWords = usable.reduce((sum, item) => sum + item.wordCount, 0);
-  const totalMinutes = usable.reduce((sum, item) => sum + item.durationMs, 0) / 60_000;
+  const totalDuration = usable.reduce((sum, item) => sum + item.durationMs, 0);
+  const totalMinutes = totalDuration / 60_000;
   const wpm = Math.round(totalWords / Math.max(totalMinutes, 0.01));
   const fillers = usable.reduce((sum, item) => sum + item.fillerCount, 0);
   const fillersPer100 = (fillers / totalWords) * 100;
   const longPauses = usable.reduce((sum, item) => sum + item.longPauseCount, 0);
   const averageWords = Math.round(totalWords / usable.length);
   const share = usable[0]?.turnShare;
+  const coverage = transcriptCoverage(totalWords, totalDuration);
+  const thin = coverage < USABLE_COVERAGE;
 
   const observations = [
     `Around ${wpm} words per minute across ${usable.length} turn${usable.length === 1 ? "" : "s"}.`,
@@ -123,12 +171,23 @@ export function feedbackFor(metrics: VoiceTurnMetrics[]): VoiceFeedback {
   ];
   if (share !== undefined) observations.push(`You spoke for about ${Math.round(share * 100)}% of the exchange.`);
 
+  // A thin transcript still has a word count and a duration, but the pace they
+  // imply may be measuring the recogniser rather than the speaker. Say so
+  // without asserting which â€” a slow deliberate speaker and a dropped
+  // transcript look identical from here â€” and do not turn it into advice.
+  if (thin) {
+    observations.push(
+      `Only about ${Math.round(coverage * 100)}% of this turn's length is accounted for by transcribed words, so the pace figure above may reflect what the recogniser caught rather than how you actually spoke. Treat it as a rough indication.`,
+    );
+    return { observations, suggestion: null, coverage, thin: true };
+  }
+
   // One suggestion, chosen by which measure is furthest outside a comfortable range.
   const candidates: { severity: number; text: string }[] = [];
   if (wpm > COMFORTABLE_WPM.max) {
     candidates.push({
       severity: (wpm - COMFORTABLE_WPM.max) / 50,
-      text: `You are running fast at ${wpm} wpm. Pick the one sentence carrying your point and slow down for that — not the whole turn.`,
+      text: `You are running fast at ${wpm} wpm. Pick the one sentence carrying your point and slow down for that â€” not the whole turn.`,
     });
   }
   if (wpm < COMFORTABLE_WPM.min) {
@@ -140,7 +199,7 @@ export function feedbackFor(metrics: VoiceTurnMetrics[]): VoiceFeedback {
   if (fillersPer100 > 6) {
     candidates.push({
       severity: (fillersPer100 - 6) / 6,
-      text: `Fillers are running at ${fillersPer100.toFixed(1)} per 100 words. The replacement is a pause, not a faster start — try stopping instead of saying "um".`,
+      text: `Fillers are running at ${fillersPer100.toFixed(1)} per 100 words. The replacement is a pause, not a faster start â€” try stopping instead of saying "um".`,
     });
   }
   if (averageWords > 90) {
@@ -157,11 +216,16 @@ export function feedbackFor(metrics: VoiceTurnMetrics[]): VoiceFeedback {
   }
 
   const best = candidates.sort((a, b) => b.severity - a.severity)[0];
-  return { observations, suggestion: best?.text ?? "Pace, fillers and reply length are all in a comfortable range." };
+  return {
+    observations,
+    suggestion: best?.text ?? "Pace, fillers and reply length are all in a comfortable range.",
+    coverage,
+    thin: false,
+  };
 }
 
 /**
- * How the conversation changed as it went, in one or two plain sentences —
+ * How the conversation changed as it went, in one or two plain sentences â€”
  * "Your answers became shorter and more direct." rather than a dashboard of
  * speech statistics. Deliberately says nothing about personality, emotion,
  * accent or quality; only about mechanics the user can change.
@@ -211,7 +275,7 @@ export function withTurnShare(userMetrics: VoiceTurnMetrics[], characterWordCoun
 /**
  * Browser speech recognition gives words without timings in some engines. This
  * synthesises plausible timings from the turn duration so the pace figure is
- * still available, and marks nothing else — pauses are reported as unknown
+ * still available, and marks nothing else â€” pauses are reported as unknown
  * rather than invented.
  */
 export function wordsFromTranscript(text: string, durationMs: number): TranscriptWord[] {
