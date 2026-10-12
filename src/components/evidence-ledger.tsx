@@ -8,6 +8,31 @@ import { Badge, Card, EmptyState } from "@/components/ui";
 
 const SOURCES: EvidenceSource[] = ["simulator", "self-reported-mission", "human-rated", "validated-transfer"];
 
+/**
+ * The ledger's confidence grade in the user's terms. "Insufficient evidence" is
+ * deliberately not softened: it is the honest answer when nothing measurable
+ * has happened yet, and dressing it up would be the one thing this whole screen
+ * exists to avoid.
+ */
+function confidenceWord(level: BehaviourEvidenceProfile["confidenceLevel"]): string {
+  switch (level) {
+    case "high":
+      return "Well supported";
+    case "moderate":
+      return "Some support";
+    case "low":
+      return "Thin evidence";
+    default:
+      return "Not enough yet";
+  }
+}
+
+function confidenceTone(level: BehaviourEvidenceProfile["confidenceLevel"]): "accent" | "neutral" | "warn" {
+  if (level === "high") return "accent";
+  if (level === "moderate") return "neutral";
+  return "warn";
+}
+
 export function EvidenceLedger({ profiles, title = "Evidence by behaviour", compact = false }: { profiles: BehaviourEvidenceProfile[]; title?: string; compact?: boolean }) {
   const observed = profiles
     .filter((profile) => profile.amountOfEvidence > 0 || profile.sources["validated-transfer"].count > 0)
@@ -43,12 +68,32 @@ export function EvidenceLedger({ profiles, title = "Evidence by behaviour", comp
                   </div>
                 ))}
               </div>
-              <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs" style={{ color: "var(--text-muted)" }}>
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs" style={{ color: "var(--text-muted)" }}>
                 <span>{profile.scenarioDiversity || "No"} simulator situations</span>
                 <span>{profile.assistance ? `${profile.assistance} assistance` : "No simulator assistance record"}</span>
-                <span>{Math.round(profile.confidence * 100)}% sample confidence</span>
+                <span className="flex items-center gap-1.5">
+                  <Badge tone={confidenceTone(profile.confidenceLevel)}>{confidenceWord(profile.confidenceLevel)}</Badge>
+                  <span>{Math.round(profile.confidence * 100)}% sample confidence</span>
+                </span>
                 {profile.retention !== null ? <span>{Math.round(profile.retention * 100)}% estimated retention</span> : null}
               </div>
+              {/* The reasons are why the grade exists: a number alone invites the
+                  reader to treat "62%" as a fact rather than as a statement
+                  about how much has been measured. */}
+              {profile.confidenceReasons.length > 0 ? (
+                <details className="mt-2">
+                  <summary className="cursor-pointer text-xs" style={{ color: "var(--text-faint)" }}>
+                    Why this confidence
+                  </summary>
+                  <ul className="mt-1.5 space-y-1">
+                    {profile.confidenceReasons.map((reason) => (
+                      <li key={reason} className="text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
+                        {reason}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
             </div>
           ))}
         </div>

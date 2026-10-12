@@ -216,6 +216,41 @@ test.describe("core training loop", () => {
     await expect(page.getByText(/These channels stay separate/)).toBeVisible();
   });
 
+  test("the ledger shows a graded confidence with its reasons, not just a number", async ({ page }) => {
+    await completeOnboarding(page);
+
+    // Produce one measured conversation, so the ledger has something to grade.
+    await page.getByRole("link", { name: "Practise" }).first().click();
+    await page.getByRole("button", { name: "Start" }).first().click();
+    const reply = page.getByLabel("Your reply");
+    await expect(reply).toBeVisible();
+    for (const line of [
+      "How has your week been?",
+      "What made you decide to do that?",
+      "That sounds like hard work. I had something similar last month.",
+    ]) {
+      await reply.fill(line);
+      await page.getByRole("button", { name: "Send" }).click();
+      await expect(page.locator('[role="log"]').getByText(line)).toBeVisible();
+    }
+    await page.getByRole("button", { name: /End & get feedback/ }).click();
+    await expect(page.getByRole("heading", { name: "What worked" })).toBeVisible();
+
+    await page.goto("/evidence");
+    await page
+      .getByRole("group", { name: "Evidence sections" })
+      .getByRole("button", { name: "Ledger" })
+      .click();
+
+    // A graded word plus the percentage, and the reasoning available on demand.
+    await expect(
+      page.locator("text=/Well supported|Some support|Thin evidence|Not enough yet/").first(),
+    ).toBeVisible();
+    await expect(page.getByText(/% sample confidence/).first()).toBeVisible();
+    await page.getByText("Why this confidence").first().click();
+    await expect(page.locator("text=/observations|observation|evidence|transcript|rater/i").first()).toBeVisible();
+  });
+
   test("the coach teaches a principle rather than handing over a line", async ({ page }) => {
     await completeOnboarding(page);
 
