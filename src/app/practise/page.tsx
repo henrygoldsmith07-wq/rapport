@@ -15,6 +15,7 @@ import { getSkill } from "@/domain/skills";
 import type { SimulationScenario } from "@/domain/types";
 import { Badge, Button, Card, EmptyState, Field, PageHeader, TextArea, TextInput } from "@/components/ui";
 import { TrainingPlan } from "@/components/training-plan";
+import { ScenarioEnrichment } from "@/components/scenario-enrichment";
 import { useStore } from "@/state/store";
 import * as repo from "@/data/repository";
 
@@ -93,6 +94,18 @@ export default function PractisePage() {
     ]);
     setBuiltScenario(result.scenario);
     setInterpretation(result.interpretation);
+  };
+
+  // Enrichment rewrites the same scenario id, so the saved copy the simulation
+  // page loads is the personalised one. The deterministic version it replaced
+  // had the template's characters in it, which is the thing being fixed.
+  const enrichScenario = async (next: SimulationScenario) => {
+    await repo.put("scenarios", next);
+    setSavedScenarios((current) => [
+      next,
+      ...current.filter((scenario) => scenario.id !== next.id),
+    ]);
+    setBuiltScenario(next);
   };
 
   const removeSavedScenario = async (scenarioId: string) => {
@@ -211,6 +224,12 @@ export default function PractisePage() {
                 Give me a real-world version
               </Button>
             </div>
+
+            {/* The builder has already decided the skills, the difficulty and
+                the criteria. This is the one part it cannot write: the people. */}
+            {builtScenario.authoredBy === "user" ? (
+              <ScenarioEnrichment scenario={builtScenario} onEnriched={enrichScenario} />
+            ) : null}
           </div>
         ) : null}
         {refusal ? (

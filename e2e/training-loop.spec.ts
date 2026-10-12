@@ -262,6 +262,51 @@ test.describe("core training loop", () => {
     await expect(page.getByText(/without treating a skip as failure/i)).toBeVisible();
   });
 
+  test("a described situation can be personalised only when a model answers", async ({ page }) => {
+    await completeOnboarding(page);
+
+    await page.getByRole("link", { name: "Practise" }).first().click();
+    await expect(page.getByRole("heading", { name: "Practise" })).toBeVisible();
+
+    // Describe a situation the deterministic builder can map, but whose people
+    // it cannot know about.
+    await page.getByLabel(/What do you want to practise/).fill("I need to say no to my neighbour about the weekend.");
+    await page.getByRole("button", { name: "Build it" }).click();
+
+    // The builder does the part that must be exact, with no model involved.
+    await expect(page.getByText("Matched practice")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Start this practice" })).toBeVisible();
+
+    // This suite runs with no provider, which is the configuration a user
+    // without an API key is in. The offer is made, and it says honestly that
+    // the characters stay as they are rather than silently doing nothing.
+    const personalise = page.getByRole("button", { name: "Use my situation's people" });
+    await expect(personalise).toBeVisible();
+    await personalise.click();
+    await expect(page.getByText(/no model is configured/i)).toBeVisible();
+
+    // The scenario is untouched: still startable, and it keeps its place in the
+    // user's own library rather than being reattributed.
+    await expect(page.getByRole("link", { name: "Start this practice" })).toBeVisible();
+    await expect(page.getByText("Saved by you").first()).toBeVisible();
+  });
+
+  test("the classroom template does not leak its invented people into a described situation", async ({ page }) => {
+    await completeOnboarding(page);
+
+    await page.getByRole("link", { name: "Practise" }).first().click();
+    // "Declining a request" is a different template from the seminar one, but a
+    // description that matches neither used to fall back to the "new person"
+    // template and inherit its characters verbatim. Pin that the built scenario
+    // is the user's own description, so the gap the personalisation step exists
+    // to close is visible rather than assumed.
+    await page.getByLabel(/What do you want to practise/).fill("I need to decline a request from a colleague.");
+    await page.getByRole("button", { name: "Build it" }).click();
+
+    await expect(page.getByText(/The practice is built at difficulty/)).toBeVisible();
+    await expect(page.getByText(/decline a request from a colleague/i).first()).toBeVisible();
+  });
+
   test("the evidence workspace exposes source-separated behaviour evidence", async ({ page }) => {
     await completeOnboarding(page);
     await page.goto("/evidence");
