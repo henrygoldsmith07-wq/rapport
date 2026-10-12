@@ -193,6 +193,26 @@ test.describe("AI provider failures", () => {
       await page.unrouteAll({ behavior: "ignoreErrors" });
     }
   });
+
+  test("a 200 envelope without feedback still explains the principle", async ({ page }) => {
+    // Regression for a blank-coach gap: a valid 200 JSON envelope that carries
+    // neither `data` nor `refused` left the explanation null and rendered
+    // nothing at all under "In your situation". The page must still surface the
+    // deterministic fallback rather than going silent.
+    await page.route("**/api/ai", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ source: "fallback", note: "boundary-reject" }) }),
+    );
+    await createUser(page);
+    try {
+      await page.goto("/coach");
+      await page.getByLabel(/What is happening/i).fill("I freeze up in group conversations.");
+      await page.getByRole("button", { name: /ask/i }).click();
+      await expect(page.getByText(/built-in|deterministic|did not return feedback/i).first()).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByText(/What is probably going on/i)).toBeVisible();
+    } finally {
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    }
+  });
 });
 
 test.describe("accessibility", () => {
