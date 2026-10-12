@@ -12,6 +12,7 @@ import { DURABILITY_GAP_DAYS } from "@/domain/independence";
 import { overFormulaicTrend } from "@/domain/transfer";
 import { Badge, Button, Card, EmptyState, Evidence, Hedged, Meter, PageHeader, Skeleton } from "@/components/ui";
 import { EvidenceLedger } from "@/components/evidence-ledger";
+import { InsightExplanation } from "@/components/insight-explanation";
 import { IndependenceSummary, TrainedSetPanel } from "@/components/independence-summary";
 import { useStore } from "@/state/store";
 import { useNow } from "@/state/clock";
@@ -177,6 +178,7 @@ export default function ProgressPage() {
                   <span className="font-medium">Suggested: </span>
                   {insight.recommendedAction}
                 </p>
+                <InsightExplanation insight={insight} />
               </Card>
             ))
           )}
