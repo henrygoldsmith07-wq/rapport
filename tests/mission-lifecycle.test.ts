@@ -255,6 +255,59 @@ describe("independence correctness — a completed mission is not unprompted beh
 });
 
 describe("no opportunity is silence, not failure", () => {
+  it("never counts a 'no opportunity' report as a real-world landing", () => {
+    // The regression this guards: realWorldLandingCount excluded only the
+    // literal outcome "no", so "no-opportunity" and "wrong-situation" counted
+    // as landings whenever a difficulty was recorded. A user reporting the
+    // moment never came up was told their skills were landing outside the app
+    // and advanced to the "Applying" stage. The mastery path already excluded
+    // both (store.tsx); the landing count did not.
+    const noOpportunity = attempt({
+      id: "att-none",
+      completedAt: NOW,
+      outcome: "no-opportunity",
+      perceivedDifficulty: 2,
+    });
+    const wrongSituation = attempt({
+      id: "att-wrong",
+      completedAt: NOW,
+      outcome: "wrong-situation",
+      perceivedDifficulty: 2,
+    });
+    const declined = attempt({
+      id: "att-no",
+      completedAt: NOW,
+      outcome: "no",
+      perceivedDifficulty: 2,
+    });
+
+    expect(realWorldLandingCount([noOpportunity], [])).toBe(0);
+    expect(realWorldLandingCount([wrongSituation], [])).toBe(0);
+    expect(realWorldLandingCount([declined], [])).toBe(0);
+    // The genuine outcomes still count, so the fix does not overcorrect.
+    expect(realWorldLandingCount([attempt({ completedAt: NOW, outcome: "yes", perceivedDifficulty: 2 })], [])).toBe(1);
+    expect(realWorldLandingCount([attempt({ completedAt: NOW, outcome: "partly", perceivedDifficulty: 3 })], [])).toBe(1);
+    // ...and a genuine outcome rated as hard still does not.
+    expect(realWorldLandingCount([attempt({ completedAt: NOW, outcome: "yes", perceivedDifficulty: 4 })], [])).toBe(0);
+  });
+
+  it("does not advance a user to Applying on a 'no opportunity' report alone", () => {
+    const silent = attempt({
+      completedAt: NOW,
+      outcome: "no-opportunity",
+      perceivedDifficulty: 2,
+    });
+    const result = assessIndependence({
+      states: [readyState("conv.follow-up")],
+      validatedTransfers: 0,
+      realWorldLandings: realWorldLandingCount([silent], []),
+      unpromptedMissions: 0,
+      now: NOW,
+    });
+    expect(result.stage).not.toBe(3);
+    expect(result.summary).not.toContain("landing outside the app");
+  });
+
   it("records the situation not arising without moving any evidence", () => {
     const a = attempt();
     const landed = logLadder(newMission(a, a.assignedAt), { ...landedLadder }, NOW);

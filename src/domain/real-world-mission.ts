@@ -473,6 +473,26 @@ export interface MissionEvidenceCounts {
 const LANDING_MAX_DIFFICULTY = 3;
 
 /**
+ * Did a real-world attempt produce a landing, judged from the attempt record?
+ *
+ * The outcome must be an explicit yes or partly. "No opportunity" and "wrong
+ * situation" are answers about the world, not about the person: the user is
+ * reporting that the moment never came up, or that a different skill was
+ * needed. Counting those as success is how a landing count becomes a number
+ * that only goes up — and it would tell someone their skills are landing
+ * outside the app on the strength of a report that they never got to use them.
+ *
+ * The mastery path already excludes these two outcomes (store.tsx); this keeps
+ * the landing count consistent with it.
+ */
+export function attemptLanded(attempt: ChallengeAttempt): boolean {
+  if (attempt.completedAt === undefined) return false;
+  if (attempt.outcome !== "yes" && attempt.outcome !== "partly") return false;
+  if (typeof attempt.perceivedDifficulty !== "number") return false;
+  return attempt.perceivedDifficulty <= LANDING_MAX_DIFFICULTY;
+}
+
+/**
  * Did a prepared situation produce a real-world landing?
  *
  * A situation the user prepared for is a real conversation like any other, so it
@@ -514,12 +534,7 @@ export function realWorldLandingCount(
   for (const attempt of attempts) {
     const mission = byAttempt.get(attempt.id);
     const tierLanded = mission ? tierAtLeast(missionEvidenceTier(mission), "landing") : false;
-    const outcomeLanded =
-      attempt.completedAt !== undefined &&
-      attempt.outcome !== undefined &&
-      attempt.outcome !== "no" &&
-      typeof attempt.perceivedDifficulty === "number" &&
-      attempt.perceivedDifficulty <= LANDING_MAX_DIFFICULTY;
+    const outcomeLanded = attemptLanded(attempt);
     if (tierLanded || outcomeLanded) count += 1;
   }
   return count + situations.filter(situationLanded).length;
