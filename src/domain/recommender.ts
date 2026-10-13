@@ -279,14 +279,16 @@ export function recommend(
     let score = factors.reduce((sum, factor) => sum + weights[factor.key] * factor.value, 0);
 
     // A fresh user correction is respected: if they just told us they are fine
-    // at this, stop putting it top of the list for a while.
-    if (correctionIsFresh(state, now) && state.mastery > 0.6) score *= 0.5;
+    // at this, stop putting it top of the list for a while. Computed once so the
+    // score and the sentence explaining it cannot disagree.
+    const corrected = correctionIsFresh(state, now) && state.mastery > 0.6;
+    if (corrected) score *= 0.5;
 
     return {
       skillId: skill.id,
       score,
       factors: factors.map((factor) => ({ ...factor, weight: weights[factor.key] })),
-      reason: explain(factors, skill.name),
+      reason: explain(factors, weights, skill.name, corrected),
       suggested: suggestStep(state, schedule.suggestedMode),
     };
   });
@@ -305,15 +307,38 @@ function suggestStep(state: UserSkillState, mode: "practise" | "apply" | "revisi
  * One sentence, built from the two strongest positive factors and any active
  * brake. Users see this under every recommendation; it is the difference
  * between a training plan and an oracle.
+ *
+ * `weights` is the table the score was actually computed with, not the module
+ * default: under a weights override (the ablation benchmark) those differ, and
+ * naming a factor that contributed nothing would make the sentence a fiction.
  */
-function explain(factors: FactorValue[], skillName: string): string {
+function explain(
+  factors: FactorValue[],
+  weights: Record<RecommendationFactor, number>,
+  skillName: string,
+  corrected: boolean,
+): string {
   const ranked = [...factors]
-    .filter((factor) => WEIGHTS[factor.key] > 0 && factor.value > 0.35)
-    .sort((a, b) => WEIGHTS[b.key] * b.value - WEIGHTS[a.key] * a.value);
+    .filter((factor) => weights[factor.key] > 0 && factor.value > 0.35)
+    .sort((a, b) => weights[b.key] * b.value - weights[a.key] * a.value);
   const top = ranked.slice(0, 2).map((factor) => factor.note.toLowerCase());
-  if (top.length === 0) return `${skillName} keeps your training varied.`;
-  if (top.length === 1) return `${skillName}: ${top[0]}.`;
-  return `${skillName}: ${top[0]}, and ${top[1]}.`;
+
+  // The brakes are stated, not hidden. A skill held back because the user just
+  // corrected it, or because it has been drilled all week, is not "chosen on
+  // its merits" — and the docstring above promises the brake is reported.
+  const brakes: string[] = [];
+  if (corrected) brakes.push("you marked this as one you are fine at");
+  if (weights.fatigue < 0 && (factors.find((factor) => factor.key === "fatigue")?.value ?? 0) > 0) {
+    brakes.push("it has had a lot of your focus this week");
+  }
+
+  const positive =
+    top.length === 0
+      ? `${skillName} keeps your training varied`
+      : top.length === 1
+        ? `${skillName}: ${top[0]}`
+        : `${skillName}: ${top[0]}, and ${top[1]}`;
+  return brakes.length > 0 ? `${positive} — held back because ${brakes.join(" and ")}.` : `${positive}.`;
 }
 
 function avg(values: number[]): number {
