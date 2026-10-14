@@ -1,5 +1,5 @@
 import { behaviourForSkill } from "./behaviours";
-import { buildTransferRecords } from "./transfer";
+import { buildTransferRecords, trainedVersusUntrained } from "./transfer";
 import type {
   ChallengeAttempt,
   Id,
@@ -51,6 +51,12 @@ export interface TransferEvidence {
   validatedLoops: number;
   /** Mean baseline-to-unseen movement where both ends exist. */
   meanGain: number | null;
+  /**
+   * Whether the trained behaviour moved more than the ones the loop never aimed
+   * at. Null when there is not enough material to judge — the check must be
+   * allowed to say nothing rather than say something flattering.
+   */
+  specific: boolean | null;
   /** One line stating what this evidence can and cannot support. */
   note: string;
 }
@@ -77,11 +83,17 @@ export function transferEvidence(input: TransferEvidenceInput): TransferEvidence
   const noHumanValidation = new Set<string>();
   let closedLoops = 0;
   const gains: number[] = [];
+  // Specificity, per trained behaviour. Aggregated conservatively: a single
+  // "everything moved together" verdict taints the claim, because the failure
+  // mode it catches is exactly the one that flatters the app — feeling more at
+  // ease with the simulator, or with being observed, rather than having
+  // trained anything.
+  const specificity: boolean[] = [];
 
   for (const skillId of input.trainedSkillIds) {
     const behaviour = behaviourForSkill(skillId);
     if (!behaviour) continue;
-    const records = buildTransferRecords({
+    const loopInput = {
       skillId,
       behaviour,
       evaluations: input.evaluations,
@@ -89,14 +101,21 @@ export function transferEvidence(input: TransferEvidenceInput): TransferEvidence
       attempts: input.attempts,
       reflections: input.reflections,
       humanValidatedBehaviours: noHumanValidation,
-    });
+    };
+    const records = buildTransferRecords(loopInput);
     for (const record of records) {
       if (record.phase === "analysis" && record.gain !== null) {
         closedLoops += 1;
         gains.push(record.gain);
       }
     }
+    const report = trainedVersusUntrained(loopInput);
+    if (report.specific !== null) specificity.push(report.specific);
   }
+
+  const specific = specificity.length === 0
+    ? null
+    : specificity.every((value) => value);
 
   const meanGain = gains.length
     ? Number((gains.reduce((sum, gain) => sum + gain, 0) / gains.length).toFixed(3))
@@ -128,5 +147,16 @@ export function transferEvidence(input: TransferEvidenceInput): TransferEvidence
       "). Transfer is not demonstrated on this evidence.";
   }
 
-  return { landings, closedLoops, validatedLoops: 0, meanGain, note };
+  // The specificity caveat rides along with a positive gain, because a gain
+  // where everything moved together is the one number on this screen that could
+  // flatter the product without being true.
+  if (specific === false && closedLoops > 0 && meanGain !== null && meanGain >= MEANINGFUL_GAIN) {
+    note +=
+      " Behaviours the loop never aimed at moved by a similar amount, so this may be growing comfort with practice rather than the skill itself. Treat it as suggestive until the trained behaviour moves further than the rest.";
+  } else if (specific === true && closedLoops > 0) {
+    note +=
+      " The trained behaviour moved more than ones the loop never aimed at, which is what separates a trained change from general ease.";
+  }
+
+  return { landings, closedLoops, validatedLoops: 0, meanGain, specific, note };
 }
