@@ -37,6 +37,9 @@ const SCENARIO_A: SimulationScenario = {
 };
 
 const SCENARIO_B: SimulationScenario = { ...SCENARIO_A, id: "sc.b", title: "Coffee queue" };
+// A third scenario the loop has never seen, so a later conversation on it tests
+// persistence rather than memory of the earlier ones.
+const SCENARIO_C: SimulationScenario = { ...SCENARIO_A, id: "sc.c", title: "Standup" };
 
 function multiEvaluation(
   id: Id,
@@ -79,7 +82,12 @@ function simulation(id: Id, scenarioId: Id): Simulation {
     id,
     userId: "u",
     scenarioId,
-    scenario: scenarioId === "sc.a" ? SCENARIO_A : SCENARIO_B,
+    scenario:
+      scenarioId === "sc.a"
+        ? SCENARIO_A
+        : scenarioId === "sc.b"
+          ? SCENARIO_B
+          : SCENARIO_C,
     mode: "text",
     startedAt: NOW,
     deliveredDifficulty: 3,
@@ -216,5 +224,57 @@ describe("transfer evidence reports specificity, not just movement", () => {
 
     expect(result.note).toContain("little movement");
     expect(result.note).not.toContain("growing comfort");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Persistence: the second question the loop asks, after "did it move?".
+//
+// A gain measured once, in one later conversation, is session warmth as likely
+// as learning. `delayedTransferCheck` answers this by looking for a still later
+// conversation on a scenario that is unseen a third time, at least
+// DELAYED_CHECK_DAYS after the first. It was unit-tested and never called.
+// ---------------------------------------------------------------------------
+
+describe("transfer evidence reports whether a gain persisted", () => {
+  it("says nothing about persistence when no later conversation exists yet", () => {
+    // The question must be left open, not answered optimistically. Most users
+    // will be here, which is why null has to be honest rather than a "yes".
+    const result = transferEvidence(
+      closedLoop({
+        trainedBefore: 0.4,
+        trainedAfter: 0.7,
+        listeningBefore: 0.5,
+        listeningAfter: 0.5,
+      }),
+    );
+
+    expect(result.persisted).toBeNull();
+    expect(result.note).not.toContain("did not hold");
+  });
+
+  it("reports a gain that regressed to baseline as not having held", () => {
+    // The same loop, plus a third conversation well past the 14-day delay on a
+    // scenario neither earlier one used, where the behaviour is back at its
+    // baseline. The note must say the gain did not survive time passing, and it
+    // must say so even though a loop did close.
+    const input = closedLoop({
+      trainedBefore: 0.4,
+      trainedAfter: 0.7,
+      listeningBefore: 0.5,
+      listeningAfter: 0.5,
+    });
+    input.simulations.push(simulation("sim-c", "sc.c"));
+    input.evaluations.push(
+      multiEvaluation("e3", "sim-c", "2026-09-20T10:00:00.000Z", {
+        followUpQuality: 0.41,
+        listening: 0.5,
+      }),
+    );
+
+    const result = transferEvidence(input);
+    expect(result.closedLoops).toBe(1);
+    expect(result.persisted).toBe(false);
+    expect(result.note).toContain("did not hold once time passed");
   });
 });

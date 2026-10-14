@@ -1,5 +1,5 @@
 import { behaviourForSkill } from "./behaviours";
-import { buildTransferRecords, trainedVersusUntrained } from "./transfer";
+import { buildTransferRecords, delayedTransferCheck, trainedVersusUntrained } from "./transfer";
 import type {
   ChallengeAttempt,
   Id,
@@ -57,6 +57,13 @@ export interface TransferEvidence {
    * allowed to say nothing rather than say something flattering.
    */
   specific: boolean | null;
+  /**
+   * Whether a later conversation, at least `DELAYED_CHECK_DAYS` after the
+   * unseen practice, still showed the gain over baseline. Null when no such
+   * conversation exists yet — the question is genuinely open, not answered
+   * optimistically.
+   */
+  persisted: boolean | null;
   /** One line stating what this evidence can and cannot support. */
   note: string;
 }
@@ -89,6 +96,11 @@ export function transferEvidence(input: TransferEvidenceInput): TransferEvidence
   // ease with the simulator, or with being observed, rather than having
   // trained anything.
   const specificity: boolean[] = [];
+  // Persistence, per trained behaviour: did the gain still show up in a later
+  // conversation on yet another scenario? Aggregated conservatively for the
+  // same reason as specificity — a single behaviour that regressed to baseline
+  // means the gain has not been shown to be durable.
+  const persistence: boolean[] = [];
 
   for (const skillId of input.trainedSkillIds) {
     const behaviour = behaviourForSkill(skillId);
@@ -108,6 +120,11 @@ export function transferEvidence(input: TransferEvidenceInput): TransferEvidence
         closedLoops += 1;
         gains.push(record.gain);
       }
+      const check = delayedTransferCheck(
+        { evaluations: input.evaluations, simulations: input.simulations },
+        record,
+      );
+      if (check.persisted !== null) persistence.push(check.persisted);
     }
     const report = trainedVersusUntrained(loopInput);
     if (report.specific !== null) specificity.push(report.specific);
@@ -116,6 +133,10 @@ export function transferEvidence(input: TransferEvidenceInput): TransferEvidence
   const specific = specificity.length === 0
     ? null
     : specificity.every((value) => value);
+
+  const persisted = persistence.length === 0
+    ? null
+    : persistence.every((value) => value);
 
   const meanGain = gains.length
     ? Number((gains.reduce((sum, gain) => sum + gain, 0) / gains.length).toFixed(3))
@@ -158,5 +179,13 @@ export function transferEvidence(input: TransferEvidenceInput): TransferEvidence
       " The trained behaviour moved more than ones the loop never aimed at, which is what separates a trained change from general ease.";
   }
 
-  return { landings, closedLoops, validatedLoops: 0, meanGain, specific, note };
+  // Persistence is the last question, and the one most often skipped: the gain
+  // showed up in one later conversation. Did it stay up once that conversation
+  // was over and a different one began?
+  if (persisted === false) {
+    note +=
+      " A later conversation fell back to about baseline, so what was seen did not hold once time passed.";
+  }
+
+  return { landings, closedLoops, validatedLoops: 0, meanGain, specific, persisted, note };
 }
