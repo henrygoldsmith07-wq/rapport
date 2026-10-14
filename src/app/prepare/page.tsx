@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ArrowRight, CalendarClock, Check, Plus, Trash2 } from "lucide-react";
 import { useStore } from "@/state/store";
-import type { TrainingContext } from "@/domain/types";
+import { TRAINING_CONTEXT_LABELS } from "@/domain/types";
 import type { PreparationPlan, UpcomingSituation } from "@/domain/preparation";
 import { Badge, Button, Card, EmptyState, PageHeader, TextInput } from "@/components/ui";
 
@@ -27,14 +27,7 @@ const URGENCY_COPY: Record<PreparationPlan["urgency"], { label: string; tone: "a
   comfortable: { label: "Plenty of time", tone: "accent" },
 };
 
-const CONTEXT_LABEL: Record<TrainingContext, string> = {
-  work: "Work",
-  study: "Study",
-  social: "Social",
-  family: "Family",
-  strangers: "New people",
-  online: "Online",
-};
+const CONTEXT_LABEL = TRAINING_CONTEXT_LABELS;
 
 const OUTCOME_OPTIONS: { value: "yes" | "partly" | "no" | "not-needed"; label: string }[] = [
   { value: "yes", label: "I did it" },

@@ -10,6 +10,7 @@ import { sessionMinutesFor } from "@/domain/assessment";
 import { cryptoAvailable, passphraseStrength } from "@/data/crypto";
 import { readRapportPulseOptIn, setRapportPulseOptIn } from "@/data/pulse-history";
 import { currentEmail, isSyncConfigured, push, pull, signInWithEmail, signOut, deleteRemote } from "@/data/sync";
+import { TRAINING_CONTEXTS, TRAINING_CONTEXT_LABELS } from "@/domain/types";
 import type { TrainingIntensity } from "@/domain/types";
 
 // ---------------------------------------------------------------------------
@@ -181,6 +182,40 @@ export default function SettingsPage() {
                 {value} · {sessionMinutesFor(value)} min
               </Button>
             ))}
+          </div>
+        </fieldset>
+
+        <fieldset className="mt-4">
+          <legend className="text-sm font-medium">Where your week actually happens</legend>
+          <p className="mt-0.5 text-xs" style={{ color: "var(--text-muted)" }}>
+            Chosen at onboarding, and only a starting point. Rapport uses it to decide which practice
+            fits the conversations you are actually in — a new job, a new city or a move to remote work
+            all change this, and you can change it here whenever it does.
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Contexts in a normal week">
+            {TRAINING_CONTEXTS.map((context) => {
+              const selected = store.preference.contexts.includes(context);
+              return (
+                <Button
+                  key={context}
+                  size="sm"
+                  variant={selected ? "primary" : "secondary"}
+                  aria-pressed={selected}
+                  onClick={() => {
+                    const next = selected
+                      ? store.preference.contexts.filter((value) => value !== context)
+                      : [...store.preference.contexts, context];
+                    // At least one context must remain: an empty set would make
+                    // every skill equally (ir)relevant and leave the recommender
+                    // with nothing to match against.
+                    if (next.length === 0) return;
+                    void store.updatePreference({ contexts: next });
+                  }}
+                >
+                  {TRAINING_CONTEXT_LABELS[context]}
+                </Button>
+              );
+            })}
           </div>
         </fieldset>
 
