@@ -47,9 +47,10 @@ export interface RecommendationInput {
   timezoneOffsetMinutes?: number;
   /**
    * Situations the user has prepared for (see preparation.ts). A skill that is
-   * on the runway to a real event gets a bounded urgency nudge — one factor
-   * among many, never an override of competence. Optional so callers without
-   * upcoming situations (and the ablation benchmark) see no change.
+   * on the runway to a real event gets a bounded urgency nudge, scaled by how
+   * much room the skill still has — never an override of competence. Optional so
+   * callers without upcoming situations (and the ablation benchmark) see no
+   * change.
    */
   upcomingSituations?: UpcomingSituation[];
 }
@@ -111,12 +112,14 @@ export function recommend(
   // Upcoming-situation runway: for each skill, the urgency of the nearest real
   // event it is prepared for. Bounded to [0,1]; a weak skill on a distant
   // runway gets a small nudge, a neglected skill about to be needed soon gets
-  // more — but the factor value is never an override of competence, only a
-  // tie-breaker so "what should I work on today" points at what the user actually
-  // has coming up. Uses the same `today` bucket as the other day-based factors
-  // so the model stays internally consistent (happensOn is a local date and the
-  // bucket window is coarse, so a sub-day timezone slip does not move a skill
-  // between urgency tiers).
+  // more. It is scaled by the skill's remaining room when it is applied below,
+  // so it acts as a tie-breaker rather than an override of competence — which
+  // is what makes "what should I work on today" point at what the user actually
+  // has coming up without dragging an already-mastered skill above a weak one.
+  // Uses the same `today` bucket as the other day-based factors so the model
+  // stays internally consistent (happensOn is a local date and the bucket
+  // window is coarse, so a sub-day timezone slip does not move a skill between
+  // urgency tiers).
   const upcoming = input.upcomingSituations ?? [];
   const urgencyBySkill = new Map<Id, number>();
   if (upcoming.length > 0) {
@@ -238,16 +241,31 @@ export function recommend(
 
     // Upcoming situation: a bounded nudge toward skills the user has said they
     // need soon. The value is the urgency of the nearest prepared event that
-    // touches this skill (imminent > soon > comfortable), already clamped to
-    // [0,1]. It is one positive factor among several and cannot, by itself,
-    // elevate a skill whose mastery or spacing argues against it today.
-    const upcomingValue = urgencyBySkill.get(skill.id) ?? 0;
+    // touches this skill (imminent > soon > comfortable), clamped to [0,1].
+    //
+    // The gate below is what makes the invariant in the comment real rather
+    // than aspirational. Without it, `upcomingSituation` carries the largest
+    // positive weight in the table (1.35, against weakness 0.90 and spacing
+    // 0.85), so a skill with an event on the runway outranks a genuinely weak,
+    // long-overdue one — verified empirically, and the opposite of what three
+    // comments here used to assert.
+    //
+    // The nudge is scaled by how much room the skill still has. A skill the
+    // user has already mastered gets no lift from urgency: there is nothing for
+    // it to improve, and recommending it would be recommending a conversation
+    // the user has already demonstrated they can hold. A skill at the floor
+    // gets the full nudge. This is the same idea as the weakness bound above,
+    // applied to the urgency factor instead of the other way round.
+    const room = 1 - state.mastery;
+    const upcomingValue = (urgencyBySkill.get(skill.id) ?? 0) * room;
     factors.push({
       key: "upcomingSituation",
       value: upcomingValue,
       note: upcomingValue > 0
-        ? `You have a situation coming up that touches this (${situationUrgencyNote(upcomingValue)})`
-        : "No upcoming situation touches this skill",
+        ? `You have a situation coming up that touches this (${situationUrgencyNote(urgencyBySkill.get(skill.id) ?? 0)})`
+        : urgencyBySkill.get(skill.id)
+          ? "You have a situation coming up, but this skill is already well practised"
+          : "No upcoming situation touches this skill",
     });
 
     // Fatigue — negative weight.
