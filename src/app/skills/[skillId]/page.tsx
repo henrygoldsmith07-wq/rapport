@@ -9,6 +9,7 @@ import { lessonFor } from "@/domain/lessons";
 import { scenariosForSkill } from "@/domain/scenarios";
 import { challengesForSkill } from "@/domain/challenges";
 import { activeChallengeAttempt } from "@/domain/training";
+import { skillContextRow } from "@/domain/skill-context";
 import { Badge, Button, Card, Evidence, Hedged, Meter, PageHeader } from "@/components/ui";
 import { LessonPanel } from "@/components/lesson-panel";
 import { useStore } from "@/state/store";
@@ -93,6 +94,15 @@ export default function SkillPage({ params }: { params: Promise<{ skillId: strin
               : "This feels more settled than the evidence shows so far — worth trying a harder version to check."}
           </Hedged>
         ) : null}
+
+        {/* Where this actually works. A single number cannot say "I can do this
+            with friends and have never once done it with my manager", which is
+            the distinction the whole product rests on. */}
+        <SkillContextRowView
+          skillId={id}
+          situations={store.upcoming}
+          mattersIn={store.preference.contexts}
+        />
 
         <div className="mt-4 flex flex-wrap gap-2">
           <Button size="sm" onClick={() => setShowLesson((value) => !value)}>
@@ -215,8 +225,7 @@ export default function SkillPage({ params }: { params: Promise<{ skillId: strin
   );
 }
 
-function CorrectionRow({ label, onPick }: { label: string; onPick: (value: number) => void }) {
-  const options = [
+function CorrectionRow({ label, onPick }: { label: string; onPick: (value: number) => void }) {  const options = [
     { label: "Developing", value: 0.25 },
     { label: "Functional", value: 0.5 },
     { label: "Strong", value: 0.72 },
@@ -233,5 +242,73 @@ function CorrectionRow({ label, onPick }: { label: string; onPick: (value: numbe
         ))}
       </div>
     </fieldset>
+  );
+}
+
+/**
+ * Where this skill has actually been shown to work.
+ *
+ * Renders nothing when there is nothing to say, and says so plainly when there
+ * are rooms the user named but never tried — that gap IS the useful output, and
+ * it is the thing a single mastery number cannot express.
+ *
+ * The source is narrow on purpose: only prepared situations carry a definite
+ * room. Challenge contexts are a permission list and would credit every room at
+ * once, so the copy is explicit that this fills from situations the user
+ * described in advance.
+ */
+function SkillContextRowView({
+  skillId,
+  situations,
+  mattersIn,
+}: {
+  skillId: string;
+  situations: Parameters<typeof skillContextRow>[1];
+  mattersIn: Parameters<typeof skillContextRow>[2];
+}) {
+  const row = skillContextRow(skillId, situations, mattersIn);
+  const tested = row?.contexts.filter((item) => item.opportunities > 0) ?? [];
+
+  if (!row || tested.length === 0) {
+    return (
+      <div className="mt-4 border-t pt-4" style={{ borderColor: "var(--border)" }}>
+        <h3 className="text-sm font-semibold">Where this works</h3>
+        <p className="mt-1.5 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+          {row && row.untestedWhereItMatters.length > 0
+            ? `Not tried outside Rapport yet. You said ${row.untestedWhereItMatters.join(" and ")} matter to you — a situation described before it happens is what fills this in.`
+            : "Not tried outside Rapport yet. One real situation, described before it happens, is what starts this."}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-4 border-t pt-4" style={{ borderColor: "var(--border)" }}>
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-semibold">Where this works</h3>
+        <Badge tone="neutral">Based on your own report</Badge>
+      </div>
+      <ul className="mt-2.5 space-y-2">
+        {tested.map((item) => (
+          <li key={item.context} className="text-sm">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <span className="font-medium">{item.label}</span>
+              <span className="text-xs" style={{ color: "var(--text-faint)" }}>
+                {item.statusLabel}
+              </span>
+            </div>
+            <p className="mt-0.5 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
+              {item.detail}
+            </p>
+          </li>
+        ))}
+      </ul>
+      {row.untestedWhereItMatters.length > 0 ? (
+        <p className="mt-3 text-xs leading-relaxed" style={{ color: "var(--text-faint)" }}>
+          Never tried in {row.untestedWhereItMatters.join(" or ")} — which you said matters. That gap is
+          the next useful test, not a gap in your ability.
+        </p>
+      ) : null}
+    </div>
   );
 }

@@ -74,6 +74,23 @@ export const TRAINING_CONTEXTS = [
 ] as const;
 export type TrainingContext = (typeof TRAINING_CONTEXTS)[number];
 
+/**
+ * Plain-language names for the contexts, in one place.
+ *
+ * These are the user's own life, not a taxonomy: "strangers" is labelled
+ * "New people" because a person choosing where their week happens does not
+ * think in categories. Previously duplicated as a private constant in two page
+ * files.
+ */
+export const TRAINING_CONTEXT_LABELS: Record<TrainingContext, string> = {
+  work: "Work",
+  study: "Study",
+  social: "Social",
+  family: "Family",
+  strangers: "New people",
+  online: "Online",
+};
+
 // --- User, goals, preferences ----------------------------------------------
 
 export interface User {
