@@ -8,6 +8,7 @@ import { countActivity, difficultyTrends, skillProgress } from "@/domain/progres
 import { getSkill } from "@/domain/skills";
 import { analyse, EXPERIMENT_TEMPLATES, createExperiment, progressOf, MEASURE_LABELS } from "@/domain/experiments";
 import { buildEvidenceLedger } from "@/domain/evidence";
+import { overFormulaicTrend } from "@/domain/transfer";
 import { Badge, Button, Card, EmptyState, Evidence, Hedged, Meter, PageHeader, Skeleton } from "@/components/ui";
 import { EvidenceLedger } from "@/components/evidence-ledger";
 import { IndependenceSummary, TrainedSetPanel } from "@/components/independence-summary";
@@ -135,6 +136,12 @@ export default function ProgressPage() {
               <Evidence items={trends.filter((trend) => trend.statement).map((trend) => trend.statement as string)} />
             </Card>
           ) : null}
+
+          {/* Rising formulaicity is the failure mode this product is most
+              exposed to: rehearsing a small set of coached phrases until they
+              come out fluently is not the same as learning to judge what to
+              say. The index is a transcript heuristic, so it is shown as one. */}
+          <FormulaicityCard />
         </div>
       ) : null}
 
@@ -362,6 +369,44 @@ function countUnprompted(independence: { evidence: { label: string; value: strin
   const line = independence.evidence.find((item) => item.label === "Used without prompting");
   const parsed = line ? Number.parseInt(line.value, 10) : 0;
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/**
+ * Whether the user's own replies are drifting toward a template.
+ *
+ * This is the last unwired guard in `transfer.ts`, and arguably the one closest
+ * to the product's own thesis: rehearsing coached phrases until they come out
+ * fluently produces a high score here while changing nothing outside the app.
+ * The index is a transcript heuristic — opener repetition, stock-marker density
+ * and reply-length uniformity — and the copy says so, because a number derived
+ * from that must never read as a judgement of the person.
+ *
+ * Rendered only when there is a pattern to report, so it stays out of the way
+ * for the majority of histories.
+ */
+function FormulaicityCard() {
+  const { simulations } = useStore();
+  const trend = overFormulaicTrend(simulations);
+
+  if (trend.direction === "unknown") return null;
+  if (!trend.flagged && trend.direction === "stable") return null;
+
+  return (
+    <Card as="section">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-base font-semibold">Replies are getting more templated</h2>
+        <Badge tone={trend.flagged ? "warn" : "neutral"}>Transcript heuristic</Badge>
+      </div>
+      <p className="mt-1.5 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+        {trend.note}
+      </p>
+      <p className="mt-2 text-xs leading-relaxed" style={{ color: "var(--text-faint)" }}>
+        Measured from your own words across practice conversations — how often replies open the same way,
+        how often they reach for a stock phrase, and how similar they are in length. It describes the
+        transcripts, not you, and a rising number is a prompt to vary the examples rather than a score.
+      </p>
+    </Card>
+  );
 }
 
 /**
