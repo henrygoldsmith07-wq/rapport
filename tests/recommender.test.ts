@@ -229,6 +229,68 @@ describe("upcoming situation runway", () => {
     expect(pressured?.value ?? 0).toBeGreaterThan(0);
     expect(pressured?.note).toMatch(/groups/i);
   });
+
+  it("cannot lift an already-mastered skill above a weak overdue one", () => {
+    // The invariant three comments in recommender.ts assert: urgency is a
+    // tie-breaker, never an override of competence. `upcomingSituation` carries
+    // the largest positive weight in the table (1.35 against weakness 0.90 and
+    // spacing 0.85), so without a gate an imminent event outranks a genuinely
+    // weak, long-overdue skill — measured, not assumed. The gate scales the
+    // nudge by the skill's remaining room, so a mastered skill gets none.
+    const mastered = {
+      "conv.start": { mastery: 1, masteryUncertainty: 0.06, lastPractisedAt: daysAgo(1) },
+      "conf.groups": { mastery: 0, masteryUncertainty: 0.3, lastPractisedAt: daysAgo(120) },
+    };
+    const ranked = recommend(
+      input({
+        states: states(mastered),
+        upcomingSituations: [
+          {
+            id: "sit-1",
+            userId: "u",
+            description: "a presentation tomorrow",
+            happensOn: "2026-03-02",
+            context: "work",
+            skillIds: ["conv.start"],
+            createdAt: NOW,
+          },
+        ],
+      }),
+      100,
+    );
+
+    const weakIndex = ranked.findIndex((r) => r.skillId === "conf.groups");
+    const masteredIndex = ranked.findIndex((r) => r.skillId === "conv.start");
+    expect(weakIndex).toBeGreaterThanOrEqual(0);
+    expect(masteredIndex).toBeGreaterThanOrEqual(0);
+    expect(weakIndex).toBeLessThan(masteredIndex);
+  });
+
+  it("still gives an imminent event the full nudge on a skill with room to improve", () => {
+    // The gate must not neuter the factor for the case it exists for: a weak
+    // skill the user needs soon still gets the strongest available nudge.
+    const ranked = recommend(
+      input({
+        states: states({ "conf.groups": { mastery: 0.05, masteryUncertainty: 0.3 } }),
+        upcomingSituations: [
+          {
+            id: "sit-1",
+            userId: "u",
+            description: "team meeting tomorrow",
+            happensOn: "2026-03-02",
+            context: "work",
+            skillIds: ["conf.groups"],
+            createdAt: NOW,
+          },
+        ],
+      }),
+      100,
+    );
+    const factor = ranked
+      .find((r) => r.skillId === "conf.groups")
+      ?.factors.find((f) => f.key === "upcomingSituation");
+    expect(factor?.value ?? 0).toBeGreaterThan(0.9);
+  });
 });
 
 describe("today's declared context", () => {
