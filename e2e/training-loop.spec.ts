@@ -301,6 +301,32 @@ test.describe("core training loop", () => {
     await expect(page.getByText(/Underlying skill:/)).toBeHidden();
   });
 
+  test("the contexts you train for can be changed after onboarding", async ({ page }) => {
+    await completeOnboarding(page);
+
+    await page.goto("/settings");
+    const group = page.getByRole("group", { name: "Contexts in a normal week" });
+    await expect(group).toBeVisible();
+
+    // The settings editor is the only place besides onboarding where these are
+    // writable, and the copy has to say why it exists: onboarding's answer
+    // goes stale the moment someone's week changes.
+    await expect(page.getByText(/a new job, a new city or a move to remote work/)).toBeVisible();
+
+    // Add a context, and check it survives a reload — it is persisted on the
+    // device, not held in the card's state.
+    const newPeople = page.getByRole("button", { name: "New people" });
+    const alreadySelected = (await newPeople.getAttribute("aria-pressed")) === "true";
+    await newPeople.click();
+    await expect(newPeople).toHaveAttribute("aria-pressed", alreadySelected ? "false" : "true");
+
+    await page.reload();
+    await page.goto("/settings");
+    await expect(
+      page.getByRole("group", { name: "Contexts in a normal week" }).getByRole("button", { name: "New people" }),
+    ).toHaveAttribute("aria-pressed", alreadySelected ? "false" : "true");
+  });
+
   test("data can be exported, deleted and restored on a fresh device", async ({ page }) => {
     await completeOnboarding(page);
     await page.goto("/settings");

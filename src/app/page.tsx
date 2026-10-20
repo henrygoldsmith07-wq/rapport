@@ -14,8 +14,7 @@ import { MISSION_FOLLOW_UP_LABELS, MISSION_FOLLOW_UP_ANSWERS } from "@/domain/re
 import type { MissionCheckin } from "@/domain/real-world-mission";
 import { daysUntil } from "@/domain/preparation";
 import { todayIso } from "@/domain/scheduling";
-import { TRAINING_CONTEXTS } from "@/domain/types";
-import type { TrainingContext } from "@/domain/types";
+import { TRAINING_CONTEXTS, TRAINING_CONTEXT_LABELS } from "@/domain/types";
 import { Badge, Button, Card, Evidence, PageHeader, Skeleton } from "@/components/ui";
 import { LessonPanel } from "@/components/lesson-panel";
 import { ReflectionForm } from "@/components/reflection-form";
@@ -36,14 +35,7 @@ import { useNow } from "@/state/clock";
 // A user who can answer those five should not need another screen.
 // ---------------------------------------------------------------------------
 
-const CONTEXT_LABEL: Record<TrainingContext, string> = {
-  work: "Work",
-  study: "Study",
-  social: "Social",
-  family: "Family",
-  strangers: "New people",
-  online: "Online",
-};
+const CONTEXT_LABEL = TRAINING_CONTEXT_LABELS;
 
 export default function TodayPage() {
   const store = useStore();
