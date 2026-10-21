@@ -1,4 +1,5 @@
 import { behaviourForSkill } from "./behaviours";
+import { attemptLanded } from "./real-world-mission";
 import { buildTransferRecords, delayedTransferCheck, trainedVersusUntrained } from "./transfer";
 import type {
   ChallengeAttempt,
@@ -68,21 +69,15 @@ export interface TransferEvidence {
   note: string;
 }
 
-/** A mission counts as a landing when it was done and not rated as hard. */
-const LANDING_MAX_DIFFICULTY = 3;
-
 /** Below this, movement is noise and must not be described as a gain. */
 const MEANINGFUL_GAIN = 0.08;
 
 export function transferEvidence(input: TransferEvidenceInput): TransferEvidence {
-  const landings = input.attempts.filter(
-    (attempt) =>
-      attempt.completedAt !== undefined &&
-      attempt.outcome !== undefined &&
-      attempt.outcome !== "no" &&
-      typeof attempt.perceivedDifficulty === "number" &&
-      attempt.perceivedDifficulty <= LANDING_MAX_DIFFICULTY,
-  ).length;
+  // The bar for "landed" is defined once, in real-world-mission.ts, so every
+  // source that can claim a landing agrees on what it means. This used to carry
+  // its own copy of the test, which had drifted: it excluded only "no", so a
+  // "no opportunity" report counted as a real-world success.
+  const landings = input.attempts.filter(attemptLanded).length;
 
   // An empty set, deliberately. transfer.ts treats an absent set as "assume
   // human-validated", which is the right default for a research harness and the

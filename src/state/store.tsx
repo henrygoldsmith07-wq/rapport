@@ -28,6 +28,7 @@ import {
   realWorldLandingCount,
   reconcileMissions,
 } from "@/domain/real-world-mission";
+import type { MissionEvidenceCounts } from "@/domain/real-world-mission";
 import type {
   MissionCheckin,
   MissionFollowUpAnswer,
@@ -141,6 +142,12 @@ interface StoreValue {
   missions: MissionRecord[];
   /** Delayed mission check-ins that are due right now. One per mission, ever. */
   missionCheckIns: MissionCheckin[];
+  /**
+   * Counts over the mission lifecycle, including `noOpportunity` — the honest
+   * record of a week where the situation never came up. Surfaced on Progress so
+   * silence is shown as silence, not folded into success or failure.
+   */
+  missionEvidence: MissionEvidenceCounts;
   /** Situations the user knows are coming, soonest first. */
   upcoming: UpcomingSituation[];
   /** The one situation worth surfacing on Today, or null. */
@@ -1165,6 +1172,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       bridge,
       missions,
       missionCheckIns,
+      missionEvidence,
       upcoming,
       nextSituation,
       upcomingPlans,
@@ -1204,7 +1212,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [
       ready, loadError, user, preference, states, goals, events, attempts, reflections, simulations, evaluations,
       sessions, insights, experiments, observations, achievements, reviews, independence, transfer, situational,
-      situationMap, behaviourMap, bridge, missions, missionCheckIns, upcoming, nextSituation, upcomingPlans,
+      situationMap, behaviourMap, bridge, missions, missionCheckIns, missionEvidence, upcoming, nextSituation, upcomingPlans,
       todayContext, todayPlan, justUnlocked,
       completeOnboarding, setFocus, setTodayContext, recordLessonRead, recordExercise, saveSimulation, assignChallenge,
       completeChallenge, skipChallenge, swapChallenge, swapMissionContext,

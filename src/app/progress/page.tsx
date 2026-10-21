@@ -248,6 +248,16 @@ function RealSituationsTab() {
           {transfer.note}
         </p>
 
+        {/* A week where the situation never came up is silence, not failure — and
+            it is shown, because a gap the user can see is one they can judge. */}
+        {store.missionEvidence.noOpportunity > 0 ? (
+          <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+            {store.missionEvidence.noOpportunity} check-in
+            {store.missionEvidence.noOpportunity === 1 ? "" : "s"} reported the situation never arose.
+            That is recorded as silence, not as a failed attempt, and it does not lower any estimate.
+          </p>
+        ) : null}
+
         <BehaviourRows />
 
         {/* The honesty note is part of the measurement, not a footnote to it. */}
