@@ -8,6 +8,7 @@ import { countActivity, difficultyTrends, skillProgress } from "@/domain/progres
 import { getSkill } from "@/domain/skills";
 import { analyse, EXPERIMENT_TEMPLATES, createExperiment, progressOf, MEASURE_LABELS } from "@/domain/experiments";
 import { buildEvidenceLedger } from "@/domain/evidence";
+import { DURABILITY_GAP_DAYS } from "@/domain/independence";
 import { overFormulaicTrend } from "@/domain/transfer";
 import { Badge, Button, Card, EmptyState, Evidence, Hedged, Meter, PageHeader, Skeleton } from "@/components/ui";
 import { EvidenceLedger } from "@/components/evidence-ledger";
@@ -335,7 +336,7 @@ function RealSituationsTab() {
         {independence.selfSustaining.length > 0 ? (
           <>
             <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
-              Still holding after {Math.round(56 / 7)} weeks without practising them here.
+              Still holding after {Math.round(DURABILITY_GAP_DAYS / 7)} weeks without practising them here.
             </p>
             <ul className="mt-2 space-y-1">
               {independence.selfSustaining.map((skillId) => (
