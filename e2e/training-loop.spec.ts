@@ -23,6 +23,31 @@ async function completeOnboarding(page: import("@playwright/test").Page): Promis
   await page.waitForURL("/");
 }
 
+/**
+ * Write a mission record straight into the app's database.
+ *
+ * Used only where the record under test is time-gated — a delayed check-in is
+ * five days out, and no test should wait five days to read how Progress
+ * renders one. The scheduling that produces the record has its own coverage;
+ * this bypasses it to test what is downstream.
+ */
+async function seedMission(page: import("@playwright/test").Page, mission: Record<string, unknown>): Promise<void> {
+  await page.evaluate(async (payload) => {
+    const open = indexedDB.open("rapport");
+    const db: IDBDatabase = await new Promise((resolve, reject) => {
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("missions", "readwrite");
+      tx.objectStore("missions").put(payload);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  }, mission);
+}
+
 test.describe("core training loop", () => {
   test("onboarding resumes after an accidental reload", async ({ page }) => {
     await page.goto("/onboarding");
@@ -190,6 +215,40 @@ test.describe("core training loop", () => {
     // The attempt should now show up in progress.
     await page.getByRole("link", { name: "Progress" }).first().click();
     await expect(page.getByText("Real-world attempts")).toBeVisible();
+  });
+
+  test("a week where the situation never came up is shown as silence, not as a landing", async ({ page }) => {
+    await completeOnboarding(page);
+
+    // A delayed check-in answered "it has not come up yet". The check-in is
+    // five days after the mission, so the record is seeded rather than waited
+    // out — what is being tested is how Progress *reads* such a record, not
+    // the scheduler that produces it.
+    await seedMission(page, {
+      id: "mission:seed-silence",
+      attemptId: "seed-silence",
+      behaviour: "empathy",
+      skillId: "emp.perspective",
+      assignedAt: "2026-03-01T09:00:00.000Z",
+      completedRealAt: "2026-03-01T10:00:00.000Z",
+      ladder: { done: true, theyResponded: "yes", naturalness: null, unpromptedNextTime: null },
+      followUpDueAt: "2026-03-06T09:00:00.000Z",
+      followUpCompletedAt: "2026-03-07T09:00:00.000Z",
+      followUpAnswer: "no-opportunity",
+      retentionCheckedAt: null,
+      retentionAnswer: null,
+    });
+
+    // A full navigation, not a client-side link: the store reads IndexedDB
+    // once on mount, so a link click would show the in-memory state from
+    // before the seed.
+    await page.goto("/progress");
+
+    // The honest reading: the situation never arose, so it is counted and
+    // shown — and it is explicitly NOT described as a landing or a failure.
+    await expect(page.getByText(/reported the situation never arose/)).toBeVisible();
+    await expect(page.getByText(/recorded as silence, not as a failed attempt/)).toBeVisible();
+    await expect(page.getByText(/landing outside the app/)).toHaveCount(0);
   });
 
   test("not today closes the mission without immediately replacing it", async ({ page }) => {
