@@ -11,10 +11,12 @@ import type {
   Recommendation,
   RecommendationFactor,
   SessionStepKind,
+  Skill,
   TrainingContext,
   UserSkillState,
 } from "./types";
 import type { UpcomingSituation } from "./preparation";
+import type { SkillContextRow } from "./skill-context";
 
 // ---------------------------------------------------------------------------
 // The adaptive training engine.
@@ -51,6 +53,14 @@ export interface RecommendationInput {
    * change.
    */
   upcomingSituations?: UpcomingSituation[];
+  /**
+   * Where the user has actually used each skill, by room — their own record.
+   *
+   * Optional on purpose: with no record at all the contextual-relevance factor
+   * falls back to the authoring tag, so a user who has never used the situation
+   * flow sees exactly the ranking they saw before.
+   */
+  contextEvidence?: readonly SkillContextRow[];
 }
 
 const WEIGHTS: Record<RecommendationFactor, number> = {
@@ -229,12 +239,19 @@ export function recommend(
     });
 
     // Contextual relevance to where the user actually spends time.
+    //
+    // Two sources, and the honest one goes first. The authoring tag says where
+    // a skill COULD apply; the user's own record says where it has actually
+    // been used and whether it held there. The tag is too coarse to rank on —
+    // every one of the 75 skills is tagged with at least one of the default
+    // rooms, so on its own this factor gave every skill the same number and
+    // cancelled out of the ranking entirely.
     const contexts = input.context ? [input.context] : preference.contexts;
-    const relevant = contexts.some((c) => skill.contexts.includes(c));
+    const relevance = contextRelevance(skill, contexts, input.contextEvidence);
     factors.push({
       key: "contextRelevance",
-      value: relevant ? 1 : 0.2,
-      note: relevant ? "Fits the settings you are in" : "Less relevant to your usual settings",
+      value: relevance.value,
+      note: relevance.note,
     });
 
     // Upcoming situation: a bounded nudge toward skills the user has said they
@@ -299,6 +316,88 @@ function suggestStep(state: UserSkillState, mode: "practise" | "apply" | "revisi
   if (mode === "revisit") return "lesson";
   if (mode === "apply") return "challenge";
   return "simulation";
+}
+
+/**
+ * How relevant is this skill to the rooms the user is in?
+ *
+ * The user's own record first, the authoring tag only where there is none.
+ *
+ * The evidence only ever SHARPENS the tag's answer, never contradicts it: a
+ * skill that does not apply to a room the user is in stays irrelevant there,
+ * however well it has gone somewhere else. Without that rule the factor would
+ * start asserting relevance the product cannot support.
+ *
+ * The order of the three evidence-based answers is the order the product cares
+ * about them in:
+ *
+ *   - Never tried in one of their rooms (0.95). The transfer gap. This is the
+ *     thing the product exists to close, so it is not discounted.
+ *   - Used in one of their rooms and it did not hold (0.9). A known problem.
+ *     Also not discounted.
+ *   - Holding in one of their rooms (0.6). Settled. The point of the product
+ *     is to need it less, so a behaviour that already holds in the user's own
+ *     life is worth less attention — and `weakness` is not the right lever for
+ *     this, because mastery measures rehearsal, not the room.
+ *
+ * The gap between the first two is deliberately tiny. An untested room and a
+ * failed room are both "in play", and the note is what tells them apart for
+ * the user; the factor only has to separate in-play from settled.
+ *
+ * A skill with NO record at all keeps the old answer, and the old number. The
+ * tag is all there is, and the tag is a statement about where a skill could
+ * apply — so it says "could be relevant" and nothing more. That is also why
+ * the values above sit above the tag's: we do not discount what we have not
+ * measured.
+ */
+function contextRelevance(
+  skill: Skill,
+  rooms: readonly TrainingContext[],
+  evidence: readonly SkillContextRow[] | undefined,
+): { value: number; note: string } {
+  const byTag = () => {
+    const relevant = rooms.some((room) => skill.contexts.includes(room));
+    return {
+      value: relevant ? 1 : 0.2,
+      note: relevant ? "Fits the settings you are in" : "Less relevant to your usual settings",
+    };
+  };
+
+  const row = evidence?.find((item) => item.skillId === skill.id);
+  // No record of this skill anywhere: the tag is all there is.
+  if (!row) return byTag();
+
+  // Rooms the user is in where this skill has actually been used.
+  const used = row.contexts.filter((item) => rooms.includes(item.context) && item.opportunities > 0);
+  if (used.length > 0) {
+    const holding = used.filter((item) => item.status === "holding");
+    if (holding.length > 0) {
+      return {
+        value: 0.6,
+        note: `Holding in ${holding.map((item) => item.label).join(" and ")}`,
+      };
+    }
+    return {
+      value: 0.9,
+      note: `Used in ${used.map((item) => item.label).join(" and ")}, where it did not hold yet`,
+    };
+  }
+
+  // Rooms the user is in where this skill applies but has never been tried.
+  const untested = row.contexts.filter(
+    (item) =>
+      rooms.includes(item.context) && item.opportunities === 0 && skill.contexts.includes(item.context),
+  );
+  if (untested.length > 0) {
+    return {
+      value: 0.95,
+      note: `Never tried in ${untested.map((item) => item.label).join(" or ")}`,
+    };
+  }
+
+  // It has a record, but nothing that says it is in play where the user is.
+  // The tag is the better guide here, and it is the same answer as before.
+  return byTag();
 }
 
 /**

@@ -4,8 +4,9 @@ import type { RecommendationInput } from "@/domain/recommender";
 import { initialSkillState } from "@/domain/mastery";
 import { SKILLS } from "@/domain/skills";
 import { DEFAULT_PREFERENCE } from "@/data/repository";
-import type { Goal, Preference, UserSkillState } from "@/domain/types";
+import type { Goal, Preference, TrainingContext, UserSkillState } from "@/domain/types";
 import type { UpcomingSituation } from "@/domain/preparation";
+import { skillContextMap } from "@/domain/skill-context";
 
 const NOW = "2026-03-01T09:00:00.000Z";
 const daysAgo = (n: number) => new Date(Date.parse(NOW) - n * 86_400_000).toISOString();
@@ -363,6 +364,157 @@ describe("today's declared context", () => {
 function relevanceOf(ranked: ReturnType<typeof recommend>, skillId: string): number | undefined {
   return ranked.find((r) => r.skillId === skillId)?.factors.find((f) => f.key === "contextRelevance")?.value;
 }
+
+function noteOf(ranked: ReturnType<typeof recommend>, skillId: string): string | undefined {
+  return ranked.find((r) => r.skillId === skillId)?.factors.find((f) => f.key === "contextRelevance")?.note;
+}
+
+// ---------------------------------------------------------------------------
+// Contextual relevance, read from the user's own record.
+//
+// The load-bearing property of this section is that the factor is no longer a
+// constant. On the authoring tag alone it gave every one of the 75 skills the
+// same number at the default rooms — 0 of the 75 are tagged with neither
+// "social" nor "work" — so it cancelled out of the ranking completely and
+// "the skill that matters where you are" could not change the answer.
+//
+// The evidence path is deliberately narrow. It only sharpens the tag's answer;
+// it never asserts relevance the product cannot support.
+// ---------------------------------------------------------------------------
+
+function situation(overrides: Partial<UpcomingSituation> & { id: string }): UpcomingSituation {
+  return {
+    userId: "u",
+    description: "a situation",
+    happensOn: "2026-03-02",
+    context: "work" as TrainingContext,
+    skillIds: ["conf.groups"],
+    createdAt: "2026-03-01T09:00:00.000Z",
+    resolvedAt: "2026-03-02T18:00:00.000Z",
+    outcome: { usedTheSkills: "yes", difficulty: 2, notes: "", recordedAt: "2026-03-02T18:00:00.000Z" },
+    ...overrides,
+  };
+}
+
+const ROOMS: TrainingContext[] = ["social", "work"];
+
+describe("contextual relevance from the user's own record", () => {
+  const evidence = skillContextMap(
+    [
+      // conf.groups: used twice at work, and it held both times.
+      situation({ id: "s1", skillIds: ["conf.groups"], context: "work" }),
+      situation({
+        id: "s2",
+        skillIds: ["conf.groups"],
+        context: "work",
+        happensOn: "2026-03-09",
+        resolvedAt: "2026-03-09T18:00:00.000Z",
+        outcome: { usedTheSkills: "yes", difficulty: 2, notes: "", recordedAt: "2026-03-09T18:00:00.000Z" },
+      }),
+      // dig.invitations: used once socially. One signal, not a hold.
+      situation({
+        id: "s3",
+        skillIds: ["dig.invitations"],
+        context: "social",
+        outcome: { usedTheSkills: "yes", difficulty: 2, notes: "", recordedAt: "2026-03-02T18:00:00.000Z" },
+      }),
+      // lead.initiative: only ever used in study, which is not one of the
+      // user's rooms — but it applies at work, where they have never tried it.
+      situation({
+        id: "s4",
+        skillIds: ["lead.initiative"],
+        context: "study",
+        outcome: { usedTheSkills: "yes", difficulty: 2, notes: "", recordedAt: "2026-03-02T18:00:00.000Z" },
+      }),
+    ],
+    ROOMS,
+  );
+
+  it("gives different skills different relevance once there is a record", () => {
+    const ranked = recommend(input({ contextEvidence: evidence }), 100);
+    // Before, all three were 1: every skill is tagged with at least one of the
+    // default rooms, so the factor was the same number for the whole field.
+    // The transfer gap is worth the most, a known failure nearly as much, and
+    // a behaviour that already holds is worth least.
+    expect(relevanceOf(ranked, "lead.initiative")).toBe(0.95);
+    expect(relevanceOf(ranked, "dig.invitations")).toBe(0.9);
+    expect(relevanceOf(ranked, "conf.groups")).toBe(0.6);
+  });
+
+  it("says the room it is talking about", () => {
+    const ranked = recommend(input({ contextEvidence: evidence }), 100);
+    // The note is user-facing: it is quoted in the sentence that explains the
+    // recommendation, and the repo's own measurement is that it is quoted in
+    // most of them. So the wording is pinned here, not just its content.
+    expect(noteOf(ranked, "conf.groups")).toBe("Holding in Work");
+    expect(noteOf(ranked, "dig.invitations")).toBe("Used in Social, where it did not hold yet");
+    expect(noteOf(ranked, "lead.initiative")).toBe("Never tried in Work");
+  });
+
+  it("does not let a good result somewhere else make a skill relevant everywhere", () => {
+    // dig.invitations applies socially and online, never at work. The user is
+    // at work today. Its record must not talk it into being relevant here.
+    const ranked = recommend(input({ contextEvidence: evidence, context: "work" }), 100);
+    expect(relevanceOf(ranked, "dig.invitations")).toBe(0.2);
+    expect(noteOf(ranked, "dig.invitations")).toMatch(/less relevant/i);
+  });
+
+  it("changes the answer, not just the number it displays", () => {
+    // The point of the factor is that it moves the choice. conf.groups has
+    // been shown to hold at work, so it is worth less attention than the
+    // static tag could tell us — that is the product fading, in the ranking.
+    const plain = recommend(input(), 100);
+    const informed = recommend(input({ contextEvidence: evidence }), 100);
+    const scoreOf = (ranked: typeof plain, skillId: string) =>
+      ranked.find((r) => r.skillId === skillId)?.score ?? 0;
+
+    expect(scoreOf(informed, "conf.groups")).toBeLessThan(scoreOf(plain, "conf.groups"));
+  });
+
+  it("can raise a skill the catalogue did not think applied", () => {
+    // The user says family is the only room that matters, and the catalogue
+    // says dig.length is a work/study/online skill. But they have used it
+    // twice with family and it held. Their own record is better evidence than
+    // the catalogue, and a factor that could only ever push skills down would
+    // be a bias rather than a signal.
+    const familyOnly: Preference = { ...preference, contexts: ["family"] };
+    const heldInFamily = skillContextMap(
+      [
+        situation({ id: "f1", skillIds: ["dig.length"], context: "family" }),
+        situation({
+          id: "f2",
+          skillIds: ["dig.length"],
+          context: "family",
+          happensOn: "2026-03-09",
+          resolvedAt: "2026-03-09T18:00:00.000Z",
+          outcome: { usedTheSkills: "yes", difficulty: 2, notes: "", recordedAt: "2026-03-09T18:00:00.000Z" },
+        }),
+      ],
+      ["family"],
+    );
+    const plain = recommend(input({ preference: familyOnly }), 100);
+    const informed = recommend(input({ preference: familyOnly, contextEvidence: heldInFamily }), 100);
+    const scoreOf = (ranked: typeof plain, skillId: string) =>
+      ranked.find((r) => r.skillId === skillId)?.score ?? 0;
+
+    expect(relevanceOf(plain, "dig.length")).toBe(0.2);
+    expect(relevanceOf(informed, "dig.length")).toBe(0.6);
+    expect(scoreOf(informed, "dig.length")).toBeGreaterThan(scoreOf(plain, "dig.length"));
+  });
+
+  it("leaves a user with no real-world record exactly where they were", () => {
+    // The fallback is the old behaviour, value for value.
+    const withoutEvidence = recommend(input(), 100);
+    const withEmptyEvidence = recommend(input({ contextEvidence: [] }), 100);
+    expect(withEmptyEvidence.map((r) => r.skillId)).toEqual(withoutEvidence.map((r) => r.skillId));
+    for (const item of withEmptyEvidence) {
+      for (const other of withoutEvidence) {
+        if (item.skillId !== other.skillId) continue;
+        expect(item.score).toBeCloseTo(other.score, 10);
+      }
+    }
+  });
+});
 
 describe("difficulty and assistance", () => {
   it("steps difficulty up after a good run and down after a bad one", () => {
