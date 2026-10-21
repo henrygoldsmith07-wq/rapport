@@ -27,6 +27,7 @@ import {
   reconcileMissions,
 } from "@/domain/real-world-mission";
 import type { MissionEvidenceCounts } from "@/domain/real-world-mission";
+import { skillContextMap } from "@/domain/skill-context";
 import type {
   MissionCheckin,
   MissionFollowUpAnswer,
@@ -369,6 +370,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // not the UTC day the instant was stamped with.
   const timezoneOffsetMinutes = user?.timezoneOffsetMinutes ?? 0;
 
+  // Where the user has actually used each skill, by room. This is what the
+  // recommender reads for contextual relevance, in preference to the static
+  // authoring tag — the tag is a statement about where a skill could apply,
+  // and on its own it gave every skill the same number.
+  const contextEvidence = useMemo(
+    () => skillContextMap(upcoming, preference.contexts),
+    [upcoming, preference.contexts],
+  );
+
   const recommendationInput = useMemo(
     () => ({
       states,
@@ -378,11 +388,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       recentEvidence: recentEvidence(events),
       now,
       upcomingSituations: upcoming,
+      contextEvidence,
       // Only today's declared context narrows relevance; absent that, the
       // recommender falls back to every context the user selected.
       ...(todayContext ? { context: todayContext } : {}),
     }),
-    [states, goals, preference, events, now, timezoneOffsetMinutes, upcoming, todayContext],
+    [states, goals, preference, events, now, timezoneOffsetMinutes, upcoming, contextEvidence, todayContext],
   );
 
   const todayPlan = useMemo(() => {
