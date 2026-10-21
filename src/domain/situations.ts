@@ -1223,23 +1223,6 @@ export function buildSituationChallenge(situation: Situation, state?: UserSkillS
   };
 }
 
-export type SupportMode = "guided" | "light-touch" | "self-directed";
-
-export interface SituationalMetrics {
-  missionCount: number;
-  checkinCount: number;
-  /** Check-ins where the moment actually arose. */
-  opportunityCount: number;
-  attemptCount: number;
-  heldCount: number;
-  averageEase: number | null;
-  /** Self-reported. Null until there has been at least one opportunity. */
-  holdRate: number | null;
-  mode: SupportMode;
-  modeLabel: string;
-  modeDetail: string;
-}
-
 /** What the evidence supports. Deliberately coarser than a score. */
 export type TransferStatus = "not-tested" | "first-signal" | "holding" | "mixed";
 
@@ -1423,63 +1406,6 @@ export function nextBridge(attempts: ChallengeAttempt[], reflections: Reflection
         reason: "Still an early signal — one more check-in would make this map more trustworthy.",
       }
     : null;
-}
-
-/**
- * Summarise what has held, and decide how much prompting is still warranted.
- *
- * The step down to self-directed is deliberately conservative: three held
- * moments, all self-reported. Ramping the app's own help is the one thing the
- * product is trying to earn, so it stops helping on the same evidence it uses
- * to claim progress — and it says which evidence that was.
- */
-export function situationalMetrics(attempts: ChallengeAttempt[], reflections: Reflection[]): SituationalMetrics {
-  const missions = attempts.filter((attempt) => attempt.source === "social-gps");
-  const checkins = missions
-    .map((attempt) => checkinForAttempt(attempt, reflections))
-    .filter((checkin): checkin is SocialGpsCheckin => Boolean(checkin));
-  const opportunities = checkins.filter((checkin) => checkin.remembered !== "no-opportunity");
-  const attemptsMade = checkins.filter((checkin) => checkin.remembered !== "no" && checkin.remembered !== "no-opportunity");
-  const held = opportunities.filter(
-    (checkin) =>
-      (checkin.remembered === "yes" || checkin.remembered === "partly") &&
-      checkin.conversation === "continued",
-  );
-  const ease = average(checkins.map((checkin) => checkin.ease));
-  const holdRate = opportunities.length > 0 ? held.length / opportunities.length : null;
-
-  let mode: SupportMode = "guided";
-  if (held.length >= 3) mode = "self-directed";
-  else if (checkins.length > 0) mode = "light-touch";
-
-  const copy: Record<SupportMode, { label: string; detail: string }> = {
-    guided: {
-      label: "Guided",
-      detail: "One clear mission at a time. Rapport is still learning what carries into your real conversations.",
-    },
-    "light-touch": {
-      label: "Light touch",
-      detail: "You have checked in from a real situation now. Missions stay small and the extra explanation steps back.",
-    },
-    "self-directed": {
-      label: "Self-directed",
-      detail:
-        "This has held across three real moments, by your own report. Rapport will step back and prompt less.",
-    },
-  };
-
-  return {
-    missionCount: missions.length,
-    checkinCount: checkins.length,
-    opportunityCount: opportunities.length,
-    attemptCount: attemptsMade.length,
-    heldCount: held.length,
-    averageEase: ease,
-    holdRate,
-    mode,
-    modeLabel: copy[mode].label,
-    modeDetail: copy[mode].detail,
-  };
 }
 
 // ---------------------------------------------------------------------------

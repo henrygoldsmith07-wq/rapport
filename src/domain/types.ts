@@ -109,7 +109,6 @@ export interface Goal {
   statement: string;
   /** Skills the goal maps onto, resolved at creation and revisable. */
   skillIds: Id[];
-  contexts: TrainingContext[];
   createdAt: IsoInstant;
   archivedAt?: IsoInstant;
 }

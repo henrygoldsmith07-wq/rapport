@@ -4,7 +4,6 @@ import {
   getSituation,
   nextBridge,
   SITUATIONS,
-  situationalMetrics,
   transferMap,
 } from "@/domain/situations";
 import { initialSkillState } from "@/domain/mastery";
@@ -16,9 +15,8 @@ import type { ChallengeAttempt, Reflection, SocialGpsCheckin } from "@/domain/ty
 // Situational transfer.
 //
 // The recurring risk in this module is that a self-report hardens into a fact.
-// These tests hold the line: absence is silence rather than failure, one
-// occasion is never "holding", and the coaching mode only steps down on evidence
-// it can name.
+// These tests hold the line: absence is silence rather than failure, and one
+// occasion is never "holding".
 // ---------------------------------------------------------------------------
 
 const NOW = "2026-06-01T12:00:00.000Z";
@@ -255,70 +253,6 @@ describe("choosing the next situation", () => {
     // A situation whose only check-in was "the moment never came up" is still
     // untested, so it is a legitimate next bridge rather than a repeat.
     expect(["repeat", "same-behaviour", "untested"]).toContain(bridge?.basis);
-  });
-});
-
-describe("how much help is still warranted", () => {
-  it("starts guided and says why", () => {
-    const metrics = situationalMetrics([], []);
-    expect(metrics.mode).toBe("guided");
-    expect(metrics.holdRate).toBeNull();
-    expect(metrics.modeDetail).toMatch(/still learning/i);
-  });
-
-  it("steps to light touch after any check-in", () => {
-    const a = attempt("party");
-    expect(situationalMetrics([a], [reflectionFor(a, checkin())]).mode).toBe("light-touch");
-  });
-
-  it("steps to self-directed only after three held moments", () => {
-    const { attempts, reflections } = held("group-project", 2);
-    expect(situationalMetrics(attempts, reflections).mode).toBe("light-touch");
-    const third = attempt("group-project");
-    const all = [...attempts, third];
-    const allReflections = [...reflections, reflectionFor(third, checkin())];
-    const metrics = situationalMetrics(all, allReflections);
-    expect(metrics.heldCount).toBe(3);
-    expect(metrics.mode).toBe("self-directed");
-  });
-
-  it("does not count a conversation that ended as held", () => {
-    const attempts: ChallengeAttempt[] = [];
-    const reflections: Reflection[] = [];
-    for (let i = 0; i < 3; i += 1) {
-      const a = attempt("group-project");
-      attempts.push(a);
-      reflections.push(reflectionFor(a, checkin({ conversation: "ended" })));
-    }
-    expect(situationalMetrics(attempts, reflections).mode).toBe("light-touch");
-  });
-
-  it("does not count weeks with no opportunity as held", () => {
-    const attempts: ChallengeAttempt[] = [];
-    const reflections: Reflection[] = [];
-    for (let i = 0; i < 5; i += 1) {
-      const a = attempt("group-project");
-      attempts.push(a);
-      reflections.push(reflectionFor(a, checkin({ remembered: "no-opportunity" })));
-    }
-    const metrics = situationalMetrics(attempts, reflections);
-    expect(metrics.heldCount).toBe(0);
-    expect(metrics.opportunityCount).toBe(0);
-    expect(metrics.mode).toBe("light-touch");
-  });
-
-  it("keeps the hold rate null until an opportunity exists", () => {
-    const a = attempt("party");
-    const metrics = situationalMetrics([a], [reflectionFor(a, checkin({ remembered: "no-opportunity" }))]);
-    expect(metrics.holdRate).toBeNull();
-  });
-
-  it("never calls the self-report more than it is", () => {
-    const { attempts, reflections } = held("group-project", 3);
-    const metrics = situationalMetrics(attempts, reflections);
-    // The number is real; the claim attached to it must stay modest.
-    expect(metrics.heldCount).toBe(3);
-    expect(metrics.modeDetail).toMatch(/by your own report/i);
   });
 });
 

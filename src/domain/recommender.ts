@@ -43,8 +43,6 @@ export interface RecommendationInput {
   now: IsoInstant;
   /** Optional: restrict to a context the user says they are in today. */
   context?: TrainingContext;
-  /** The user's UTC offset, so day-bucketed checks use their calendar. */
-  timezoneOffsetMinutes?: number;
   /**
    * Situations the user has prepared for (see preparation.ts). A skill that is
    * on the runway to a real event gets a bounded urgency nudge, scaled by how
