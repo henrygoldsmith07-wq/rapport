@@ -272,6 +272,188 @@ test.describe("accessibility", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// "Explain another way" on a progress insight.
+//
+// The interpretation beside every insight is written on the device; a model is
+// only ever invited to re-phrase it. These tests pin the two properties that
+// make that safe in a browser: a reply arrives next to the original rather than
+// instead of it, and a request that comes back empty, refused or dead leaves
+// the original untouched rather than a blank card.
+// ---------------------------------------------------------------------------
+
+/**
+ * Give this browser a finished user with enough activity for the insight
+ * engine to have found a pattern.
+ *
+ * The engine needs four distinct active days in the last four weeks with three
+ * of them on the same weekday, so this seeds evaluated simulations on the last
+ * three Sundays plus today. The events go straight into the same IndexedDB the
+ * app reads, then a reload makes the store pick them up.
+ */
+async function seedInsightHistory(page: import("@playwright/test").Page): Promise<void> {
+  await createUser(page);
+
+  await page.evaluate(async () => {
+    const dayMs = 86_400_000;
+    const at = (daysAgo: number) => new Date(Date.now() - daysAgo * dayMs).toISOString();
+    // The last three Sundays: walk back from today until a Sunday is found,
+    // then step back a week at a time.
+    const sundays: number[] = [];
+    let cursor = new Date();
+    while (sundays.length < 3) {
+      if (cursor.getUTCDay() === 0) sundays.push((Date.now() - cursor.getTime()) / dayMs);
+      cursor = new Date(cursor.getTime() - dayMs);
+    }
+    const days = [...sundays, 0];
+
+    const events = days.map((daysAgo, index) => ({
+      id: `seed.simulation.${index}`,
+      kind: "simulation-evaluated",
+      at: at(daysAgo),
+      simulationId: `seed-sim-${index}`,
+      skillIds: ["conv.warmth"],
+      performance: 0.6,
+      difficulty: 3,
+      reliability: 0.7,
+      behaviours: [],
+    }));
+
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("rapport", 3);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const tx = db.transaction("events", "readwrite");
+    for (const event of events) tx.objectStore("events").put(event);
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve(null);
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  });
+
+  await page.goto("/progress");
+}
+
+async function openInsightsTab(page: import("@playwright/test").Page): Promise<void> {
+  await page.getByRole("button", { name: "Insights" }).click();
+  await expect(page.getByRole("button", { name: "Explain another way" }).first()).toBeVisible();
+}
+
+/** The deterministic interpretation: what the card must always keep. */
+const BUILT_IN_INTERPRETATION = /a count of when you opened the app/i;
+
+// WebKit (on Windows, at least) does not apply page.route("**/api/ai", …) to
+// the app's fetch: the request reaches the server and its no-provider
+// deterministic answer comes back instead of the mocked one, so none of the
+// mocked-envelope assertions below can hold. This is the same test-mechanism
+// limitation the AI provider failure tests above already skip for. The
+// unmocked "no model configured" case below runs on every browser and covers
+// the default configuration, so the behaviour is not left untested.
+const WEBKIT_ROUTE_SKIP =
+  "WebKit does not intercept /api/ai via page.route in this suite; the unmocked no-provider case covers every browser.";
+
+test.describe("explain another way", () => {
+  // The suite runs with no AI provider, which is the configuration every user
+  // without an API key is in — so the default state is tested without mocking
+  // anything. The deterministic fallback this task would return is vaguer than
+  // the interpretation already on screen, so the card must show the reason
+  // instead of that boilerplate, and must keep the original.
+  test("with no model configured the on-device interpretation stands and the reason is shown", async ({ page }) => {
+    await seedInsightHistory(page);
+    await openInsightsTab(page);
+
+    await expect(page.getByText(BUILT_IN_INTERPRETATION).first()).toBeVisible();
+    await page.getByRole("button", { name: "Explain another way" }).first().click();
+
+    // The reason, not the vague fallback wording.
+    await expect(page.getByText(/no model is configured/i)).toBeVisible();
+    await expect(page.getByText(/ordinary variation/i)).toHaveCount(0);
+    // The original is untouched.
+    await expect(page.getByText(BUILT_IN_INTERPRETATION).first()).toBeVisible();
+    // Nothing was consumed, so it can be tried again.
+    await expect(page.getByRole("button", { name: "Explain another way" }).first()).toBeVisible();
+  });
+
+  test("a re-phrasing appears beside the on-device interpretation, never instead of it", async ({ page }) => {
+    test.skip(test.info().project.name === "webkit", WEBKIT_ROUTE_SKIP);
+    await page.route("**/api/ai", (route, request) => {
+      if (request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          data: {
+            possibleExplanation: "One possible reading is that Sundays are simply when you get time.",
+            recommendedAction: "Worth checking that Sunday is also a day you see people.",
+          },
+          source: "ai",
+        }),
+      });
+    });
+    await seedInsightHistory(page);
+    await openInsightsTab(page);
+
+    await expect(page.getByText(BUILT_IN_INTERPRETATION).first()).toBeVisible();
+    await page.getByRole("button", { name: "Explain another way" }).first().click();
+
+    await expect(page.getByText(/One possible reading is that Sundays/)).toBeVisible();
+    // The original is still there, and still labelled as the on-device reading.
+    await expect(page.getByText(BUILT_IN_INTERPRETATION).first()).toBeVisible();
+    await expect(page.getByText("Another way to read it")).toBeVisible();
+    // The affordance is spent: one re-phrasing per insight is enough.
+    await expect(page.getByRole("button", { name: "Explain another way" })).toHaveCount(0);
+  });
+
+  test("a response with neither an answer nor a refusal leaves the interpretation intact", async ({ page }) => {
+    test.skip(test.info().project.name === "webkit", WEBKIT_ROUTE_SKIP);
+    await page.route("**/api/ai", (route, request) => {
+      if (request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({}) });
+    });
+    await seedInsightHistory(page);
+    await openInsightsTab(page);
+
+    await page.getByRole("button", { name: "Explain another way" }).first().click();
+    await expect(page.getByText(/did not come back with anything to show/i)).toBeVisible();
+    await expect(page.getByText(BUILT_IN_INTERPRETATION).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Explain another way" }).first()).toBeVisible();
+  });
+
+  test("a refused request says so plainly rather than blanking the card", async ({ page }) => {
+    test.skip(test.info().project.name === "webkit", WEBKIT_ROUTE_SKIP);
+    await page.route("**/api/ai", (route, request) => {
+      if (request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ refused: true, message: "I can't help with that one." }),
+      });
+    });
+    await seedInsightHistory(page);
+    await openInsightsTab(page);
+
+    await page.getByRole("button", { name: "Explain another way" }).first().click();
+    await expect(page.getByText("I can't help with that one.")).toBeVisible();
+    await expect(page.getByText(BUILT_IN_INTERPRETATION).first()).toBeVisible();
+  });
+
+  test("a dead network keeps the interpretation and explains itself", async ({ page }) => {
+    test.skip(test.info().project.name === "webkit", WEBKIT_ROUTE_SKIP);
+    await page.route("**/api/ai", (route, request) => {
+      if (request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+      return route.abort("connectionrefused");
+    });
+    await seedInsightHistory(page);
+    await openInsightsTab(page);
+
+    await page.getByRole("button", { name: "Explain another way" }).first().click();
+    await expect(page.getByText(/Offline/i)).toBeVisible();
+    await expect(page.getByText(BUILT_IN_INTERPRETATION).first()).toBeVisible();
+  });
+});
+
 test.describe("mobile viewport screenshot", () => {
   test("captures the Today screen at phone width", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
