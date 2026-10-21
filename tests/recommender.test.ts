@@ -141,6 +141,51 @@ describe("recommendation engine", () => {
   it("is deterministic for identical inputs", () => {
     expect(recommend(input(), 5)).toEqual(recommend(input(), 5));
   });
+
+  it("explains a skill using the weights it was actually scored with, not the defaults", () => {
+    // The ablation benchmark scores with overridden weights. The sentence must
+    // describe that run: with every weight zeroed, no factor contributed, so the
+    // reason must not name a factor as though it had driven the choice.
+    const goals = [goal(["conf.groups"])];
+    const defaultReason = recommend(input({ goals }), 1)[0]?.reason ?? "";
+    const ablatedReason = recommend(input({ goals }), 1, {
+      goalAlignment: 0,
+      weakness: 0,
+      prerequisite: 0,
+      spacing: 0,
+      confidenceGap: 0,
+      variety: 0,
+      challengeFit: 0,
+      recentProgress: 0,
+      contextRelevance: 0,
+      fatigue: 0,
+      upcomingSituation: 0,
+    })[0]?.reason ?? "";
+
+    expect(defaultReason).not.toBe(ablatedReason);
+    // With every weight at zero nothing positive contributed, so the only honest
+    // sentence is the variety fallback.
+    expect(ablatedReason).toContain("keeps your training varied");
+  });
+
+  it("says when a skill is being held back by a fresh correction", () => {
+    const corrected = states({
+      "conv.start": { mastery: 0.8, confidence: 0.8, userAssertedAt: daysAgo(2), attemptCount: 2 },
+    });
+    const item = recommend(input({ states: corrected, goals: [goal(["conv.start"])] }), 100).find(
+      (entry) => entry.skillId === "conv.start",
+    );
+    expect(item?.reason).toContain("held back because");
+    expect(item?.reason).toContain("you marked this as one you are fine at");
+  });
+
+  it("does not claim a brake when none is active", () => {
+    // A blank profile has no correction and no focus history, so no brake is
+    // active and no recommendation may claim one.
+    for (const item of recommend(input(), 8)) {
+      expect(item.reason).not.toContain("held back because");
+    }
+  });
 });
 
 describe("upcoming situation runway", () => {
