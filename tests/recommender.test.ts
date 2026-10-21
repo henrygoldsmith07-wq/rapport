@@ -34,7 +34,6 @@ const goal = (skillIds: string[]): Goal => ({
   userId: "u",
   statement: "Speak up more",
   skillIds,
-  contexts: ["work"],
   createdAt: NOW,
 });
 

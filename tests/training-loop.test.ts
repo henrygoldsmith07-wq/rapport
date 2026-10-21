@@ -146,7 +146,7 @@ describe("daily session", () => {
     buildSession({
       userId: "u",
       states,
-      goals: [{ id: "g", userId: "u", statement: "Speak up", skillIds: ["conf.groups"], contexts: ["work"], createdAt: NOW }],
+      goals: [{ id: "g", userId: "u", statement: "Speak up", skillIds: ["conf.groups"], createdAt: NOW }],
       preference,
       focusHistory: [],
       recentEvidence: [],

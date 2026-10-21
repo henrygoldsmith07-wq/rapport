@@ -136,7 +136,6 @@ export function makeProfile(seed: number, variant: ProfileVariant = seed % 2 ===
       userId: "bench-user",
       statement: "Benchmark goal",
       skillIds: goalSkills,
-      contexts: ["work"],
       createdAt: "2026-01-01T00:00:00.000Z",
     },
   ];

@@ -15,8 +15,6 @@ import {
   buildSituationChallenge,
   getSituation,
   nextBridge,
-  situationalMetrics,
-  transferMap,
 } from "@/domain/situations";
 import {
   dueMissionCheckins,
@@ -63,8 +61,6 @@ import type { TransferEvidence } from "@/domain/transfer-evidence";
 import type {
   BehaviourTransferRow,
   BridgeRecommendation,
-  SituationalMetrics,
-  TransferMapItem,
 } from "@/domain/situations";
 import type { SessionPlan } from "@/domain/session";
 import { buildWeeklyReview, weekStartFor } from "@/domain/weekly-review";
@@ -130,11 +126,7 @@ interface StoreValue {
   independence: IndependenceAssessment;
   /** The real-world transfer evidence behind that stage, and its limits. */
   transfer: TransferEvidence;
-  /** Where each behaviour actually holds, from the user's own check-ins. */
-  situational: SituationalMetrics;
-  /** The situation-by-situation transfer map. Self-reported throughout. */
-  situationMap: TransferMapItem[];
-  /** The behaviour × context view of the same evidence. Also self-reported. */
+  /** The behaviour × context view of the real-world evidence. Also self-reported. */
   behaviourMap: BehaviourTransferRow[];
   /** The next situation worth testing, chosen to test travel rather than repeat comfort. */
   bridge: BridgeRecommendation | null;
@@ -385,7 +377,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       focusHistory: focusHistoryFrom(events, timezoneOffsetMinutes),
       recentEvidence: recentEvidence(events),
       now,
-      timezoneOffsetMinutes,
       upcomingSituations: upcoming,
       // Only today's declared context narrows relevance; absent that, the
       // recommender falls back to every context the user selected.
@@ -402,6 +393,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ...recommendationInput,
       userId: LOCAL_USER_ID,
       date,
+      // The session's day-bucketing needs the user's calendar, not the
+      // recommender's — which never reads it.
+      timezoneOffsetMinutes,
       recentScenarioIds: recentCompletedScenarioIds(simulations, 4),
       challengeHistory: attempts,
       evaluations,
@@ -411,7 +405,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const canRestore =
       !focusOverride || !existingSession || focusOverride === existingSession.focusSkillId;
     return built ? restoreSessionProgress(built, canRestore ? existingSession : undefined) : null;
-  }, [ready, states, recommendationInput, simulations, attempts, missions, reflections, evaluations, focusOverride, sessions, now]);
+  }, [ready, states, recommendationInput, simulations, attempts, missions, reflections, evaluations, focusOverride, sessions, now, timezoneOffsetMinutes]);
 
   // Insights and weekly reviews are derived from the event log rather than
   // accumulated and stored. Two consequences, both wanted: they can never go
@@ -496,11 +490,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // Situational transfer is the cheap half of the evidence independence stands
   // on: the user says where the behaviour held, rather than Rapport inferring
   // it from a transcript it scored itself. Derived, never stored.
-  const situational = useMemo(
-    () => situationalMetrics(attempts, reflections),
-    [attempts, reflections],
-  );
-  const situationMap = useMemo(() => transferMap(attempts, reflections), [attempts, reflections]);
+  //
+  // Only the behaviour view is kept. The raw situation map it is built from
+  // (`transferMap`) was also exposed here, and nothing ever read it — it was
+  // computed a second time on every render and thrown away.
   const behaviourMap = useMemo(() => behaviourTransferMap(attempts, reflections), [attempts, reflections]);
   const bridge = useMemo(() => nextBridge(attempts, reflections), [attempts, reflections]);
 
@@ -614,7 +607,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           ? `Get better at ${result.goalDomains.join(", ")}`
           : "General practice",
       skillIds: result.prioritySkillIds,
-      contexts: result.contexts,
       createdAt: at,
     };
     const assessmentEvent: DomainEvent = {
@@ -1166,8 +1158,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       reviews,
       independence,
       transfer,
-      situational,
-      situationMap,
       behaviourMap,
       bridge,
       missions,
@@ -1211,8 +1201,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }),
     [
       ready, loadError, user, preference, states, goals, events, attempts, reflections, simulations, evaluations,
-      sessions, insights, experiments, observations, achievements, reviews, independence, transfer, situational,
-      situationMap, behaviourMap, bridge, missions, missionCheckIns, missionEvidence, upcoming, nextSituation, upcomingPlans,
+      sessions, insights, experiments, observations, achievements, reviews, independence, transfer,
+      behaviourMap, bridge, missions, missionCheckIns, missionEvidence, upcoming, nextSituation, upcomingPlans,
       todayContext, todayPlan, justUnlocked,
       completeOnboarding, setFocus, setTodayContext, recordLessonRead, recordExercise, saveSimulation, assignChallenge,
       completeChallenge, skipChallenge, swapChallenge, swapMissionContext,

@@ -46,7 +46,6 @@ function goal(skillIds: Id[], archivedAt?: string): Goal {
     userId: "u",
     statement: "Sound more direct",
     skillIds,
-    contexts: ["work"],
     createdAt: "2026-06-01T09:00:00.000Z",
     ...(archivedAt ? { archivedAt } : {}),
   };

@@ -59,6 +59,15 @@ export interface SessionPlan {
 export interface BuildSessionInput extends RecommendationInput {
   userId: Id;
   date?: IsoDate;
+  /**
+   * The user's UTC offset, so day-bucketed checks use their calendar.
+   *
+   * It belongs here rather than on the recommender's input, which it used to
+   * sit on by inheritance: the recommender never reads it. Only the session's
+   * training guidance does, and it inherits this interface rather than
+   * declaring its own.
+   */
+  timezoneOffsetMinutes?: number;
   /** Scenario ids seen recently, so practice is not the same conversation twice. */
   recentScenarioIds: Id[];
   challengeHistory: Parameters<typeof selectChallenge>[2];
