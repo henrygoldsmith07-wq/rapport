@@ -9,7 +9,7 @@ import { useStore } from "@/state/store";
 import { sessionMinutesFor } from "@/domain/assessment";
 import { cryptoAvailable, passphraseStrength } from "@/data/crypto";
 import { readRapportPulseOptIn, setRapportPulseOptIn } from "@/data/pulse-history";
-import { currentEmail, isSyncConfigured, push, pull, signInWithEmail, signOut, deleteRemote } from "@/data/sync";
+import { currentEmail, isSyncConfigured, push, pull, signInWithEmail, signInWithGoogle, signOut, deleteRemote } from "@/data/sync";
 import { TRAINING_CONTEXTS, TRAINING_CONTEXT_LABELS } from "@/domain/types";
 import type { TrainingIntensity } from "@/domain/types";
 
@@ -68,6 +68,18 @@ function describeBackup(json: string, fileName: string): string {
     // Fall through to the filename.
   }
   return fileName;
+}
+
+/** Google's four-colour "G", inlined so the button needs no network image. */
+function GoogleMark() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true" className="mr-2 inline-block align-[-2px]">
+      <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62Z" />
+      <path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.81.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18Z" />
+      <path fill="#FBBC05" d="M3.97 10.72a5.41 5.41 0 0 1 0-3.44V4.95H.96a9 9 0 0 0 0 8.1l3.01-2.33Z" />
+      <path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58C13.46.89 11.43 0 9 0A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58Z" />
+    </svg>
+  );
 }
 
 export default function SettingsPage() {
@@ -449,22 +461,41 @@ export default function SettingsPage() {
                 </Button>
               </p>
             ) : (
-              <div className="mt-3 flex flex-wrap items-end gap-2">
-                <div className="min-w-[220px] flex-1">
-                  <Field id="email" label="Email">
-                    <TextInput id="email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
-                  </Field>
+              <>
+                <div className="mt-3">
+                  <Button
+                    variant="secondary"
+                    onClick={async () => {
+                      const result = await signInWithGoogle();
+                      if (!result.ok) setSyncMessage(result.message);
+                    }}
+                  >
+                    <GoogleMark />
+                    Continue with Google
+                  </Button>
                 </div>
-                <Button
-                  variant="secondary"
-                  onClick={async () => {
-                    const result = await signInWithEmail(email);
-                    setSyncMessage(result.message);
-                  }}
-                >
-                  Send sign-in link
-                </Button>
-              </div>
+                <div className="mt-3 flex items-center gap-3">
+                  <span className="h-px flex-1 bg-[var(--border)]" />
+                  <span className="text-xs text-ink3">or</span>
+                  <span className="h-px flex-1 bg-[var(--border)]" />
+                </div>
+                <div className="mt-3 flex flex-wrap items-end gap-2">
+                  <div className="min-w-[220px] flex-1">
+                    <Field id="email" label="Email">
+                      <TextInput id="email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
+                    </Field>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    onClick={async () => {
+                      const result = await signInWithEmail(email);
+                      setSyncMessage(result.message);
+                    }}
+                  >
+                    Send sign-in link
+                  </Button>
+                </div>
+              </>
             )}
 
             <div className="mt-3">

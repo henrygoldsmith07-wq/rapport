@@ -55,13 +55,22 @@ describe("accessibility contracts", () => {
   });
 
   it("uses theme tokens rather than hard-coded colours", () => {
+    // Third-party brand marks are the narrow exception to the rule below.
+    // Google's sign-in button must use Google's exact colours and must NOT
+    // adapt to the theme — that is the whole point of a brand mark, and the
+    // reverse of what a token would do. Only these four literals are allowed,
+    // so every other colour in the same file is still held to the contract.
+    const BRAND_LITERALS = new Set(["#4285F4", "#34A853", "#FBBC05", "#EA4335"]);
+
     for (const file of UI_FILES) {
       // layout.tsx is the one exception: the browser-chrome themeColor must be
       // a literal, because it is read before any stylesheet loads.
       if (file.endsWith("layout.tsx")) continue;
       const source = read(file);
       // Hex colours in components break dark mode; the palette lives in globals.css.
-      const hexes = source.match(/#[0-9a-fA-F]{3,8}\b/g) ?? [];
+      const hexes = (source.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []).filter(
+        (hex) => !BRAND_LITERALS.has(hex.toUpperCase()),
+      );
       expect(hexes, `${file}: hard-coded colours ${hexes.join(", ")}`).toHaveLength(0);
     }
   });
