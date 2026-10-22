@@ -63,13 +63,16 @@ export function IndependenceSummary({
         {STAGE_BLURB[stage]}
       </p>
 
-      {/* The cadence is the single most actionable thing on this surface. */}
+      {/* The cadence is the single most actionable thing on this surface. The
+          number is a per-stage constant, not a dose measured from this user's
+          history, so the wording must not present it as the thing that
+          produced the stage. */}
       <p className="mt-3 text-sm">
         {sessionsPerWeek !== null ? (
           <>
-            <span className="font-medium">Roughly {sessionsPerWeek} sessions a week</span>{" "}
+            <span className="font-medium">About {sessionsPerWeek} sessions a week</span>{" "}
             <span style={{ color: "var(--text-muted)" }}>
-              gets you here — less as this stage holds.
+              is the pace that suits this stage. Your own history may need less or more.
             </span>
           </>
         ) : nextCheckInDays !== null ? (

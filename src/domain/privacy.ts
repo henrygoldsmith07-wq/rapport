@@ -1,14 +1,15 @@
 // ---------------------------------------------------------------------------
 // Privacy guarantees — benchmark & exports.
 //
-// Four invariants, each enforceable in code rather than by policy:
+// Five invariants, each enforceable in code rather than by policy:
 //
 //  1. Benchmark data is opt-in. No transcript enters the corpus without an
 //     explicit consent record for that one transcript.
-//  2. Identifying information can be stripped. `stripForBenchmark` removes
-//     emails, phones, URLs, postcodes and suggested names; the user sees the
-//     exact text that would leave the device and edits it. Export payload is
-//     the redacted copy, never the original.
+//  2. Identifying information can be stripped. `redactionCandidates` and
+//     `applyRedactions` in ./donation remove emails, phones, URLs, postcodes
+//     and suggested names; the user sees the exact text that would leave the
+//     device and edits it. Export payload is the redacted copy, never the
+//     original.
 //  3. Exports remain user-controlled. `exportAll` is a local file the user
 //     holds. `exportBenchmark` is a separate file that only exists when
 //     benchmark consent is on, and normal export never includes it.
@@ -19,6 +20,10 @@
 //  5. Deletion remains possible and complete. `wipe`, `deleteReflection`,
 //     `deleteCorpusBenchmark` and consent withdrawal all remove the data rather
 //     than tombstoning it where a future read could still surface it.
+//
+// The check functions below are not a specification. They are called by the
+// export and deletion paths in ./data/repository, so a violation stops the
+// operation rather than being noticed in a test afterwards.
 // ---------------------------------------------------------------------------
 
 import type { DonatedTranscript } from "./donation";

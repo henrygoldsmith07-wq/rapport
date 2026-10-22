@@ -11,6 +11,7 @@ export const metadata: Metadata = {
   description:
     "A personal training system for practical communication skills: assess, learn, rehearse, practise for real, reflect, adapt.",
   icons: { icon: "/logo.svg", apple: "/apple-touch-icon.png" },
+  manifest: "/manifest.webmanifest",
   robots: { index: false, follow: false },
 };
 

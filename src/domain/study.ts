@@ -7,6 +7,12 @@
 // HARD HONESTY RULE: every aggregate here is computed from supplied records.
 // With too few participants or missing timepoints the report says so and the
 // headline claim returns null — this module never invents an effect.
+//
+// NOT WIRED. The protocol is designed and this file implements the analysis,
+// but the product has no enrolment, no consent flow, no timepoint capture, no
+// active-control arm, no held-out scenario set and no report surface.
+// `randomiseGroup` is called from nowhere in src/. Treat this module as the
+// analysis half of a study that has not started; see docs/eval-protocol.md.
 
 export type Timepoint = "baseline" | "week4" | "week8" | "week12";
 export const STUDY_TIMEPOINTS: Timepoint[] = ["baseline", "week4", "week8", "week12"];

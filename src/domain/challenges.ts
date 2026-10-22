@@ -1,5 +1,6 @@
 import { requireSkill } from "./skills";
 import type { Challenge, ChallengeAttempt, Id, TrainingContext, UserSkillState } from "./types";
+import { TRAINING_CONTEXT_LABELS } from "./types";
 import type { BehaviourKey } from "./types";
 import { behaviourForSkill, behaviourLabel } from "./behaviours";
 
@@ -397,7 +398,7 @@ export function deriveChallenge(skillId: Id, difficulty: 1 | 2 | 3 | 4 | 5): Cha
     behaviour: behaviourForSkill(skillId),
     difficulty,
     objective: first ? `Today, do this once: ${lowerFirst(first)}.` : `Practise ${skill.name.toLowerCase()} once today.`,
-    context: `Wherever it fits naturally: ${skill.contexts.join(", ")}.`,
+    context: `Wherever it fits naturally: ${skill.contexts.map((room) => TRAINING_CONTEXT_LABELS[room]).join(", ")}.`,
     completionCriteria: skill.behaviours.slice(0, 2),
     harderVariant: second ? `Do it twice, and add: ${lowerFirst(second)}.` : undefined,
     reflectionPrompt: "What made it easier or harder than you expected?",

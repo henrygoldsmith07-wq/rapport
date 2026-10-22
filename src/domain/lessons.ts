@@ -1,4 +1,5 @@
 import { requireSkill } from "./skills";
+import { TRAINING_CONTEXT_LABELS } from "./types";
 import type { Id, Lesson, LessonSource } from "./types";
 
 // ---------------------------------------------------------------------------
@@ -684,7 +685,7 @@ export function lessonFor(skillId: Id): Lesson {
       third
         ? `The part most people drop under pressure: ${third.toLowerCase()}.`
         : "Under pressure, most people revert to whatever is quickest. Slowing down is usually the fix.",
-    realWorldApplication: `Most useful in: ${skill.contexts.join(", ")}.`,
+    realWorldApplication: `Most useful in: ${skill.contexts.map((room) => TRAINING_CONTEXT_LABELS[room]).join(", ")}.`,
     sources: [],
     estimatedMinutes: 1,
     version: 1,

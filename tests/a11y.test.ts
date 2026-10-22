@@ -63,9 +63,11 @@ describe("accessibility contracts", () => {
     const BRAND_LITERALS = new Set(["#4285F4", "#34A853", "#FBBC05", "#EA4335"]);
 
     for (const file of UI_FILES) {
-      // layout.tsx is the one exception: the browser-chrome themeColor must be
-      // a literal, because it is read before any stylesheet loads.
-      if (file.endsWith("layout.tsx")) continue;
+      // layout.tsx and manifest.ts are the two exceptions, for the same
+      // reason: the browser chrome (themeColor) and the OS-installed app
+      // (theme_color, background_color) read these before any stylesheet
+      // loads, so they must be literals rather than theme tokens.
+      if (file.endsWith("layout.tsx") || file.endsWith("manifest.ts")) continue;
       const source = read(file);
       // Hex colours in components break dark mode; the palette lives in globals.css.
       const hexes = (source.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []).filter(

@@ -483,7 +483,7 @@ export interface FadingPlan {
 const STABLE_MASTERY = 0.7;
 const STABLE_UNCERTAINTY = 0.18;
 const STABLE_SUCCESS_EVIDENCE = 3;
-/** Landings in this many different rooms mean "travels" rather than "worked once". */
+/** Landings in this many different known rooms mean "travels" rather than "worked once". */
 const TRAVELS_IN_CONTEXTS = 3;
 
 export function supportFadingPlan(input: {
@@ -499,8 +499,23 @@ export function supportFadingPlan(input: {
     const tier = missionEvidenceTier(mission);
     return tier === "spontaneous" || tier === "retained";
   });
+  /**
+   * The rooms these landings are known to have happened in.
+   *
+   * A mission records the situation it came from, and a situation IS a room in
+   * this app's language — the situation catalogue calls them "the rooms the
+   * product can suggest testing a behaviour in". Two missions from the same
+   * situation happened in the same room; two from different situations
+   * happened in different ones.
+   *
+   * A mission with no situation records no room at all, and nothing else on
+   * the record says where the conversation was. Its room is unknown, not a
+   * room of its own: falling back to the attempt id made every landing look
+   * like a new setting, which is how a count of attempts turned into a claim
+   * about settings.
+   */
   const rooms = new Set(
-    landed.map((mission) => mission.situationId ?? mission.attemptId).filter(Boolean),
+    landed.map((mission) => mission.situationId).filter((id): id is string => Boolean(id)),
   );
 
   const solid =
@@ -509,7 +524,13 @@ export function supportFadingPlan(input: {
     state.masteryUncertainty <= STABLE_UNCERTAINTY &&
     state.successEvidence >= STABLE_SUCCESS_EVIDENCE;
   const stable = solid && landed.length >= 1;
-  const travels = stable && rooms.size >= TRAVELS_IN_CONTEXTS;
+  /**
+   * Travel needs a room per landing. Three landings that cannot be told apart
+   * by room are three landings, not three settings — so the claim only holds
+   * when every landing is in a room the app can name, and each one is in its
+   * own.
+   */
+  const travels = stable && rooms.size >= TRAVELS_IN_CONTEXTS && rooms.size >= landed.length;
   const spontaneous = stable && unprompted.length >= 1;
 
   const evidence: string[] = [
@@ -523,6 +544,13 @@ export function supportFadingPlan(input: {
   if (unprompted.length > 0) {
     evidence.push(
       `Used without a prompt ${unprompted.length} time${unprompted.length === 1 ? "" : "s"}, confirmed at a later check-in.`,
+    );
+  }
+  if (landed.length > 0) {
+    evidence.push(
+      rooms.size === landed.length
+        ? `Each of those ${landed.length} landings was in a different known setting.`
+        : `Known settings: ${rooms.size} of ${landed.length} landings.`,
     );
   }
 
@@ -547,6 +575,25 @@ export function supportFadingPlan(input: {
       detail:
         "Repeated simulation would add comfort with the app rather than evidence about the behaviour. Keep it in your week, outside Rapport.",
       nextTest: `Use ${skillName.toLowerCase()} somewhere new when it comes up naturally this week.`,
+      evidence,
+    };
+  }
+  if (stable && landed.length > 1) {
+    // Landed more than once, but the landings cannot be told apart by room.
+    // The difference between "again" and "elsewhere" is the whole claim, so
+    // this says what the record supports and stops there.
+    const where =
+      rooms.size === 0
+        ? "We do not know which settings those were."
+        : `Those landings were in ${rooms.size} setting${rooms.size === 1 ? "" : "s"} we can name, so this is repetition rather than travel.`;
+    return {
+      skipTraining: false,
+      simulate: false,
+      assistLevel: "none",
+      headline: `This has landed in real life more than once (${landed.length} times). ${where}`,
+      detail:
+        "The behaviour holds in rehearsal and has landed in real life more than once. It has not been shown to work in different settings, so the next useful step is a real-world test somewhere new.",
+      nextTest: `Try ${skillName.toLowerCase()} in one more situation it has not been seen in yet.`,
       evidence,
     };
   }

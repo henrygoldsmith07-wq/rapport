@@ -4,6 +4,7 @@ import { selectDailyFocus } from "./recommender";
 import type { RecommendationInput } from "./recommender";
 import { getSkill } from "./skills";
 import { difficultyTrends, countActivity } from "./progress";
+import { attemptLanded } from "./real-world-mission";
 import { localDateFrom, scheduleFor } from "./scheduling";
 import type { ChallengeAttempt, Id, IsoDate, UserSkillState, WeeklyReview } from "./types";
 
@@ -87,9 +88,16 @@ export function buildWeeklyReview(input: WeeklyReviewInput): WeeklyReview {
     }));
 
   const trends = difficultyTrends(
-    input.attempts.filter(
-      (attempt) => localDateFrom(attempt.assignedAt, input.timezoneOffsetMinutes) < weekEnd,
-    ),
+    input.attempts.filter((attempt) => {
+      // The rating belongs to the moment the behaviour was actually used, so
+      // the window is the completion rather than the assignment — with the
+      // assignment as the fallback for older records that carry no completion
+      // stamp. Without the lower bound this section reported progressions
+      // built from months of history, in a review about one week.
+      const when = attempt.completedAt ?? attempt.assignedAt;
+      const day = localDateFrom(when, input.timezoneOffsetMinutes);
+      return day >= input.weekStart && day < weekEnd;
+    }),
     3,
   );
 
@@ -149,6 +157,12 @@ function practisedSkills(events: DomainEvent[]): { skillId: Id; count: number }[
 }
 
 /**
+ * Below this the mastery estimate did not move, and a line reading
+ * "moved +0.00" would look like a claim that something did.
+ */
+const MEANINGFUL_MOVEMENT = 0.005;
+
+/**
  * The week's single strongest claim. Prefers real-world evidence over
  * simulation evidence, and returns null rather than reaching for something when
  * the week did not produce any.
@@ -161,34 +175,51 @@ function strongestEvidence(
   weekEnd: IsoDate,
   timezoneOffsetMinutes = 0,
 ): WeeklyReview["strongestEvidence"] {
-  const realWorld = attempts.filter(
+  // A landing, not merely a completed attempt. "No opportunity" and "wrong
+  // situation" report that the moment never came up, so nothing happened in a
+  // real conversation — and the store stamps completedAt on them all the same.
+  // attemptLanded is the bar the rest of the app already uses, so this review
+  // cannot end up claiming a success the landing count does not.
+  const landings = attempts.filter(
     (attempt) =>
-      attempt.completedAt &&
+      attempt.completedAt !== undefined &&
       localDateFrom(attempt.completedAt, timezoneOffsetMinutes) >= weekStart &&
-      localDateFrom(attempt.completedAt, timezoneOffsetMinutes) < weekEnd,
+      localDateFrom(attempt.completedAt, timezoneOffsetMinutes) < weekEnd &&
+      attemptLanded(attempt),
   );
 
-  const candidates = movements
+  const landingsBySkill = new Map<Id, ChallengeAttempt[]>();
+  for (const attempt of landings) {
+    const list = landingsBySkill.get(attempt.challenge.skillId) ?? [];
+    list.push(attempt);
+    landingsBySkill.set(attempt.challenge.skillId, list);
+  }
+
+  // Real-world landings are a candidate source in their own right: the
+  // behaviour landing is the claim the product actually makes, and it does not
+  // wait for the in-app mastery estimate to move with it. Landings outrank a
+  // mastery delta, so the sentence the user reads is the one they can check.
+  const landingSkills = [...landingsBySkill.entries()].sort((a, b) => b[1].length - a[1].length);
+  const masteryCandidates = movements
     .filter((entry) => entry.masteryDelta > 0.02)
     .sort((a, b) => b.masteryDelta - a.masteryDelta);
 
-  const best = candidates.find((entry) =>
-    realWorld.some((attempt) => attempt.challenge.skillId === entry.state.skillId),
-  ) ?? candidates[0];
+  const skillId = landingSkills[0]?.[0] ?? masteryCandidates[0]?.state.skillId;
+  // Nothing landed and nothing moved: there is genuinely nothing to point at.
+  if (!skillId) return null;
 
-  if (!best) return null;
-
-  const skill = getSkill(best.state.skillId);
-  const skillAttempts = realWorld.filter((attempt) => attempt.challenge.skillId === best.state.skillId);
+  const skill = getSkill(skillId);
+  const skillLandings = landingsBySkill.get(skillId) ?? [];
   const sims = events.filter(
-    (event) => event.kind === "simulation-evaluated" && event.skillIds.includes(best.state.skillId),
+    (event) => event.kind === "simulation-evaluated" && event.skillIds.includes(skillId),
   ).length;
+  const movement = movements.find((entry) => entry.state.skillId === skillId);
 
   const evidence: string[] = [];
-  if (skillAttempts.length > 0) {
-    const rated = skillAttempts.filter((attempt) => attempt.perceivedDifficulty !== undefined);
+  if (skillLandings.length > 0) {
+    const rated = skillLandings.filter((attempt) => attempt.perceivedDifficulty !== undefined);
     evidence.push(
-      `${skillAttempts.length} real-world attempt${skillAttempts.length === 1 ? "" : "s"} completed this week.`,
+      `${skillLandings.length} real-world attempt${skillLandings.length === 1 ? "" : "s"} landed this week.`,
     );
     if (rated.length > 0) {
       const average = rated.reduce((sum, item) => sum + (item.perceivedDifficulty ?? 0), 0) / rated.length;
@@ -196,14 +227,20 @@ function strongestEvidence(
     }
   }
   if (sims > 0) evidence.push(`${sims} practice conversation${sims === 1 ? "" : "s"} on this skill.`);
-  evidence.push(`Mastery estimate moved ${best.masteryDelta >= 0 ? "+" : ""}${best.masteryDelta.toFixed(2)}.`);
+  // Only when the estimate actually moved: "moved +0.00" would read as a claim
+  // that something did.
+  if (movement && Math.abs(movement.masteryDelta) >= MEANINGFUL_MOVEMENT) {
+    evidence.push(
+      `Mastery estimate moved ${movement.masteryDelta >= 0 ? "+" : ""}${movement.masteryDelta.toFixed(2)}.`,
+    );
+  }
 
   return {
-    skillId: best.state.skillId,
+    skillId,
     statement:
-      skillAttempts.length > 0
-        ? `${skill?.name ?? best.state.skillId}: you did this in real conversations, not just in practice.`
-        : `${skill?.name ?? best.state.skillId}: improving in practice — a real-world attempt would confirm it.`,
+      skillLandings.length > 0
+        ? `${skill?.name ?? skillId}: you did this in real conversations, not just in practice.`
+        : `${skill?.name ?? skillId}: improving in practice — a real-world attempt would confirm it.`,
     evidence,
   };
 }

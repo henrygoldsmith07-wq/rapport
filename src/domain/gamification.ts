@@ -2,7 +2,7 @@ import { stateFor } from "./mastery";
 import { localDateFrom } from "./scheduling";
 import { DOMAIN_LABELS, getSkill } from "./skills";
 import type { DomainEvent } from "./events";
-import type { Achievement, Id, IsoInstant, UserSkillState } from "./types";
+import type { Achievement, Experiment, ExperimentObservation, Id, IsoInstant, UserSkillState } from "./types";
 
 // ---------------------------------------------------------------------------
 // Restrained gamification.
@@ -38,6 +38,10 @@ export interface MilestoneContext {
   distinctSkills: number;
   distinctDomains: number;
   activeDays: number;
+  /** Experiments the user has started. Not events: they live in their own table. */
+  experiments: Experiment[];
+  /** The occasions recorded against those experiments. */
+  observations: ExperimentObservation[];
 }
 
 export const MILESTONES: MilestoneDefinition[] = [
@@ -84,9 +88,18 @@ export const MILESTONES: MilestoneDefinition[] = [
     key: "unassisted",
     label: "Practised without prompts",
     description: "You completed a practice conversation with assistance turned off.",
+    // The event has to say the assistance was off. A conversation that was
+    // scored well while the simulator was still offering prompts is not the
+    // thing this milestone names, and a log written before the assistance
+    // level was recorded says nothing either way — so it stays locked rather
+    // than being awarded on a guess.
     test: (c) =>
       c.events.some(
-        (event) => event.kind === "simulation-evaluated" && event.performance >= 0.6 && event.difficulty >= 4,
+        (event) =>
+          event.kind === "simulation-evaluated" &&
+          event.assistLevel === "none" &&
+          event.performance >= 0.6 &&
+          event.difficulty >= 4,
       ),
   },
   {
@@ -106,7 +119,16 @@ export const MILESTONES: MilestoneDefinition[] = [
     key: "own-experiment",
     label: "Ran an experiment",
     description: "You tested a change to your own communication and reviewed the result.",
-    test: (c) => c.events.some((event) => event.kind === "session-completed") && c.realWorldAttempts >= 3,
+    // An experiment only counts once something has been recorded against it:
+    // the milestone claims the result was reviewed, and an experiment with no
+    // observations has no result to review.
+    test: (c) => {
+      // A context assembled without the experiment tables simply has no
+      // experiment to point at — that is a milestone not earned, not an error.
+      const observed = new Set((c.observations ?? []).map((observation) => observation.experimentId));
+      const ranOne = (c.experiments ?? []).some((experiment) => observed.has(experiment.id));
+      return ranOne && c.events.some((event) => event.kind === "session-completed") && c.realWorldAttempts >= 3;
+    },
   },
 ];
 
@@ -115,6 +137,11 @@ export function buildContext(
   events: DomainEvent[],
   /** The user's UTC offset, so "active days" means their days and not Greenwich's. */
   timezoneOffsetMinutes = 0,
+  /**
+   * Experiments and the occasions recorded against them. They are not events,
+   * so they cannot be read off the log — they have to be handed in.
+   */
+  { experiments = [], observations = [] }: { experiments?: Experiment[]; observations?: ExperimentObservation[] } = {},
 ): MilestoneContext {
   const challengeEvents = events.filter(
     (event): event is Extract<DomainEvent, { kind: "challenge-attempted" }> => event.kind === "challenge-attempted",
@@ -137,6 +164,8 @@ export function buildContext(
     distinctSkills: skills.size,
     distinctDomains: domains.size,
     activeDays: new Set(events.map((event) => localDateFrom(event.at, timezoneOffsetMinutes))).size,
+    experiments,
+    observations,
   };
 }
 

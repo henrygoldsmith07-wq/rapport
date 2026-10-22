@@ -102,10 +102,11 @@ export function confidenceFor(input: ConfidenceInput): ConfidenceResult {
   if (input.extractionUncertainty > 0.4) reasons.push("Extraction was uncertain — the transcript was ambiguous or contained gaming patterns.");
 
   // Per-behaviour reliability can downgrade confidence even when other signals look good
+  let behaviourAgreementWeak = false;
   if (input.behaviourReliability) {
     const r = input.behaviourReliability;
-    const unreliable = (r.cohenKappa !== null && r.cohenKappa < 0.4) || (r.meanAbsDisagreement !== null && r.meanAbsDisagreement > 0.25);
-    if (unreliable) reasons.push(`Human agreement on ${input.behaviour} is weak — treat scores as tentative.`);
+    behaviourAgreementWeak = (r.cohenKappa !== null && r.cohenKappa < 0.4) || (r.meanAbsDisagreement !== null && r.meanAbsDisagreement > 0.25);
+    if (behaviourAgreementWeak) reasons.push(`Human agreement on ${input.behaviour} is weak — treat scores as tentative.`);
   }
 
   // Weighted blend; amount and rubric weigh most — a shaky rubric cannot be outvoted by volume.
@@ -127,6 +128,16 @@ export function confidenceFor(input: ConfidenceInput): ConfidenceResult {
   if (level === "high" && input.rubricReliability !== null && input.rubricReliability < 0.55) {
     level = "moderate";
     reasons.push("Capped at moderate because human raters are not yet reliably consistent on this behaviour.");
+  }
+
+  // Enforce the same rule for the per-behaviour agreement row. The collapsed
+  // rubric figure above prefers cohenKappa, so a row with no kappa but a large
+  // mean disagreement never reached that cap — and the ledger showed "Well
+  // supported" beside "human agreement is weak". The same weakness that earns
+  // the reason must also cap the level.
+  if (level === "high" && behaviourAgreementWeak) {
+    level = "moderate";
+    reasons.push("Capped at moderate because human raters disagree on this behaviour.");
   }
 
   if (reasons.length === 0) {

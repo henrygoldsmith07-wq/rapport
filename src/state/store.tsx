@@ -494,8 +494,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         simulations,
         attempts,
         reflections,
+        // The mission ladder and the prepared situations are the user's own
+        // report of what landed. Without them this count would be read from
+        // the attempt record alone and could sit below the count the stage
+        // gate uses, and the Progress screen would contradict itself.
+        missions,
+        situations: upcoming,
       }),
-    [states, evaluations, simulations, attempts, reflections],
+    [states, evaluations, simulations, attempts, reflections, missions, upcoming],
   );
 
   // Situational transfer is the cheap half of the evidence independence stands
@@ -577,7 +583,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setStates(nextStates);
     setEvents(nextEvents);
 
-    const context = buildContext(nextStates, nextEvents, timezoneOffsetMinutes);
+    const context = buildContext(nextStates, nextEvents, timezoneOffsetMinutes, { experiments, observations });
     const unlocked = newlyUnlocked(LOCAL_USER_ID, context, achievementsRef.current, at);
     if (unlocked.length > 0) {
       achievementsRef.current = [...achievementsRef.current, ...unlocked];
@@ -586,7 +592,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setJustUnlocked(unlocked);
     }
     return nextStates;
-  }, [timezoneOffsetMinutes]);
+  }, [timezoneOffsetMinutes, experiments, observations]);
 
   const recordEvidenceEvent = useCallback<StoreValue["recordEvidenceEvent"]>(async (event) => {
     await applyEvent(event);
@@ -718,6 +724,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         difficulty: simulation.deliveredDifficulty,
         reliability: performance.reliability,
         behaviours: evaluation.scores.map((score) => ({ key: score.key, score: score.score })),
+        // Recorded so the log can say whether the conversation was run
+        // unassisted, rather than leaving the milestone to assume it.
+        assistLevel: simulation.assistLevel,
         skillEvidence,
       });
     }
