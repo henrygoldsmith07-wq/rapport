@@ -379,7 +379,7 @@ export function extractFeatures(
       if (!semanticallyRelated(text, previous.text) && overlap(contentWords(text), context) < 0.15 && !isQuestion(text)) {
         adjacencyMissed += 1;
       }
-    }
+    }
 
     // Near-duplicate consecutive turns: the same point restated almost
     // verbatim. One repeat is emphasis; a habit of them is dead air.
