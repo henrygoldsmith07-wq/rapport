@@ -49,6 +49,18 @@ const UNSUPPORTED: { pattern: RegExp; why: string }[] = [
   { pattern: /the literature (?:shows|suggests)/i, why: "appeals to unnamed literature" },
   { pattern: /we know that/i, why: "asserts knowledge the app does not have" },
   { pattern: /it is a known fact/i, why: "asserts a known fact" },
+  {
+    pattern: /does not speed (?:anything|it) up/i,
+    why: "claims a dose-response the app's model cannot evidence",
+  },
+  {
+    pattern: /gets you here/i,
+    why: "claims a dose-response the app's model cannot evidence",
+  },
+  {
+    pattern: /roughly \d+ sessions a week/i,
+    why: "states a dose-response as a finding",
+  },
 ];
 
 describe("no unsupported empirical claims", () => {
@@ -74,6 +86,29 @@ describe("no unsupported empirical claims", () => {
       expect(offenders, offenders.join("\n")).toEqual([]);
     });
   }
+});
+
+describe("user-facing copy does not leak internal identifiers", () => {
+  const files = sourceFiles(SRC);
+
+  it("does not show a raw training-context id to the user", () => {
+    // "strangers" is the internal id for the room the product labels "New
+    // people". A user who reads "Most useful in: work, study, social, family,
+    // strangers, online" is reading a database key, not a description of their
+    // own life, and the product labels every one of these rooms properly
+    // everywhere else.
+    const offenders: string[] = [];
+    for (const file of files) {
+      const text = readFileSync(file, "utf8");
+      text.split("\n").forEach((line, index) => {
+        if (!/contexts\.join\(/.test(line)) return;
+        if (/CONTEXT_LABEL|TRAINING_CONTEXT_LABELS|label/.test(line)) return;
+        const where = file.slice(SRC.length + 1) + ":" + String(index + 1);
+        offenders.push(where + ": " + line.trim().slice(0, 90));
+      });
+    }
+    expect(offenders, offenders.join("\n")).toEqual([]);
+  });
 });
 
 describe("milestones describe what they count", () => {

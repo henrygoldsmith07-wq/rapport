@@ -7,6 +7,7 @@ import { useStore } from "@/state/store";
 import { getSkill } from "@/domain/skills";
 import { estimatedMinutes } from "@/domain/session";
 import { consistency } from "@/domain/progress";
+import { localDateFrom } from "@/domain/scheduling";
 import { IndependenceSummary } from "@/components/independence-summary";
 import { activeChallengeAttempt, challengeReminder } from "@/domain/training";
 import { behaviourLabel } from "@/domain/behaviours";
@@ -97,6 +98,12 @@ export default function TodayPage() {
     .filter((step) => !step.completedAt)
     .reduce((sum, step) => sum + step.estimatedMinutes, 0);
   const streak = consistency(store.events, new Date().toISOString(), 28, store.user?.timezoneOffsetMinutes ?? 0);
+  // Every day the user has ever practised, not just the last four weeks. A
+  // returning user with six weeks of history must not be told they have no
+  // history — that is the first sentence they read after being away.
+  const lifetimeDays = new Set(
+    store.events.map((event) => localDateFrom(event.at, store.user?.timezoneOffsetMinutes ?? 0)),
+  ).size;
   const independence = store.independence;
   const checkIns = store.missionCheckIns;
 
@@ -399,8 +406,14 @@ export default function TodayPage() {
       <p className="mt-2 text-center text-[11px]" style={{ color: "var(--text-faint)" }}>
         {streak.activeDays > 0
           ? `${streak.activeDays} day${streak.activeDays === 1 ? "" : "s"} of practice in the last four weeks.`
-          : "No practice logged yet."}{" "}
-        Training more than this does not speed anything up.
+          : lifetimeDays > 0
+            ? `No practice in the last four weeks — you have practised on ${lifetimeDays} day${lifetimeDays === 1 ? "" : "s"} in total.`
+            : "No practice logged yet."}{" "}
+        {streak.activeDays > 0
+          ? "Rapport will tell you if more practice would help."
+          : lifetimeDays > 0
+            ? "Pick up where you left off when you are ready."
+            : "A short session is a fine start."}
       </p>
     </>
   );

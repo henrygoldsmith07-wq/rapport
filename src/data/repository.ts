@@ -5,6 +5,12 @@ import type { DomainEvent } from "@/domain/events";
 import { mergeEventLogs, mergeWithTombstones, type DeletionTombstone } from "@/domain/event-merge";
 import { emptyHumanEvidence } from "@/domain/human-evidence";
 import type { HumanEvidenceState } from "@/domain/human-evidence";
+import {
+  BENCHMARK_DATA_KIND,
+  PRODUCT_DATA_KIND,
+  deletionCheck,
+  exportSeparationCheck,
+} from "@/domain/privacy";
 import { redact, shouldRedact } from "@/domain/reflection";
 import type { MissionRecord } from "@/domain/real-world-mission";
 import type { UpcomingSituation } from "@/domain/preparation";
@@ -350,8 +356,17 @@ export async function saveCorpusBenchmark(corpus: CorpusBenchmark): Promise<void
 
 export async function deleteCorpusBenchmark(): Promise<void> {
   const database = await db();
+  const before = await getCorpusBenchmark();
   await database.delete("meta", CORPUS_BENCHMARK_META_KEY);
   await database.delete("meta", BENCHMARK_CONSENT_KEY);
+  // Invariant 4: research data is separable, and deleting it must actually
+  // delete it. Checked after the fact, so a partial delete cannot pass
+  // silently — it stops here instead.
+  const after = await getCorpusBenchmark();
+  const check = deletionCheck(before, after, BENCHMARK_DATA_KIND);
+  if (!check.ok) {
+    throw new Error(`Benchmark deletion did not complete: ${check.reasons.join("; ")}`);
+  }
 }
 
 /** Whether benchmark sharing is opted-in. Default false. */
@@ -806,7 +821,7 @@ export async function exportAll(now: string): Promise<{
     getLearnedRetentionMeta(),
     getDeletionTombstones(),
   ]);
-  return {
+  const payload = {
     exportedAt: now,
     version: SCORING_MODEL_VERSION,
     snapshot: data,
@@ -819,6 +834,14 @@ export async function exportAll(now: string): Promise<{
     },
     tombstones,
   };
+  // Invariant 3: a normal export is the product, and never the benchmark.
+  // Enforced here rather than trusted, so a future field cannot smuggle the
+  // corpus out to a file the user believes holds only their own data.
+  const check = exportSeparationCheck(payload, undefined);
+  if (!check.ok) {
+    throw new Error(`Export would have leaked benchmark data: ${check.reasons.join("; ")}`);
+  }
+  return payload;
 }
 
 /**
@@ -855,6 +878,14 @@ export async function wipe(): Promise<void> {
   }
   await tx.done;
   learnedHalfLivesCache = null;
+  // Invariant 5: deletion is complete. The event log is the source of truth
+  // for every number the product shows, so if any of it survives the wipe the
+  // product would rebuild a history the user believes they erased.
+  const after = await allEvents();
+  const check = deletionCheck(undefined, { events: after }, PRODUCT_DATA_KIND);
+  if (!check.ok) {
+    throw new Error(`Wipe did not complete: ${check.reasons.join("; ")}`);
+  }
 }
 
 /** Delete one reflection and its derived signal. Available from the UI on every entry. */

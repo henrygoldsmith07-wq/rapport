@@ -1,5 +1,15 @@
 # Rapport — randomised controlled trial protocol
 
+**Status: designed and implemented, not running.** The analysis code exists
+(`src/domain/study.ts` — `randomiseGroup`, `analyseCohort`, `analyseRCT`, and
+the `RCT_PROTOCOL` constants below), but the product has no enrolment, no
+consent flow, no timepoint capture, no active-control arm, no held-out
+scenario set, and no report surface. `randomiseGroup` is called from nowhere in
+`src/`; the only importer of `study.ts` is `tests/study.test.ts`.
+
+This document is therefore a specification, not a description of something
+happening. Do not read it as evidence that the trial is underway.
+
 **Version.** 2.0 (supersedes the single-arm prospective cohort, which is
 retained as a pilot for power estimation only).
 

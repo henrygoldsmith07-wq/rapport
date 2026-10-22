@@ -1,5 +1,5 @@
 import { behaviourForSkill } from "./behaviours";
-import { attemptLanded } from "./real-world-mission";
+import { realWorldLandingCount, type MissionRecord } from "./real-world-mission";
 import { buildTransferRecords, delayedTransferCheck, trainedVersusUntrained } from "./transfer";
 import type {
   ChallengeAttempt,
@@ -8,6 +8,9 @@ import type {
   Simulation,
   SimulationEvaluation,
 } from "./types";
+// Type-only: erased at compile time, so this module keeps depending on the
+// landing rule without taking a runtime dependency on the preparation feature.
+import type { UpcomingSituation } from "./preparation";
 
 // ---------------------------------------------------------------------------
 // The transfer evidence behind the independence stage.
@@ -38,10 +41,27 @@ export interface TransferEvidenceInput {
   simulations: Simulation[];
   attempts: ChallengeAttempt[];
   reflections: Reflection[];
+  /**
+   * The mission records, when the caller has them. They carry the user's own
+   * report of whether the behaviour landed, which the attempt record alone
+   * cannot: a mission answered "they responded" is a landing even when the
+   * moment was rated hard.
+   */
+  missions?: MissionRecord[];
+  /**
+   * Situations the user prepared for and then handled. Separate real-world
+   * attempts with their own record, so there is nothing to de-duplicate
+   * against.
+   */
+  situations?: UpcomingSituation[];
 }
 
 export interface TransferEvidence {
-  /** Real-world missions completed and not rated as hard. A self-report. */
+  /**
+   * Real-world landings: missions the user reported landing, and prepared
+   * situations they then handled. A self-report, counted by the same rule the
+   * independence stage gate uses, so the two can never disagree.
+   */
   landings: number;
   /** Transfer loops that closed end to end on deterministic transcript scores. */
   closedLoops: number;
@@ -76,8 +96,20 @@ export function transferEvidence(input: TransferEvidenceInput): TransferEvidence
   // The bar for "landed" is defined once, in real-world-mission.ts, so every
   // source that can claim a landing agrees on what it means. This used to carry
   // its own copy of the test, which had drifted: it excluded only "no", so a
-  // "no opportunity" report counted as a real-world success.
-  const landings = input.attempts.filter(attemptLanded).length;
+  // "no opportunity" report counted as a real-world success. It then drifted
+  // the other way, when it was reduced to reading the attempt record alone:
+  // the stage gate read the mission ladder and the prepared situations too,
+  // so this count could sit below the count the gate used, and the Progress
+  // screen could say "Missions landed: 0" beside a stage that said otherwise.
+  // One rule, one count: realWorldLandingCount.
+  //
+  // Without missions and situations the rule reduces to the attempt-level bar,
+  // so a caller that cannot supply them keeps the behaviour it had.
+  const landings = realWorldLandingCount(
+    input.attempts,
+    input.missions ?? [],
+    input.situations ?? [],
+  );
 
   // An empty set, deliberately. transfer.ts treats an absent set as "assume
   // human-validated", which is the right default for a research harness and the

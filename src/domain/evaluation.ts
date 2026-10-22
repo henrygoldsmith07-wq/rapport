@@ -42,7 +42,31 @@ const STOP_WORDS = new Set([
   "what", "how", "why", "when", "where", "who", "which", "not", "get", "got", "would", "could", "should",
 ]);
 
-const OPEN_QUESTION_STARTERS = ["what", "how", "which", "why", "tell me", "what's", "how's"];
+/**
+ * Open questions invite an answer longer than a word; closed ones can be
+ * answered with yes or no. The first interrogative in a segment decides which
+ * one it is — and it does not have to be the first word of the turn. People
+ * say "So what made you decide to do that?" and "Hi Sam, what do you actually
+ * work on?", and reading only the first token called those closed, which
+ * reports a strength back to someone as a fault.
+ */
+const OPEN_QUESTION_WORDS = ["what", "how", "which", "why", "tell"];
+/** Auxiliaries that make a question answerable with yes or no. */
+const CLOSED_QUESTION_AUXILIARIES = [
+  "do", "does", "did", "is", "are", "was", "were", "can", "could",
+  "will", "would", "should", "has", "have", "had",
+];
+/**
+ * Contractions as they are actually typed. A negated auxiliary still decides
+ * that a question is a yes/no question, so "don't" has to arrive as "do".
+ */
+const CONTRACTED_QUESTION_WORDS: Record<string, string> = {
+  "don't": "do", "doesn't": "does", "didn't": "did",
+  "isn't": "is", "aren't": "are", "wasn't": "was", "weren't": "were",
+  "can't": "can", "couldn't": "could", "wouldn't": "would", "shouldn't": "should",
+  "hasn't": "has", "haven't": "have", "hadn't": "had",
+  "won't": "will", "shan't": "shall", "mustn't": "must", "mightn't": "might",
+};
 
 const REFLECTION_MARKERS = [
   "so you", "sounds like", "so it", "you're saying", "youre saying", "it seems like", "so that means",
@@ -177,6 +201,30 @@ function questionCount(text: string): number {
   return (text.match(/\?/g) ?? []).length;
 }
 
+/** "what's" -> "what", "don't" -> "do", "how'd" -> "how". */
+function normaliseQuestionWord(word: string): string {
+  const contracted = CONTRACTED_QUESTION_WORDS[word];
+  if (contracted) return contracted;
+  const base = /^[a-z]+'(?:s|d|re|ve|ll|m|t)$/.exec(word);
+  return base ? word.slice(0, word.indexOf("'")) : word;
+}
+
+/**
+ * Whether one question segment is open. The first interrogative in it decides:
+ * an auxiliary makes the question a yes/no question however it is worded — "Can
+ * you pass the salt?" is closed even though no wh-word appears in it — and a
+ * wh-word makes it open wherever in the segment it appears.
+ */
+function isOpenQuestion(segment: string): boolean {
+  const words = segment.toLowerCase().replace(/’/g, "'").split(/[^a-z0-9']+/).filter(Boolean);
+  for (const word of words) {
+    const normalised = normaliseQuestionWord(word);
+    if (CLOSED_QUESTION_AUXILIARIES.includes(normalised)) return false;
+    if (OPEN_QUESTION_WORDS.includes(normalised)) return true;
+  }
+  return false;
+}
+
 function questionKinds(text: string): { open: number; closed: number; total: number } {
   const segments = text
     .split("?")
@@ -186,11 +234,7 @@ function questionKinds(text: string): { open: number; closed: number; total: num
   let open = 0;
   let closed = 0;
   for (const segment of segments) {
-    const isOpen = OPEN_QUESTION_STARTERS.some((starter) => {
-      const pattern = new RegExp(`^${starter.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\b|['’])`, "i");
-      return pattern.test(segment);
-    });
-    if (isOpen) open += 1;
+    if (isOpenQuestion(segment)) open += 1;
     else closed += 1;
   }
   return { open, closed, total: open + closed };

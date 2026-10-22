@@ -2,7 +2,7 @@ import { applyEvidence, applyUserCorrection, initialSkillState } from "./mastery
 import type { Evidence } from "./mastery";
 import { localDateFrom } from "./scheduling";
 import { SKILLS } from "./skills";
-import type { BehaviourKey, ChallengeOutcome, Id, IsoInstant, UserSkillState } from "./types";
+import type { AssistLevel, BehaviourKey, ChallengeOutcome, Id, IsoInstant, UserSkillState } from "./types";
 
 // ---------------------------------------------------------------------------
 // Event log.
@@ -29,6 +29,13 @@ export type DomainEvent =
       difficulty: number;
       reliability: number;
       behaviours: { key: BehaviourKey; score: number }[];
+      /**
+       * How much scaffolding the simulator was offering when this conversation
+       * was evaluated. Optional so logs written before it was recorded still
+       * replay; such a log says nothing about assistance, and anything that
+       * wants to claim assistance was off has to wait for a log that says so.
+       */
+      assistLevel?: AssistLevel;
       /** Per-skill evidence when the evaluator can trace a behaviour to a skill. */
       skillEvidence?: { skillId: Id; performance: number; reliability: number }[];
     }

@@ -4,7 +4,8 @@ import { useMemo, useState } from "react";
 import { Check, Info, X } from "lucide-react";
 import { confidenceLabel } from "@/domain/analytics";
 import { recomputeStates } from "@/domain/events";
-import { countActivity, difficultyTrends, skillProgress } from "@/domain/progress";
+import { countActivity, difficultyTrends, easierTrends, harderTrends, skillProgress } from "@/domain/progress";
+import type { DifficultyTrend } from "@/domain/progress";
 import { getSkill } from "@/domain/skills";
 import { analyse, EXPERIMENT_TEMPLATES, createExperiment, progressOf, MEASURE_LABELS } from "@/domain/experiments";
 import { buildEvidenceLedger } from "@/domain/evidence";
@@ -209,7 +210,7 @@ function RealSituationsTab() {
   const counts = countActivity(store.events);
   const focusSkillId = todayPlan?.session.focusSkillId;
   const focusSkill = focusSkillId ? getSkill(focusSkillId) : undefined;
-  const trends = difficultyTrends(store.attempts).filter((trend) => trend.statement);
+  const trends = difficultyTrends(store.attempts);
   const evidenceLedger = buildEvidenceLedger({
     evaluations: store.evaluations,
     simulations: store.simulations,
@@ -241,7 +242,7 @@ function RealSituationsTab() {
         </p>
 
         <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <Stat label="Real-world attempts" value={counts.challengesAttempted} />
+          <Stat label="Real-world attempts" value={counts.challengesAttempted} hint="you reported attempting them" />
           <Stat label="Missions landed" value={transfer.landings} hint="done, and not rated hard" />
           <Stat label="Used unprompted" value={countUnprompted(independence)} hint="confirmed at a later check-in" />
           <Stat label="Checked by a person" value={transfer.validatedLoops} hint="human raters: none" />
@@ -278,20 +279,11 @@ function RealSituationsTab() {
       </Card>
 
       {/* 3 · Getting easier? */}
-      <Card as="section">
-        <h2 className="text-base font-semibold">Getting easier?</h2>
-        <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
-          Whether the same situations are feeling less effortful — from your own 1–5 ratings after each real
-          attempt, not inferred.
-        </p>
-        {trends.length > 0 ? (
-          <Evidence items={trends.map((trend) => trend.statement as string)} />
-        ) : (
-          <p className="mt-3 text-sm" style={{ color: "var(--text-faint)" }}>
-            Not enough real attempts yet to see a trend. Two attempts in different situations would start one.
-          </p>
-        )}
-      </Card>
+      <GettingEasierCard trends={trends} />
+
+      {/* A trend that went the other way is still worth showing — but under its
+          own heading, so that "Getting easier?" only ever answers its question. */}
+      <GettingHarderCard trends={trends} />
 
       {/* 4 · Less support */}
       <Card as="section">
@@ -382,6 +374,72 @@ function countUnprompted(independence: { evidence: { label: string; value: strin
   const line = independence.evidence.find((item) => item.label === "Used without prompting");
   const parsed = line ? Number.parseInt(line.value, 10) : 0;
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/**
+ * "Getting easier?"
+ *
+ * The card answers one question, so it can only show the trends that answer it.
+ * A trend that got harder is a true and useful thing to say — but not under
+ * this heading, so it gets its own card instead.
+ *
+ * The copy describes what the trend actually is: attempts grouped by skill, so
+ * one skill counts across several situations, and four attempts of that skill
+ * before there is anything to say.
+ */
+export function GettingEasierCard({ trends }: { trends: DifficultyTrend[] }) {
+  const reported = trends.filter((trend) => trend.statement);
+  const easier = easierTrends(reported);
+  const harder = harderTrends(reported);
+  return (
+    <Card as="section">
+      <h2 className="text-base font-semibold">Getting easier?</h2>
+      <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
+        Whether the skills you are working on are feeling less effortful — from your own 1–5 ratings after
+        each real attempt, not inferred.
+      </p>
+      <p className="mt-1 text-xs" style={{ color: "var(--text-faint)" }}>
+        Attempts are grouped by skill, so the same skill counts across different situations.
+      </p>
+      {easier.length > 0 ? (
+        <Evidence items={easier.map((trend) => trend.statement as string)} />
+      ) : harder.length > 0 ? (
+        <p className="mt-3 text-sm" style={{ color: "var(--text-faint)" }}>
+          Nothing has got easier yet — your recent attempts have felt harder. That is shown below.
+        </p>
+      ) : trends.length > 0 ? (
+        <p className="mt-3 text-sm" style={{ color: "var(--text-faint)" }}>
+          Your difficulty has not moved far enough to say anything about it yet.
+        </p>
+      ) : (
+        <p className="mt-3 text-sm" style={{ color: "var(--text-faint)" }}>
+          Not enough real attempts yet to see a trend. Four attempts of the same skill will start one — they
+          do not have to be the same situation.
+        </p>
+      )}
+    </Card>
+  );
+}
+
+/**
+ * The other direction.
+ *
+ * A trend that got harder is worth knowing, and hiding it would be its own
+ * kind of dishonesty — so it is shown, under a heading that says what it is.
+ */
+export function GettingHarderCard({ trends }: { trends: DifficultyTrend[] }) {
+  const harder = harderTrends(trends.filter((trend) => trend.statement));
+  if (harder.length === 0) return null;
+  return (
+    <Card as="section">
+      <h2 className="text-base font-semibold">Getting harder?</h2>
+      <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
+        Where your recent attempts felt harder than the earlier ones — from your own 1–5 ratings, and only
+        from attempts that actually happened.
+      </p>
+      <Evidence items={harder.map((trend) => trend.statement as string)} />
+    </Card>
+  );
 }
 
 /**
@@ -544,8 +602,8 @@ function ActivityTab() {
         <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
           <Stat label="Skills practised" value={counts.skillsPractised} />
           <Stat label="Practice conversations" value={counts.simulations} />
-          <Stat label="Real-world attempts" value={counts.challengesAttempted} />
-          <Stat label="Missions completed" value={counts.challengesCompleted} />
+          <Stat label="Challenges logged" value={counts.challengesLogged} hint="every check-in, done or not" />
+          <Stat label="Challenges completed" value={counts.challengesCompleted} hint="you said you did it" />
           <Stat label="Lessons read" value={counts.lessons} />
           <Stat label="Reflections" value={counts.reflections} />
         </dl>

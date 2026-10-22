@@ -347,8 +347,14 @@ export interface PrepStep {
   rationale: string;
   /** Rough minutes, so the plan is honest about its own cost. */
   minutes: number;
-  /** Deep link into the app where the step happens. */
-  href: string;
+  /**
+   * Deep link into the app where the step happens.
+   *
+   * Absent for steps that happen outside the app. The final step of a plan is
+   * the real thing, and pointing that at a practice conversation would claim
+   * the app can rehearse the thing the app exists to help you do for real.
+   */
+  href?: string;
 }
 
 export interface PrepFocusSkill {
@@ -512,7 +518,7 @@ export function buildPreparationPlan(input: {
       .map((f) => f.skill.name)
       .join(", ")}.`,
     minutes: 0,
-    href: "/practise",
+    // No link: this step happens in the room, not in the app.
   });
 
   const successDefinition =

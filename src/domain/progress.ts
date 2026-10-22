@@ -19,7 +19,23 @@ import type { ChallengeAttempt, Id, IsoDate, SkillDomain, UserSkillState } from 
 
 export interface ActivityCounts {
   simulations: number;
+  /**
+   * Every real-world check-in that was recorded, including the ones the user
+   * answered "no" to. This is app usage, not evidence.
+   */
+  challengesLogged: number;
+  /**
+   * Real-world attempts that actually happened: the user reported using the
+   * behaviour. A check-in answered "no" is not an attempt — the moment never
+   * came — so counting it as one would tell the user they tried something they
+   * have just said they did not try.
+   */
   challengesAttempted: number;
+  /**
+   * Attempts the user reported completing outright ("yes", rather than
+   * "partly"). "Partly" is an attempt that happened, but it is not a completed
+   * one.
+   */
   challengesCompleted: number;
   reflections: number;
   lessons: number;
@@ -33,6 +49,7 @@ export function countActivity(events: DomainEvent[], since?: IsoDate, timezoneOf
     : events;
   const skills = new Set<Id>();
   let simulations = 0;
+  let challengesLogged = 0;
   let challengesAttempted = 0;
   let challengesCompleted = 0;
   let reflections = 0;
@@ -46,8 +63,13 @@ export function countActivity(events: DomainEvent[], since?: IsoDate, timezoneOf
         event.skillIds.forEach((id) => skills.add(id));
         break;
       case "challenge-attempted":
+        challengesLogged += 1;
+        // "Did you attempt it? — No" is not an attempt. The event stays in the
+        // log, because a logged non-attempt is information about confidence,
+        // but it must not be counted as something the user did.
+        if (event.outcome === "no") break;
         challengesAttempted += 1;
-        if (event.outcome !== "no") challengesCompleted += 1;
+        if (event.outcome === "yes") challengesCompleted += 1;
         skills.add(event.skillId);
         break;
       case "lesson-read":
@@ -67,6 +89,7 @@ export function countActivity(events: DomainEvent[], since?: IsoDate, timezoneOf
 
   return {
     simulations,
+    challengesLogged,
     challengesAttempted,
     challengesCompleted,
     reflections,
@@ -203,6 +226,13 @@ export function difficultyTrends(attempts: ChallengeAttempt[], minSamples = 4): 
   const bySkill = new Map<Id, ChallengeAttempt[]>();
   for (const attempt of attempts) {
     if (attempt.perceivedDifficulty === undefined) continue;
+    // A moment that never happened is silence, not a failed attempt. The store
+    // records a rating for every check-in, including the ones where the
+    // situation never arose or the user did not try it — and mixing those into
+    // a trend lets two non-events manufacture an improvement.
+    if (attempt.outcome === "no" || attempt.outcome === "no-opportunity" || attempt.outcome === "wrong-situation") {
+      continue;
+    }
     const list = bySkill.get(attempt.challenge.skillId) ?? [];
     list.push(attempt);
     bySkill.set(attempt.challenge.skillId, list);
@@ -232,6 +262,23 @@ export function difficultyTrends(attempts: ChallengeAttempt[], minSamples = 4): 
     });
   }
   return trends.sort((a, b) => b.earlierAverage - b.recentAverage - (a.earlierAverage - a.recentAverage));
+}
+
+/**
+ * The trends that answer "is it getting easier?".
+ *
+ * A trend that went the other way is a real fact and worth showing, but it is
+ * not an answer to this question — so the two directions are kept apart here
+ * rather than in the view, where a heading would end up answering a question
+ * it does not address.
+ */
+export function easierTrends(trends: DifficultyTrend[]): DifficultyTrend[] {
+  return trends.filter((trend) => trend.recentAverage < trend.earlierAverage);
+}
+
+/** The trends that answer "is it getting harder?". */
+export function harderTrends(trends: DifficultyTrend[]): DifficultyTrend[] {
+  return trends.filter((trend) => trend.recentAverage > trend.earlierAverage);
 }
 
 function mean(values: number[]): number {

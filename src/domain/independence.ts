@@ -486,12 +486,19 @@ export function assessIndependence(input: IndependenceInput): IndependenceAssess
   }
   evidence.push({
     label: "Real-world transfer",
+    // Strongest signal first: a transfer a person checked, then behaviour that
+    // came back without a prompt, then a landing the user reported. The
+    // landings used to be missing from this line entirely, so a user with real
+    // landings on file was told "none recorded yet" by the same screen whose
+    // stage gate was counting those landings.
     value:
       validatedTransfers > 0
         ? validatedTransfers + " validated transfer" + plural(validatedTransfers)
         : unpromptedMissions > 0
           ? unpromptedMissions + " mission" + plural(unpromptedMissions) + " repeated without a prompt"
-          : "none recorded yet",
+          : realWorldLandings > 0
+            ? realWorldLandings + " mission" + plural(realWorldLandings) + " landed in real life"
+            : "none recorded yet",
   });
   if (unpromptedEvidence > 0) {
     evidence.push({

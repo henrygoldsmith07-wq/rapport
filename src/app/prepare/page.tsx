@@ -195,7 +195,7 @@ function PreparationCard({ plan }: { plan: PreparationPlan }) {
                       {step.rationale}
                     </p>
                   </div>
-                  {step.minutes > 0 ? (
+                  {step.minutes > 0 && step.href ? (
                     <Link
                       href={step.href}
                       className="shrink-0 text-xs underline"
