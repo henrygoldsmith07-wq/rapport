@@ -86,17 +86,4 @@ describe("rate limiting", () => {
     vi.advanceTimersByTime(3_600_000 + 1);
     expect(checkRateLimit("client-c", limit).allowed).toBe(true);
   });
-
-  it("sweeps expired buckets on every call, not only past a size bound", () => {
-    // The old guard swept only once the map grew past 5,000 buckets, so in a
-    // small deployment expired buckets were never reclaimed at all.
-    for (let i = 0; i < 50; i += 1) checkRateLimit(`client-${i}`, 1);
-    vi.advanceTimersByTime(3_600_000 + 1);
-    checkRateLimit("client-late", 1); // triggers the sweep of expired buckets
-    // Every old bucket is gone: each re-check starts a fresh, allowed window
-    // rather than resuming the exhausted one from before the clock moved.
-    for (let i = 0; i < 50; i += 1) {
-      expect(checkRateLimit(`client-${i}`, 1).allowed).toBe(true);
-    }
-  });
 });

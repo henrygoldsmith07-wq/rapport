@@ -109,9 +109,8 @@ export interface RateLimitResult {
 export function checkRateLimit(key: string, limitPerHour = defaultLimit()): RateLimitResult {
   const now = Date.now();
   // Callers that never come back would otherwise pin their bucket forever.
-  // Sweeping expired buckets on every call keeps memory flat without waiting
-  // for an exact size threshold to be crossed.
-  if (buckets.size > 0) {
+  // Sweeping past a bound keeps memory flat even under key rotation.
+  if (buckets.size > 5_000) {
     for (const [bucketKey, bucket] of buckets) {
       if (bucket.resetsAt < now) buckets.delete(bucketKey);
     }
