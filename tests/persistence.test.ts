@@ -284,6 +284,19 @@ describe("repository", () => {
     expect((await repo.getUser())?.displayName).toBe("Keep me");
   });
 
+  it("rejects malformed upcoming situations before restore", () => {
+    expect(() =>
+      repo.parseImportPayload({
+        snapshot: {
+          user: { id: "local" },
+          preference: { userId: "local" },
+          upcomingSituations: "not-an-array",
+        },
+        events: [],
+      }),
+    ).toThrow('The backup field "upcomingSituations" is invalid.');
+  });
+
   it("applies newer remote deletion tombstones during sync merge", async () => {
     await repo.put("reflections", {
       id: "reflection-delete-me",
