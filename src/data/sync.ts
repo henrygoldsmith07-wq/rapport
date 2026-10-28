@@ -135,7 +135,7 @@ export async function pull(passphrase: string, now: string, options: { force?: b
     const message = error instanceof Error ? error.message : String(error);
     // A decryption failure is almost always a wrong passphrase; say that rather
     // than surfacing a WebCrypto error.
-    if (/operation-specific reason|decrypt/i.test(message)) {
+    if (/operation-specific reason|decrypt|malformed/i.test(message)) {
       return { status: "error", message: "Could not decrypt the synced copy. Check the passphrase — it is the one you set when enabling sync." };
     }
     return { status: "error", message };
