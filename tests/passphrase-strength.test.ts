@@ -18,7 +18,7 @@ describe("passphraseStrength", () => {
 
   it("rejects a long single-class word", () => {
     expect(passphraseStrength("aaaaaaaabbbb").ok).toBe(false); // 12 chars, 1 word, 1 class
-    expect(passphraseStrength("purple elephant42").ok).toBe(false); // 2 words, 2 classes
+    expect(passphraseStrength("purple elephants").ok).toBe(false); // 2 words, 2 classes (lowercase + space)
   });
 
   it("rejects whitespace-only padding that reaches the length minimum", () => {
