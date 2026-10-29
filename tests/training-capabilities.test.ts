@@ -103,6 +103,31 @@ describe("adaptive training policy", () => {
     expect(recentCompletedChallengeIds(attempts, 2)).toEqual(["new", "old"]);
   });
 
+  it("keeps the recent-history window bounded and normalises invalid limits", () => {
+    const challenge = {
+      id: "ch.test",
+      skillId: "conv.follow-up",
+      difficulty: 2 as const,
+      objective: "Ask a follow-up.",
+      context: "Any conversation.",
+      completionCriteria: ["Ask one"],
+      reflectionPrompt: "How did it go?",
+      contexts: ["social" as const],
+    };
+    const attempts: ChallengeAttempt[] = Array.from({ length: 20 }, (_, index) => ({
+      id: `a-${index}`,
+      userId: "u",
+      challengeId: `challenge-${index}`,
+      challenge: { ...challenge, id: `challenge-${index}` },
+      assignedAt: `2026-03-${String(index + 1).padStart(2, "0")}T09:00:00.000Z`,
+      completedAt: `2026-03-${String(index + 1).padStart(2, "0")}T10:00:00.000Z`,
+    }));
+
+    expect(recentCompletedChallengeIds(attempts, 2.9)).toEqual(["challenge-19", "challenge-18"]);
+    expect(recentCompletedChallengeIds(attempts, Number.NaN)).toEqual([]);
+    expect(recentCompletedChallengeIds(attempts, Number.POSITIVE_INFINITY)).toEqual([]);
+  });
+
   it("marks a mission with the behaviour it is meant to transfer", () => {
     const state = initialSkillState("u", "conv.follow-up", NOW);
     const selection = selectChallenge("conv.follow-up", state, [], ["social"], "followUpQuality");
