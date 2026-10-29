@@ -75,11 +75,24 @@ export async function seal(data: unknown, passphrase: string): Promise<SealedPay
 }
 
 export async function open<T>(payload: SealedPayload, passphrase: string): Promise<T> {
-  const key = await deriveKey(passphrase, fromBase64(payload.salt));
+  let salt: Uint8Array;
+  let iv: Uint8Array;
+  let ciphertext: Uint8Array;
+  try {
+    salt = fromBase64(payload.salt);
+    iv = fromBase64(payload.iv);
+    ciphertext = fromBase64(payload.ciphertext);
+  } catch {
+    // A row that is not valid base64 is a corrupt or truncated blob, not a
+    // bug to debug in the browser console. Surface it like any other
+    // decryption failure so callers show one honest message.
+    throw new Error("The encrypted payload is malformed and could not be decrypted.");
+  }
+  const key = await deriveKey(passphrase, salt);
   const plain = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: fromBase64(payload.iv) as BufferSource },
+    { name: "AES-GCM", iv: iv as BufferSource },
     key,
-    fromBase64(payload.ciphertext) as BufferSource,
+    ciphertext as BufferSource,
   );
   return JSON.parse(new TextDecoder().decode(plain)) as T;
 }

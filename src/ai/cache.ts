@@ -61,11 +61,25 @@ export function get<T>(task: AiTask, key: string): T | null {
 export function set(task: AiTask, key: string, value: unknown): void {
   const ttl = CACHEABLE[task] ?? 0;
   if (ttl <= 0) return;
-  if (store.size >= MAX_ENTRIES) {
-    const oldest = [...store.entries()].sort((a, b) => a[1].expiresAt - b[1].expiresAt)[0];
-    if (oldest) store.delete(oldest[0]);
+  // Expired entries are dead weight: sweep them all on every write instead of
+  // leaving them pinned until the size boundary is hit, then pick the victim
+  // with a single linear scan rather than sorting the whole map.
+  const now = Date.now();
+  for (const [existingKey, existing] of store) {
+    if (existing.expiresAt < now) store.delete(existingKey);
   }
-  store.set(key, { value, expiresAt: Date.now() + ttl });
+  if (store.size >= MAX_ENTRIES) {
+    let oldestKey: string | null = null;
+    let oldestExpiresAt = Number.POSITIVE_INFINITY;
+    for (const [existingKey, existing] of store) {
+      if (existing.expiresAt < oldestExpiresAt) {
+        oldestExpiresAt = existing.expiresAt;
+        oldestKey = existingKey;
+      }
+    }
+    if (oldestKey) store.delete(oldestKey);
+  }
+  store.set(key, { value, expiresAt: now + ttl });
 }
 
 export function clearCache(): void {

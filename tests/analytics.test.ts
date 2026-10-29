@@ -52,6 +52,23 @@ describe("insight engine", () => {
     expect(insights.length).toBe(0);
   });
 
+  it("normalises the public insight limit before slicing results", () => {
+    const input = {
+      userId: "u",
+      states,
+      previousStates: states,
+      attempts: [
+        ...[5, 5, 4, 5].map((value, index) => attempt("grp.joining", index + 2, value)),
+        ...[2, 2, 3, 2].map((value, index) => attempt("conv.follow-up", index + 8, value)),
+      ],
+      events: [],
+      now: NOW,
+    };
+    expect(generateInsights(input, -1)).toEqual([]);
+    expect(generateInsights(input, Number.NaN)).toEqual([]);
+    expect(generateInsights(input, 1.9)).toHaveLength(1);
+  });
+
   it("compares group and one-to-one difficulty once there is enough of each", () => {
     const attempts = [
       ...[5, 5, 4, 5].map((value, index) => attempt("grp.joining", index + 2, value)),

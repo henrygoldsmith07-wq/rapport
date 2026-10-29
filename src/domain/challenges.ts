@@ -294,16 +294,27 @@ export function recentCompletedChallengeIds(
   history: readonly ChallengeAttempt[],
   limit = 12,
 ): Id[] {
-  return history
-    .filter((attempt) => attempt.completedAt || attempt.skippedAt)
-    .slice()
-    .sort((a, b) => {
-      const aAt = a.completedAt ?? a.skippedAt ?? a.assignedAt;
-      const bAt = b.completedAt ?? b.skippedAt ?? b.assignedAt;
-      return bAt.localeCompare(aAt);
-    })
-    .slice(0, Math.max(0, limit))
-    .map((attempt) => attempt.challengeId);
+  const max = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 0;
+  if (max === 0) return [];
+
+  // Keep only the requested window while scanning. Selection runs whenever a
+  // challenge is assigned, and sorting a long append-only history would make
+  // that path pay for records it will never inspect.
+  const recent: ChallengeAttempt[] = [];
+  for (const attempt of history) {
+    if (!attempt.completedAt && !attempt.skippedAt) continue;
+    const at = attempt.completedAt ?? attempt.skippedAt ?? attempt.assignedAt;
+    let index = 0;
+    while (index < recent.length) {
+      const existing = recent[index]!;
+      const existingAt = existing.completedAt ?? existing.skippedAt ?? existing.assignedAt;
+      if (at.localeCompare(existingAt) > 0) break;
+      index += 1;
+    }
+    recent.splice(index, 0, attempt);
+    if (recent.length > max) recent.pop();
+  }
+  return recent.map((attempt) => attempt.challengeId);
 }
 
 export interface ChallengeSelection {

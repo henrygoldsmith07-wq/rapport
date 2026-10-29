@@ -673,6 +673,7 @@ const SNAPSHOT_ARRAY_FIELDS = [
   "generatedChallenges",
   "savedScenarios",
   "missions",
+  "upcomingSituations",
 ] as const;
 
 function recordLike(value: unknown): value is Record<string, unknown> {
