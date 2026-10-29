@@ -239,6 +239,9 @@ function practiceRhythm(input: InsightInput): Insight | null {
  * that scrolls stops being read, and the marginal insight is always the weakest.
  */
 export function generateInsights(input: InsightInput, limit = 4): Insight[] {
+  const max = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 0;
+  if (max === 0) return [];
+
   const groupSolo = groupVsOneToOne(input);
   const simImprovement = simulationImprovement(input);
   const rhythm = practiceRhythm(input);
@@ -258,7 +261,7 @@ export function generateInsights(input: InsightInput, limit = 4): Insight[] {
       if (a.kind !== b.kind) return a.kind === "observation" ? -1 : 1;
       return b.confidence - a.confidence;
     })
-    .slice(0, limit);
+    .slice(0, max);
 }
 
 /**
