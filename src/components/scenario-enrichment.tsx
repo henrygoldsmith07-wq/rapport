@@ -37,28 +37,38 @@ export function applyEnrichment(
   // the reply: they are what makes the practice a particular difficulty, and a
   // model that could set them could set the practice to easy.
   const source = scenario.characters;
-  const characters: SimulatedCharacter[] = enriched.characters.map((item, index) => {
-    const template = source[index] ?? source[0];
-    return {
-      id: template?.id ?? `ch.enriched.${index}`,
-      name: item.name,
-      style: template?.style ?? "friendly",
-      role: item.role,
-      background: item.background,
-      interests: item.interests.length > 0 ? item.interests : (template?.interests ?? []),
-      openness: template?.openness ?? 0.5,
-      reciprocity: template?.reciprocity ?? 0.5,
-    };
-  });
-  // Keeping the authored count means a reply cannot add a third character to a
-  // two-person scene (or drop one), which is the scenario's structure.
-  const kept = source.length > 0 ? characters.slice(0, source.length) : characters;
+  // Map over the authored characters, not the reply. A short reply must not
+  // drop one: a two-person scene stays two-person, with the missing character's
+  // authored fields preserved. An over-long reply cannot add one either.
+  const characters: SimulatedCharacter[] =
+    source.length > 0
+      ? source.map((template, index) => {
+          const item = enriched.characters[index];
+          if (!item) return { ...template };
+          return {
+            ...template,
+            name: item.name,
+            role: item.role,
+            background: item.background,
+            interests: item.interests.length > 0 ? item.interests : template.interests,
+          };
+        })
+      : enriched.characters.map((item, index) => ({
+          id: `ch.enriched.${index}`,
+          name: item.name,
+          style: "friendly" as const,
+          role: item.role,
+          background: item.background,
+          interests: item.interests,
+          openness: 0.5,
+          reciprocity: 0.5,
+        }));
 
   return {
     ...scenario,
     title: enriched.title,
     context: enriched.context,
-    characters: kept.length > 0 ? kept : scenario.characters,
+    characters: characters.length > 0 ? characters : scenario.characters,
     // `authoredBy` stays as it was. It answers "whose scenario is this in the
     // library", not "who typed the last sentence" — the user described it, and
     // it has to keep its badge and its delete button.

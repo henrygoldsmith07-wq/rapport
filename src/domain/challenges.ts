@@ -1,5 +1,5 @@
 import { requireSkill } from "./skills";
-import type { Challenge, ChallengeAttempt, Id, TrainingContext, UserSkillState } from "./types";
+import type { Challenge, ChallengeAttempt, Id, IsoInstant, TrainingContext, UserSkillState } from "./types";
 import { TRAINING_CONTEXT_LABELS } from "./types";
 import type { BehaviourKey } from "./types";
 import { behaviourForSkill, behaviourLabel } from "./behaviours";
@@ -420,8 +420,11 @@ export function replaceChallenge(
   state: UserSkillState,
   history: ChallengeAttempt[],
   contexts: TrainingContext[],
+  now: IsoInstant,
 ): ChallengeSelection {
-  const excluded = [...history, { ...attempt, skippedAt: new Date().toISOString() }];
+  // Domain functions take the clock; they never read it. `now` is required so
+  // a caller cannot accidentally make this selection depend on wall time.
+  const excluded = [...history, { ...attempt, skippedAt: now }];
   return selectChallenge(attempt.challenge.skillId, state, excluded, contexts);
 }
 

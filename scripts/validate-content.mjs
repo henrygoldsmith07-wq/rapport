@@ -128,6 +128,24 @@ for (const scenario of SCENARIOS) {
   }
   const safety = checkPracticeRequest(`${scenario.context} ${scenario.objective}`);
   if (safety.verdict !== "ok") fail(`${scenario.id}: fails the safety gate (${safety.reasons.join(", ")}).`);
+  // Character copy and criteria are shipped to users and fed to the model. The
+  // same language gate would reject them if a model produced them, so shipped
+  // content must meet it too.
+  const shippedCopy = [
+    ...scenario.evaluationCriteria,
+    ...scenario.characters.flatMap((character) => [
+      character.name,
+      character.role,
+      ...character.background,
+      ...character.interests,
+    ]),
+  ];
+  for (const text of shippedCopy) {
+    const language = checkFeedbackLanguage(text);
+    if (language.verdict !== "ok") {
+      fail(`${scenario.id}: shipped copy fails the language gate (${language.reasons.join(", ")}): ${text.slice(0, 80)}`);
+    }
+  }
 }
 
 // --- Coverage --------------------------------------------------------------

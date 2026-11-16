@@ -17,16 +17,37 @@
 // server could decrypt.
 // ---------------------------------------------------------------------------
 
-const PBKDF2_ITERATIONS = 310_000;
-const SALT_BYTES = 16;
-const IV_BYTES = 12;
+const SEAL_VERSION = 1 as const;
+
+interface KdfParams {
+  iterations: number;
+  saltBytes: number;
+  ivBytes: number;
+}
+
+/**
+ * KDF and AEAD parameters, keyed by the version recorded in the sealed blob.
+ * `open` derives with the parameters the writer used, so a future change adds
+ * a new entry here instead of silently breaking blobs written by older code.
+ */
+const KDF_PARAMS: Record<number, KdfParams> = {
+  1: { iterations: 310_000, saltBytes: 16, ivBytes: 12 },
+};
+
+function paramsFor(version: number): KdfParams {
+  const params = KDF_PARAMS[version];
+  if (!params) {
+    throw new Error(`Unsupported sealed payload version ${version}. This copy was written by a newer version of Rapport.`);
+  }
+  return params;
+}
 
 export interface SealedPayload {
   /** Base64. */
   ciphertext: string;
   iv: string;
   salt: string;
-  /** Bumped if the KDF parameters ever change, so old blobs stay readable. */
+  /** Selects the KDF/AEAD parameters used to seal this blob (see KDF_PARAMS). */
   version: 1;
 }
 
@@ -43,7 +64,7 @@ function fromBase64(value: string): Uint8Array {
   return bytes;
 }
 
-async function deriveKey(passphrase: string, salt: Uint8Array): Promise<CryptoKey> {
+async function deriveKey(passphrase: string, salt: Uint8Array, params: KdfParams): Promise<CryptoKey> {
   const material = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(passphrase),
@@ -52,7 +73,7 @@ async function deriveKey(passphrase: string, salt: Uint8Array): Promise<CryptoKe
     ["deriveKey"],
   );
   return crypto.subtle.deriveKey(
-    { name: "PBKDF2", salt: salt as BufferSource, iterations: PBKDF2_ITERATIONS, hash: "SHA-256" },
+    { name: "PBKDF2", salt: salt as BufferSource, iterations: params.iterations, hash: "SHA-256" },
     material,
     { name: "AES-GCM", length: 256 },
     false,
@@ -61,21 +82,23 @@ async function deriveKey(passphrase: string, salt: Uint8Array): Promise<CryptoKe
 }
 
 export async function seal(data: unknown, passphrase: string): Promise<SealedPayload> {
-  const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
-  const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
-  const key = await deriveKey(passphrase, salt);
+  const params = paramsFor(SEAL_VERSION);
+  const salt = crypto.getRandomValues(new Uint8Array(params.saltBytes));
+  const iv = crypto.getRandomValues(new Uint8Array(params.ivBytes));
+  const key = await deriveKey(passphrase, salt, params);
   const encoded = new TextEncoder().encode(JSON.stringify(data));
   const sealed = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv as BufferSource }, key, encoded);
   return {
     ciphertext: toBase64(new Uint8Array(sealed)),
     iv: toBase64(iv),
     salt: toBase64(salt),
-    version: 1,
+    version: SEAL_VERSION,
   };
 }
 
 export async function open<T>(payload: SealedPayload, passphrase: string): Promise<T> {
-  const key = await deriveKey(passphrase, fromBase64(payload.salt));
+  const params = paramsFor(payload.version);
+  const key = await deriveKey(passphrase, fromBase64(payload.salt), params);
   const plain = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: fromBase64(payload.iv) as BufferSource },
     key,

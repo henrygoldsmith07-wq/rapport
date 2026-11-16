@@ -177,6 +177,43 @@ describe("transfer loop lifecycle", () => {
     expect(record.phase).toBe("analysis");
   });
 
+  it("does not call a small gain validated while its own note says transfer is unproven", () => {
+    const records = buildTransferRecords({
+      skillId: "conv.follow-up",
+      behaviour: "followUpQuality",
+      evaluations: [
+        evaluation("eval-base", "sim-a", 0.4, "2026-08-01T10:00:00.000Z"),
+        evaluation("eval-unseen", "sim-b", 0.5, "2026-08-15T10:00:00.000Z"),
+      ],
+      simulations: [simulation("sim-a", "sc.a"), simulation("sim-b", "sc.b")],
+      attempts: [attempt()],
+      reflections: [reflection("attempt-1")],
+    }, NOW);
+    const record = records[0]!;
+    expect(record.gain).toBeCloseTo(0.1);
+    expect(record.validated).toBe(false);
+    expect(record.validationNote).not.toContain("Validated transfer");
+    expect(record.validationNote).toContain("transfer not yet demonstrated");
+  });
+
+  it("does not validate transfer on a challenge the user never performed", () => {
+    const records = buildTransferRecords({
+      skillId: "conv.follow-up",
+      behaviour: "followUpQuality",
+      evaluations: [
+        evaluation("eval-base", "sim-a", 0.4, "2026-08-01T10:00:00.000Z"),
+        evaluation("eval-unseen", "sim-b", 0.9, "2026-08-15T10:00:00.000Z"),
+      ],
+      simulations: [simulation("sim-a", "sc.a"), simulation("sim-b", "sc.b")],
+      attempts: [attempt({ outcome: "no-opportunity" })],
+      reflections: [{ ...reflection("attempt-1"), attempted: "no-opportunity" }],
+    }, NOW);
+    const record = records[0]!;
+    expect(record.challengeCompleted).toBe(false);
+    expect(record.validated).toBe(false);
+    expect(record.phase).toBe("challenge");
+  });
+
   it("refuses to claim transfer when the deterministic comparison is not human-validated", () => {
     const records = buildTransferRecords({
       skillId: "conv.follow-up",

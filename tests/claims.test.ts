@@ -20,6 +20,16 @@ import { MILESTONES } from "@/domain/gamification";
 
 const SRC = join(process.cwd(), "src");
 
+/**
+ * Read the source tree once. The original test re-read every file for every
+ * banned pattern, so it did the same ~2 MB of disk I/O a dozen times and could
+ * time out on a slow machine. The assertions below are unchanged.
+ */
+const SOURCE = sourceFiles(SRC).map((file) => ({
+  name: file.slice(SRC.length + 1),
+  lines: readFileSync(file, "utf8").split("\n"),
+}));
+
 function sourceFiles(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry);
@@ -64,23 +74,19 @@ const UNSUPPORTED: { pattern: RegExp; why: string }[] = [
 ];
 
 describe("no unsupported empirical claims", () => {
-  const files = sourceFiles(SRC);
-
   it("finds source files to scan", () => {
-    expect(files.length).toBeGreaterThan(20);
+    expect(SOURCE.length).toBeGreaterThan(20);
   });
 
   for (const { pattern, why } of UNSUPPORTED) {
     it("rejects copy that " + why + ": " + pattern.source, () => {
       const offenders: string[] = [];
-      for (const file of files) {
-        const text = readFileSync(file, "utf8");
-        text.split("\n").forEach((line, index) => {
+      for (const { name, lines } of SOURCE) {
+        lines.forEach((line, index) => {
           if (!pattern.test(line)) return;
           // This very file, and eslint directives, are allowed to mention them.
           if (/eslint-disable|UNSUPPORTED|Claims discipline/.test(line)) return;
-          const where = file.slice(SRC.length + 1) + ":" + String(index + 1);
-          offenders.push(where + ": " + line.trim().slice(0, 90));
+          offenders.push(name + ":" + String(index + 1) + ": " + line.trim().slice(0, 90));
         });
       }
       expect(offenders, offenders.join("\n")).toEqual([]);
@@ -89,8 +95,6 @@ describe("no unsupported empirical claims", () => {
 });
 
 describe("user-facing copy does not leak internal identifiers", () => {
-  const files = sourceFiles(SRC);
-
   it("does not show a raw training-context id to the user", () => {
     // "strangers" is the internal id for the room the product labels "New
     // people". A user who reads "Most useful in: work, study, social, family,
@@ -98,16 +102,24 @@ describe("user-facing copy does not leak internal identifiers", () => {
     // own life, and the product labels every one of these rooms properly
     // everywhere else.
     const offenders: string[] = [];
-    for (const file of files) {
-      const text = readFileSync(file, "utf8");
-      text.split("\n").forEach((line, index) => {
+    for (const { name, lines } of SOURCE) {
+      lines.forEach((line, index) => {
         if (!/contexts\.join\(/.test(line)) return;
         if (/CONTEXT_LABEL|TRAINING_CONTEXT_LABELS|label/.test(line)) return;
-        const where = file.slice(SRC.length + 1) + ":" + String(index + 1);
-        offenders.push(where + ": " + line.trim().slice(0, 90));
+        offenders.push(name + ":" + String(index + 1) + ": " + line.trim().slice(0, 90));
       });
     }
     expect(offenders, offenders.join("\n")).toEqual([]);
+  });
+});
+
+describe("destructive actions describe what they delete", () => {
+  it("does not promise that donated research data survives a backup restore", () => {
+    // Restoring clears the meta store, which is where the corpus and its
+    // consent record live. The old copy promised the opposite.
+    const settings = readFileSync(join(SRC, "app/settings/page.tsx"), "utf8");
+    expect(settings).not.toMatch(/Research benchmark data stays separate/);
+    expect(settings).toMatch(/including donated research data/);
   });
 });
 

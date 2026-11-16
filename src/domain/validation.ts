@@ -71,6 +71,13 @@ export interface ComparisonRecord {
 /** A pair of scores within this tolerance counts as aligned for confidence accuracy. */
 export const CONFIDENCE_ACCURACY_TOLERANCE = 0.15;
 
+/**
+ * Minimum number of comparisons before a per-behaviour verdict claims anything
+ * about reliability. Below this, Pearson's r is either unavailable (n<2) or
+ * vacuous (n=2 always gives ±1), so `pr === null` must never count as a pass.
+ */
+export const MIN_VERDICT_COMPARISONS = 8;
+
 export interface CalibrationBin {
   /** Half-open range [lo, hi) of system scores; the last bin is closed. */
   range: [number, number];
@@ -326,7 +333,9 @@ export function validateAgainstHuman(
     const sys = systemScores.get(item.id);
     if (!sys) continue;
 
-    for (const consensus of corpus.consensus.filter((c) => c.itemId === item.id)) {
+    for (const consensus of corpus.consensus.filter(
+      (c) => c.itemId === item.id && !c.awaitingAdjudication,
+    )) {
       // Find system score(s) that correspond to this corpus behaviour
       const internalKeys = CORPUS_BEHAVIOUR_MAP[consensus.behaviour] ?? [];
       // Take the best-matching internal key that exists in system scores
@@ -416,12 +425,16 @@ export function validateAgainstHuman(
     const spanMatch = opts.skipSpanMatch ? null : pooledSpanMatch(group);
     const confidenceCalibration = confidenceCalibrationFor(group);
 
-    let verdict =
-      mae <= 0.12 && (pr === null || pr >= 0.6)
+    const enough = group.length >= MIN_VERDICT_COMPARISONS;
+    const quality =
+      mae <= 0.12 && pr !== null && pr >= 0.6
         ? "good agreement — behaviour is reliably measured"
-        : mae <= 0.2 && (pr === null || pr >= 0.4)
+        : mae <= 0.2 && pr !== null && pr >= 0.4
           ? "moderate agreement — borderline cases will disagree"
           : "poor agreement — do not rely on this behaviour score";
+    // Keep the observed quality even on a small sample — "poor agreement" is
+    // useful information — but never let a small sample assert reliability.
+    let verdict = enough ? quality : `insufficient comparisons (${group.length}) — ${quality}`;
     if (spanMatch?.f1 !== null && spanMatch?.f1 !== undefined) {
       verdict += ` Evidence-span F1 ${spanMatch.f1.toFixed(2)} — ${spanMatch.f1 >= 0.6 ? "the same turns are being cited" : "system and humans cite different evidence"}.`;
     }

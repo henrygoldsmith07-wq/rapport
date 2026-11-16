@@ -148,6 +148,33 @@ describe("AI contracts", () => {
     }
   });
 
+  it("keeps every JSON hint in step with its response schema", () => {
+    // The prompts file says the hints are kept in sync with the schemas by
+    // tests. The old contract test only checked that a hint existed, so a
+    // renamed or added response field could silently drift from what the model
+    // is told to return. Compare the top-level keys instead.
+    const topLevelKeys = (hint: string): string[] => {
+      const keys: string[] = [];
+      let depth = 0;
+      for (let i = 0; i < hint.length; i += 1) {
+        const ch = hint[i]!;
+        if (ch === '"' && depth === 1) {
+          const end = hint.indexOf('"', i + 1);
+          const key = hint.slice(i + 1, end);
+          if (/^\s*\??\s*:/.test(hint.slice(end + 1))) keys.push(key);
+          i = end;
+        } else if (ch === "{" || ch === "[") depth += 1;
+        else if (ch === "}" || ch === "]") depth -= 1;
+      }
+      return keys;
+    };
+    for (const task of AI_TASKS) {
+      const hintKeys = topLevelKeys(JSON_HINTS[task]);
+      const schema = RESPONSE_SCHEMAS[task] as unknown as { shape: Record<string, unknown> };
+      expect(new Set(hintKeys), task + ": JSON hint keys").toEqual(new Set(Object.keys(schema.shape)));
+    }
+  });
+
   it("states the house rules in every system prompt", () => {
     for (const task of AI_TASKS) {
       const prompt = SYSTEM_PROMPTS[task];

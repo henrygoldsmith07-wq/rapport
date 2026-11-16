@@ -87,6 +87,30 @@ describe("evidence sufficiency", () => {
     expect(result.verdict).toBe("no-corpus");
   });
 
+  it("does not let ratings on simulation items supply human evidence", () => {
+    const items = Array.from({ length: SUFFICIENCY_MIN_ITEMS }, (_, i) =>
+      item("sim." + String(i), { kind: "simulation-evaluation", source: "local-evaluation" }),
+    );
+    const ratings = items.flatMap((entry, i) => [
+      rating("r.a" + String(i), entry.id, "rater.a", [...BEHAVIOUR_KEYS]),
+      rating("r.b" + String(i), entry.id, "rater.b", [...BEHAVIOUR_KEYS]),
+    ]);
+    const result = assessSufficiency(state({ raters: [rater("rater.a"), rater("rater.b")], items, ratings }));
+    expect(result.items).toBe(0);
+    expect(result.raters).toBe(0);
+    expect(result.behavioursWithEvidence).toBe(0);
+    expect(result.perBehaviour.every((row) => !row.adequate)).toBe(true);
+    expect(result.permitted).not.toMatch(/may quote per-behaviour agreement/);
+  });
+
+  it("reads the progress meter from the bottleneck, not the strongest dimension", () => {
+    const items = Array.from({ length: SUFFICIENCY_MIN_ITEMS }, (_, i) => item("real." + String(i)));
+    const unrated = assessSufficiency(state({ items }));
+    expect(unrated.verdict).toBe("unrated");
+    expect(unrated.progress).toBe(0);
+    expect(assessSufficiency(sufficientState()).progress).toBe(1);
+  });
+
   it("counts donated transcripts as real conversations", () => {
     const items = Array.from({ length: SUFFICIENCY_MIN_ITEMS }, (_, i) =>
       item("d." + String(i), { kind: "simulation-evaluation", source: "donated-transcript" }),

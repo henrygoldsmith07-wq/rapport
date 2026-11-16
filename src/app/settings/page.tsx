@@ -391,11 +391,16 @@ export default function SettingsPage() {
           <Button variant="danger" onClick={() => setConfirmWipe(true)}>Delete everything</Button>
         </div>
         <p className="mt-2 text-xs" style={{ color: "var(--text-faint)" }}>
-          Restore replaces all current local Rapport data. Export first if you need a copy of what is here now.
-          Research benchmark data stays separate from this personal backup by design.
+          Restoring replaces all current local Rapport data, including donated research data, which is not stored
+          in this backup file. Export first if you need a copy of anything now on this device.
         </p>
         {restoreCandidate ? (
-          <div className="mt-3 rounded-[10px] border p-3" style={{ borderColor: "var(--warn)", background: "var(--warn-soft)" }}>
+          <div
+            className="mt-3 rounded-[10px] border p-3"
+            role="status"
+            aria-live="polite"
+            style={{ borderColor: "var(--warn)", background: "var(--warn-soft)" }}
+          >
             <p className="text-sm font-medium">Restore the backup from {restoreCandidate.label}?</p>
             <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
               This is a full replacement of the data currently stored on this device.
@@ -414,7 +419,12 @@ export default function SettingsPage() {
           <p className="mt-3 text-sm" role="status" style={{ color: "var(--text-muted)" }}>{restoreMessage}</p>
         ) : null}
         {confirmWipe ? (
-          <div className="mt-3 rounded-[10px] border p-3" style={{ borderColor: "var(--danger)", background: "var(--danger-soft)" }}>
+          <div
+            className="mt-3 rounded-[10px] border p-3"
+            role="status"
+            aria-live="polite"
+            style={{ borderColor: "var(--danger)", background: "var(--danger-soft)" }}
+          >
             <p className="text-sm">
               This deletes your profile, event history, reflections and progress from this device. It cannot be undone.
             </p>

@@ -636,7 +636,12 @@ export function humanValidationReport(input: HumanValidationInput): HumanValidat
   ]);
   const consensus = resolveConsensus(corpus, threshold, input.adjudicatorId, now);
 
-  const usableConsensus = consensus.consensus.filter((row) => !unusable.has(row.behaviour));
+  // A placeholder for an unresolved disagreement carries the mean of scores
+  // nobody agreed on. It is shown as a gap, never used as validation ground
+  // truth — otherwise the system is judged against a number no human chose.
+  const usableConsensus = consensus.consensus.filter(
+    (row) => !unusable.has(row.behaviour) && !row.awaitingAdjudication,
+  );
   let validation: ValidationReport | null = null;
   if (input.systemScores) {
     const scoped: CorpusBenchmark = { ...corpus, consensus: usableConsensus };

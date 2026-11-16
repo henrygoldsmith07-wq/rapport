@@ -200,8 +200,16 @@ export function runStrategy(profile: Profile, strategy: StrategyId, seed: number
       case "adaptive":
         return recommend(recommendationInput(profile), states.length).map((r) => r.skillId);
       case "random": {
+        // A stateful RNG in a sort comparator is not a uniform shuffle: the
+        // comparator is not a consistent ordering, so some skills land in top
+        // position far more often and the baseline is biased against adaptive.
         const rng = seededRng(seed);
-        return [...states.map((s) => s.skillId)].sort(() => rng() - 0.5);
+        const ids = states.map((s) => s.skillId);
+        for (let i = ids.length - 1; i > 0; i -= 1) {
+          const j = Math.floor(rng() * (i + 1));
+          [ids[i], ids[j]] = [ids[j]!, ids[i]!];
+        }
+        return ids;
       }
       case "round-robin": {
         // User-choice proxy: the user cycles through their skills from a

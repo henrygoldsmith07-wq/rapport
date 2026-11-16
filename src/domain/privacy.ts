@@ -13,17 +13,20 @@
 //  3. Exports remain user-controlled. `exportAll` is a local file the user
 //     holds. `exportBenchmark` is a separate file that only exists when
 //     benchmark consent is on, and normal export never includes it.
-//  4. Benchmark/research data is separable from normal product data and
-//     deletion of either leaves the other intact. `wipe` clears product data;
-//     `deleteCorpusBenchmark` clears research data; neither touches the other
-//     unless the user asks for both.
+//  4. Benchmark/research data is separable from normal product data in what it
+//     stores and how it is exported. `deleteCorpusBenchmark` clears research
+//     data without touching the product. The UI's "Delete everything" calls
+//     `wipe`, which deliberately clears both — there is no partial wipe, so a
+//     user who asks for everything gets everything deleted.
 //  5. Deletion remains possible and complete. `wipe`, `deleteReflection`,
 //     `deleteCorpusBenchmark` and consent withdrawal all remove the data rather
 //     than tombstoning it where a future read could still surface it.
 //
-// The check functions below are not a specification. They are called by the
-// export and deletion paths in ./data/repository, so a violation stops the
-// operation rather than being noticed in a test afterwards.
+// The check functions below are not a specification. They are called at the
+// boundaries in ./data/repository: separation and deletion checks on the
+// product paths, and `corpusIsSeparable` plus `benchmarkStrippingCheck` on
+// benchmark export — the only point at which corpus text leaves the device. A
+// violation stops the operation rather than being noticed in a test afterwards.
 // ---------------------------------------------------------------------------
 
 import type { DonatedTranscript } from "./donation";

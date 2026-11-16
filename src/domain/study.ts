@@ -361,7 +361,9 @@ function participantOutcomes(records: ParticipantStudyRecord[]): ParticipantOutc
     const postScore = n > 0 ? Number((postSum / n).toFixed(4)) : null;
     return {
       participantId: r.participantId,
-      group: r.group ?? "rapport",
+      // Callers filter to participants with an explicit assignment first; a
+      // missing group must never be silently coerced into the treatment arm.
+      group: r.group!,
       baselineScore,
       postScore,
       change: baselineScore !== null && postScore !== null ? Number((postScore - baselineScore).toFixed(4)) : null,
@@ -428,7 +430,7 @@ export function analyseRCT(records: ParticipantStudyRecord[]): RCTReport {
   const controlCohort = analyseCohort(controlRecords);
 
   // Per-participant primary outcome vectors for bootstrap.
-  const outcomes = participantOutcomes(records);
+  const outcomes = participantOutcomes(v2);
   const rapportChanges = outcomes.filter((o) => o.group === "rapport" && o.change !== null).map((o) => o.change!);
   const controlChanges = outcomes.filter((o) => o.group === "active-control" && o.change !== null).map((o) => o.change!);
 

@@ -18,6 +18,7 @@ import {
   validationFromWorkspace,
   type RubricLedger,
 } from "@/domain/human-validation";
+import { validateAgainstHuman } from "@/domain/validation";
 import {
   CORPUS_BEHAVIOURS,
   CORPUS_RUBRIC_VERSION,
@@ -421,6 +422,28 @@ describe("workspace validation bridge", () => {
     });
   }
 
+  it("never validates against a mean of disagreeing raters", () => {
+    const corpus = corpusWith(20, () => [{ behaviour: "follow-up-quality", a: 0.7, b: 0.7 }]);
+    corpus.items.push(item("disputed"));
+    corpus.ratings.push(
+      rating("disputed", "rater-a", [{ behaviour: "follow-up-quality", a: 0.9, b: 0.9 }]),
+      rating("disputed", "rater-b", [{ behaviour: "follow-up-quality", a: 0.1, b: 0.1 }]),
+    );
+    const systemScores = new Map(
+      corpus.items.map((entry) => [
+        entry.id,
+        [{ key: "followUpQuality" as const, score: 0.7, evidence: "followed a detail" }],
+      ]),
+    );
+    // The disputed item is a gap awaiting adjudication. Its 0.5 mean must not
+    // become a human reference just because an adjudicator id was supplied.
+    const resolution = resolveConsensus(corpus, 0.25, "adj-1", NOW);
+    expect(resolution.consensus.some((row) => row.itemId === "disputed" && row.awaitingAdjudication)).toBe(true);
+    expect(resolution.unresolved.some((row) => row.itemId === "disputed")).toBe(true);
+    const validation = validateAgainstHuman({ ...corpus, consensus: resolution.consensus }, systemScores);
+    expect(validation.compared).toBe(20);
+  });
+
   it("runs the suite over workspace data and reports every behaviour as a gap or a result", () => {
     const state = workspace();
     addItem(state, "it1");
@@ -439,6 +462,10 @@ describe("workspace validation bridge", () => {
     expect(row.compared).toBe(1);
     // Consensus mean is 0.7; system said 0.65.
     expect(row.meanAbsoluteError).toBeCloseTo(0.05, 2);
+    // One close comparison is not evidence that a behaviour is reliably
+    // measured; Pearson's r is unavailable at n=1 and vacuous at n=2.
+    expect(row.verdict).toMatch(/insufficient comparisons/);
+    expect(row.verdict).not.toContain("reliably measured");
     expect(row.falsePositives).toBe(0);
     expect(row.falseNegatives).toBe(0);
     // Workspace labels carry prose, not spans — span matching is skipped rather than fabricated.

@@ -83,6 +83,9 @@ export function FeedbackPanel({ evaluation, skillName }: { evaluation: Simulatio
   return (
     <Card as="section" className="rise">
       <Badge tone="accent">Feedback</Badge>
+      <p className="sr-only" role="status" aria-live="polite">
+        {phrasing ? "Feedback wording is ready." : ""}
+      </p>
 
       <section className="mt-4">
         <h3 className="text-base font-semibold">What worked</h3>

@@ -4,6 +4,7 @@ import * as repo from "@/data/repository";
 import { SCORING_MODEL_VERSION } from "@/domain/events";
 import type { DomainEvent } from "@/domain/events";
 import { emptyHumanEvidence } from "@/domain/human-evidence";
+import { initialSkillState } from "@/domain/mastery";
 import type { Reflection } from "@/domain/types";
 
 const NOW = "2026-03-20T09:00:00.000Z";
@@ -65,6 +66,15 @@ describe("repository", () => {
     const after = recomputed.find((state) => state.skillId === "conv.follow-up");
     expect(after?.mastery).toBeCloseTo(before?.mastery ?? -1, 10);
     expect(after?.attemptCount).toBe(1);
+  });
+
+  it("drops states for skills removed by a scoring-model refresh", async () => {
+    const ghost = { ...initialSkillState("local", "conv.follow-up", NOW), skillId: "ghost.removed" };
+    await repo.put("skillStates", ghost);
+    await repo.refreshStates(NOW);
+    const stored = await repo.all("skillStates");
+    expect(stored.some((state) => state.skillId === "ghost.removed")).toBe(false);
+    expect(stored.length).toBeGreaterThan(50);
   });
 
   it("keeps the event log as the source of truth", async () => {
@@ -532,6 +542,27 @@ describe("repository", () => {
     await repo.deleteReflection("r1");
     expect(await repo.all("reflections")).toEqual([]);
     expect(await repo.all("signals")).toEqual([]);
+  });
+
+  it("keeps both tombstones when two deletions overlap", async () => {
+    for (const id of ["r1", "r2"]) {
+      const reflection: Reflection = {
+        id,
+        userId: "local",
+        subject: { kind: "freeform" },
+        attempted: "yes",
+        difficulty: 3,
+        wentWell: "something private",
+        skillIds: [],
+        createdAt: NOW,
+      };
+      await repo.put("reflections", reflection);
+    }
+    // The old code read tombstones outside the write transaction, so both
+    // calls read the same list and the second write erased the first record.
+    await Promise.all([repo.deleteReflection("r1"), repo.deleteReflection("r2")]);
+    const ids = (await repo.getDeletionTombstones()).map((tombstone) => tombstone.id);
+    expect(ids).toEqual(expect.arrayContaining(["r1", "r2"]));
   });
 
   it("applies the retention policy to old free text but keeps the entry", async () => {

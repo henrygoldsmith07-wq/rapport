@@ -174,9 +174,18 @@ Copy `.env.example` to `.env.local`. Everything is optional.
 | `OPENAI_COMPATIBLE_BASE_URL` / `_API_KEY` / `_MODEL` | Any OpenAI-compatible endpoint. |
 | `OPENAI_COMPATIBLE_FALLBACK_MODELS` | Comma-separated model ids tried in order when the primary fails (free-tier rate limits). |
 | `AI_PROVIDER` | Force `anthropic`, `openai-compatible`, or `none`. |
-| `AI_RATE_LIMIT_PER_HOUR` | Per-caller ceiling (default 60). Set `0` to disable the app-side limit entirely. |
+| `AI_RATE_LIMIT_PER_HOUR` | Per-caller, per-server-instance ceiling (default 60). Set `0` to disable the app-side limit entirely. |
 | `AI_LOG=1` | Structured, content-free call logging. |
 | `NEXT_PUBLIC_SUPABASE_URL` / `_ANON_KEY` | Enables optional encrypted sync. |
+
+The app-side rate limit and response cache live in server memory. On a
+serverless deployment each running instance has its own, so the effective
+ceiling is `AI_RATE_LIMIT_PER_HOUR × instances` and a cached reply is reused
+only on the instance that produced it. There is deliberately no shared store
+for limits or caches: Rapport's only server-side record is the optional
+encrypted sync blob, which the server cannot read. The provider's own limits
+and the deterministic fallback remain the real backstop against a model being
+unavailable or a caller running up a bill.
 
 Sync requires the migration in `supabase/migrations/0001_init.sql`, which creates
 a single table holding one opaque encrypted blob per user, with row-level

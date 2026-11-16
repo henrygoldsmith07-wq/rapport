@@ -229,7 +229,8 @@ export default function CoachPage() {
                 Make this my training path
               </Button>
               <p className="mt-2 text-xs" style={{ color: "var(--text-faint)" }}>
-                Today rebuilds around this skill and mission. You can change either at any time.
+                Today focuses on this skill. An active mission stays until you swap or complete it; you can change
+                either at any time.
               </p>
             </div>
           </section>

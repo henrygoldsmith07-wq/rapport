@@ -20,11 +20,14 @@
   --bg: #fbfaf8;
   --surface: #ffffff;
   --surface-raised: #ffffff;
+  --surface-sunken: #f5f3ef;
   --border: #e6e2db;
+  --border-soft: #eeece7;
   --border-strong: #d3cec4;
   --text: #1c1a17;
   --text-muted: #6b6560;
-  --text-faint: #948e86;
+  /* AA on bg, surface and every soft background (>= 4.5:1). */
+  --text-faint: #6f6a63;
   --accent: #2f5d50;
   --accent-soft: #e8f0ed;
   --accent-text: #ffffff;
@@ -41,11 +44,14 @@
     --bg: #131311;
     --surface: #1b1b19;
     --surface-raised: #232320;
+    --surface-sunken: #0f0f0e;
     --border: #2e2e2a;
+    --border-soft: #363632;
     --border-strong: #3d3d38;
     --text: #f2efe9;
     --text-muted: #a8a29a;
-    --text-faint: #7d776f;
+    /* AA on every dark surface, including the soft ones (>= 4.5:1). */
+    --text-faint: #948e86;
     --accent: #7fbfa9;
     --accent-soft: #1e2b27;
     --accent-text: #10201b;
@@ -61,11 +67,13 @@
   --bg: #131311;
   --surface: #1b1b19;
   --surface-raised: #232320;
+  --surface-sunken: #0f0f0e;
   --border: #2e2e2a;
+  --border-soft: #363632;
   --border-strong: #3d3d38;
   --text: #f2efe9;
   --text-muted: #a8a29a;
-  --text-faint: #7d776f;
+  --text-faint: #948e86;
   --accent: #7fbfa9;
   --accent-soft: #1e2b27;
   --accent-text: #10201b;

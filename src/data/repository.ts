@@ -8,9 +8,12 @@ import type { HumanEvidenceState } from "@/domain/human-evidence";
 import {
   BENCHMARK_DATA_KIND,
   PRODUCT_DATA_KIND,
+  benchmarkStrippingCheck,
+  corpusIsSeparable,
   deletionCheck,
   exportSeparationCheck,
 } from "@/domain/privacy";
+import type { DonatedTranscript } from "@/domain/donation";
 import { redact, shouldRedact } from "@/domain/reflection";
 import type { MissionRecord } from "@/domain/real-world-mission";
 import type { UpcomingSituation } from "@/domain/preparation";
@@ -408,6 +411,32 @@ export async function exportBenchmark(): Promise<{ exportedAt: string; corpus: C
       evidenceSpans: item.evidenceSpans?.map((spanItem) => ({ ...spanItem, quote: scrubContactDetails(spanItem.quote).text })),
     })),
   };
+  // Invariants 1 and 2 are enforced on the way out, the only point at which
+  // corpus text can actually leave the device. Previously these two checks had
+  // no runtime caller at all; a future edit that reintroduced an email or a
+  // user id into an item would otherwise export silently.
+  const separable = corpusIsSeparable({} as Snapshot, scrubbed);
+  if (!separable.ok) {
+    throw new Error(`Benchmark export is not separable: ${separable.reasons.join("; ")}`);
+  }
+  for (const item of scrubbed.items) {
+    const donated: DonatedTranscript = {
+      id: item.id,
+      donatedAt: consent.at ?? new Date().toISOString(),
+      consent: {
+        transcriptId: item.id,
+        grantedAt: consent.at ?? new Date().toISOString(),
+        consentVersion: consent.version ?? "unknown",
+      },
+      scenarioTitle: item.title,
+      difficulty: 1,
+      turns: item.transcript.map((turn) => ({ speaker: turn.speaker, text: turn.text })),
+    };
+    const stripped = benchmarkStrippingCheck(donated, item);
+    if (!stripped.ok) {
+      throw new Error(`Benchmark export would leak identifying text: ${stripped.reasons.join("; ")}`);
+    }
+  }
   return { exportedAt: new Date().toISOString(), corpus: scrubbed };
 }
 
@@ -488,6 +517,10 @@ export async function refreshStates(now: string): Promise<UserSkillState[]> {
   const events = await allEvents();
   const states = recomputeStates(LOCAL_USER_ID, events, now, { halfLives: getLearnedHalfLivesCache() });
   const tx = database.transaction("skillStates", "readwrite");
+  // A scoring-model change can rename or remove a skill. Without the clear,
+  // stale rows survive this refresh and the NEXT load (version now matching)
+  // reads them back as live state.
+  void tx.store.clear();
   await Promise.all(states.map((state) => tx.store.put(state)));
   await tx.done;
   await database.put("meta", SCORING_MODEL_VERSION, "scoringVersion");
@@ -548,13 +581,17 @@ export async function get<K extends Collection>(collection: K, key: Id): Promise
 
 export async function remove(collection: Collection, key: Id): Promise<void> {
   const database = await db();
-  const tombstones = compactTombstones([
-    ...(await getDeletionTombstones()),
-    { collection, id: key, deletedAt: new Date().toISOString() },
-  ]);
+  const deletedAt = new Date().toISOString();
+  // Read and replace the tombstone list inside the SAME transaction. Two
+  // deletes that overlapped used to read the same list in separate transactions
+  // and the second write clobbered the first, so a deleted row came back on the
+  // next sync merge. Await only requests belonging to this transaction.
   const tx = database.transaction([collection, "meta"] as never, "readwrite");
+  const meta = tx.objectStore("meta" as never);
+  const stored = (await meta.get(DELETION_TOMBSTONES_KEY)) as DeletionTombstone[] | undefined;
+  const tombstones = compactTombstones([...(stored ?? []), { collection, id: key, deletedAt }]);
   void tx.objectStore(collection as never).delete(key);
-  void tx.objectStore("meta" as never).put(tombstones, DELETION_TOMBSTONES_KEY);
+  void meta.put(tombstones, DELETION_TOMBSTONES_KEY);
   await tx.done;
 }
 
@@ -892,15 +929,19 @@ export async function wipe(): Promise<void> {
 export async function deleteReflection(id: Id): Promise<void> {
   const database = await db();
   const deletedAt = new Date().toISOString();
+  // Same transaction for the read and the write: concurrent deletes must not
+  // overwrite each other's tombstones (see `remove`).
+  const tx = database.transaction(["reflections", "signals", "meta"] as never, "readwrite");
+  const meta = tx.objectStore("meta" as never);
+  const stored = (await meta.get(DELETION_TOMBSTONES_KEY)) as DeletionTombstone[] | undefined;
   const tombstones = compactTombstones([
-    ...(await getDeletionTombstones()),
+    ...(stored ?? []),
     { collection: "reflections", id, deletedAt },
     { collection: "signals", id, deletedAt },
   ]);
-  const tx = database.transaction(["reflections", "signals", "meta"] as never, "readwrite");
   void tx.objectStore("reflections" as never).delete(id);
   void tx.objectStore("signals" as never).delete(id);
-  void tx.objectStore("meta" as never).put(tombstones, DELETION_TOMBSTONES_KEY);
+  void meta.put(tombstones, DELETION_TOMBSTONES_KEY);
   await tx.done;
 }
 
@@ -932,14 +973,18 @@ export async function purgeOldTranscripts(retentionDays: number, now: string): P
   const stale = sims.filter((sim) => Date.parse(sim.endedAt ?? sim.startedAt) < cutoffMs);
   if (stale.length === 0) return 0;
 
+  // The tombstone read belongs in the write transaction so a concurrent
+  // retention pass or delete cannot erase another deletion's record.
+  const tx = database.transaction(["simulations", "meta"] as never, "readwrite");
+  const meta = tx.objectStore("meta" as never);
+  const stored = (await meta.get(DELETION_TOMBSTONES_KEY)) as DeletionTombstone[] | undefined;
   const tombstones = compactTombstones([
-    ...(await getDeletionTombstones()),
+    ...(stored ?? []),
     ...stale.map((sim) => ({ collection: "simulations", id: sim.id, deletedAt: now })),
   ]);
-  const tx = database.transaction(["simulations", "meta"] as never, "readwrite");
   const simulationsStore = tx.objectStore("simulations" as never);
   for (const sim of stale) void simulationsStore.delete(sim.id);
-  void tx.objectStore("meta" as never).put(tombstones, DELETION_TOMBSTONES_KEY);
+  void meta.put(tombstones, DELETION_TOMBSTONES_KEY);
   await tx.done;
   return stale.length;
 }

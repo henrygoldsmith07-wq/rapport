@@ -176,6 +176,9 @@ export interface CorpusConsensus {
   residualSpread: number;
   adjudicatorId?: Id;
   rationale?: string;
+  /** Set on the placeholder emitted for an out-of-threshold rating set. Its
+   * score is a mean of disagreeing ratings, not a decision by anyone. */
+  awaitingAdjudication?: boolean;
   resolvedAt: IsoInstant;
   rubricVersion: string;
 }
@@ -434,6 +437,7 @@ export function deriveConsensus(
         ratingIds,
         residualSpread: spread,
         adjudicatorId,
+        awaitingAdjudication: true,
         rationale: `Spread ${spread.toFixed(2)} exceeds ${threshold} — requires adjudication. No fabricated consensus.`,
         resolvedAt: now,
         rubricVersion: item.rubricVersion,

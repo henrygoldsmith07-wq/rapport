@@ -155,6 +155,18 @@ describe("analyseRCT", () => {
     }
   });
 
+  it("excludes legacy pilot records from the primary outcome", () => {
+    const rapport = Array.from({ length: 30 }, (_, i) => makeRCTParticipant(i, "rapport"));
+    const control = Array.from({ length: 30 }, (_, i) => makeRCTParticipant(100 + i, "active-control"));
+    // No `rct` membership and no explicit assignment: the analysis promises to
+    // exclude these, but they used to enter the bootstrap as rapport participants.
+    const legacy = { ...studyParticipant(999), group: "rapport" as const };
+    const report = analyseRCT([...rapport, ...control, legacy]);
+    expect(report.arms.rapport.n).toBe(30);
+    expect(report.analysablePrimaryN.rapport).toBe(30);
+    expect(report.analysablePrimaryN.control).toBe(30);
+  });
+
   it("reports insufficient-data when either arm has too few participants", () => {
     const records = [
       makeRCTParticipant(1, "rapport"),

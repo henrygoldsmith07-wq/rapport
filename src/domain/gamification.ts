@@ -158,8 +158,12 @@ export function buildContext(
   return {
     states,
     events,
-    realWorldAttempts: challengeEvents.length,
-    completedChallenges: challengeEvents.filter((event) => event.outcome !== "no").length,
+    // Use the same definitions as countActivity: "no" is a logged non-attempt,
+    // and "partly" happened but is not completed. The old thresholds awarded
+    // "Five challenges completed" on five "partly" answers and let three "no"
+    // check-ins satisfy the experiment gate.
+    realWorldAttempts: challengeEvents.filter((event) => event.outcome !== "no").length,
+    completedChallenges: challengeEvents.filter((event) => event.outcome === "yes").length,
     simulations: events.filter((event) => event.kind === "simulation-evaluated").length,
     distinctSkills: skills.size,
     distinctDomains: domains.size,

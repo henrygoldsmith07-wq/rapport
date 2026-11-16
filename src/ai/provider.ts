@@ -256,17 +256,42 @@ export async function completeWithRetry(
   throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
 
-/** Pull the first JSON object or array out of a reply that may be fenced or prosey. */
+/**
+ * Pull the first JSON object or array out of a reply that may be fenced or
+ * prosey. Find the matching close by scanning, ignoring brackets inside
+ * strings: taking the last `}` or `]` in the whole reply can splice prose or a
+ * second value into the slice and throw away an otherwise valid answer.
+ */
 export function extractJson<T>(text: string): T | null {
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
   const candidate = (fenced?.[1] ?? text).trim();
   const start = candidate.search(/[[{]/);
   if (start < 0) return null;
-  const end = Math.max(candidate.lastIndexOf("}"), candidate.lastIndexOf("]"));
-  if (end <= start) return null;
-  try {
-    return JSON.parse(candidate.slice(start, end + 1)) as T;
-  } catch {
-    return null;
+  const open = candidate[start]!;
+  const close = open === "{" ? "}" : "]";
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < candidate.length; i += 1) {
+    const ch = candidate[i]!;
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === open) depth += 1;
+    else if (ch === close) {
+      depth -= 1;
+      if (depth === 0) {
+        try {
+          return JSON.parse(candidate.slice(start, i + 1)) as T;
+        } catch {
+          return null;
+        }
+      }
+    }
   }
+  return null;
 }

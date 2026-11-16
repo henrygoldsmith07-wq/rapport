@@ -23,7 +23,19 @@ function sourceFiles(directory: string, extensions = [".tsx", ".ts"]): string[] 
 }
 
 const UI_FILES = [...sourceFiles("src/app"), ...sourceFiles("src/components")];
-const read = (path: string) => readFileSync(path, "utf8");
+// Read every source file at module scope, before any test timer starts. The
+// first test used to pay for ~2 MB of disk I/O inside its own 5s budget under
+// full-suite parallel load, which made the suite flaky on slower machines.
+const sourceCache = new Map<string, string>(
+  [...UI_FILES, "src/app/globals.css"].map((path) => [path, readFileSync(path, "utf8")]),
+);
+const read = (path: string): string => {
+  const cached = sourceCache.get(path);
+  if (cached !== undefined) return cached;
+  const text = readFileSync(path, "utf8");
+  sourceCache.set(path, text);
+  return text;
+};
 
 describe("accessibility contracts", () => {
   it("never uses a positive tabindex", () => {
@@ -136,6 +148,80 @@ describe("accessibility contracts", () => {
         const hasId = /id=/.test(input);
         const hasAria = /aria-label/.test(input);
         expect(hasId || hasAria, `${file}: unlabelled control ${input.slice(0, 60)}`).toBe(true);
+      }
+    }
+  });
+});
+
+describe("focus management", () => {
+  it("moves focus to feedback when a conversation ends", () => {
+    const runner = read("src/components/simulation-runner.tsx");
+    expect(runner).toMatch(/feedbackHeading\.current\?\.focus\(\)/);
+    expect(runner).toMatch(/Your feedback is ready/);
+    expect(runner).toMatch(/tabIndex=\{-1\}/);
+    expect(runner).toMatch(/aria-live="polite"/);
+  });
+
+  it("moves focus into inline panels and back to the mission", () => {
+    const today = read("src/app/page.tsx");
+    expect(today).toMatch(/reflectionPanel\.current\?\.focus\(\)/);
+    expect(today).toMatch(/lessonPanel\.current\?\.focus\(\)/);
+    expect(today).toMatch(/returnFocusToMission/);
+  });
+
+  it("announces mission changes and loading states", () => {
+    const today = read("src/app/page.tsx");
+    expect(today).toMatch(/aria-label="Your mission today"[\s\S]{0,200}aria-live="polite"/);
+    expect(today).toMatch(/aria-busy="true"/);
+  });
+});
+
+describe("design tokens", () => {
+  const CSS = read("src/app/globals.css");
+
+  function tokens(block: string): Record<string, string> {
+    return Object.fromEntries(
+      [...block.matchAll(/--([\w-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)].map((match) => [match[1] ?? "", match[2] ?? ""]),
+    );
+  }
+
+  const light = tokens(CSS.match(/:root\s*\{([\s\S]*?)\}/)?.[1] ?? "");
+  const dark = tokens(CSS.match(/:root\[data-theme="dark"\]\s*\{([\s\S]*?)\}/)?.[1] ?? "");
+
+  it("defines every custom property used in the UI", () => {
+    const defined = new Set(
+      [...CSS.matchAll(/--([\w-]+)\s*:/g)].map((match) => match[1] ?? ""),
+    );
+    const used = new Set<string>();
+    for (const file of [...UI_FILES, "src/app/globals.css"]) {
+      for (const match of read(file).matchAll(/var\(\s*--([\w-]+)/g)) used.add(match[1] ?? "");
+    }
+    const missing = [...used].filter((token) => !defined.has(token));
+    expect(missing, "undefined design tokens: " + missing.join(", ")).toEqual([]);
+  });
+
+  it("keeps faint text at WCAG AA contrast on every surface in both themes", () => {
+    const luminance = (hex: string): number => {
+      const channels = [1, 3, 5].map((index) => parseInt(hex.slice(index, index + 2), 16) / 255);
+      const linear = channels.map((value) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * (linear[0] ?? 0) + 0.7152 * (linear[1] ?? 0) + 0.0722 * (linear[2] ?? 0);
+    };
+    const ratio = (a: string, b: string): number => {
+      const x = luminance(a);
+      const y = luminance(b);
+      return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    };
+    const backgrounds = ["bg", "surface", "surface-raised", "surface-sunken", "accent-soft", "warn-soft", "danger-soft"];
+    for (const [theme, palette] of [["light", light], ["dark", dark]] as const) {
+      const faint = palette["text-faint"];
+      expect(faint, theme + " has no hex --text-faint").toBeTruthy();
+      for (const surface of backgrounds) {
+        const background = palette[surface];
+        if (!background) continue;
+        expect(
+          ratio(faint!, background),
+          `${theme}: --text-faint on --${surface} is below 4.5:1`,
+        ).toBeGreaterThanOrEqual(4.5);
       }
     }
   });

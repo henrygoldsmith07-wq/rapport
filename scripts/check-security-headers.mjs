@@ -1,5 +1,12 @@
-// Verifies next.config.ts emits the production security-header set. Runs as a
-// CI step so a refactor that drops headers fails the pipeline, not an audit.
+// Verifies next.config.ts returns the production security-header set from its
+// headers() function. Runs as a CI step so a refactor that drops a header from
+// the returned array fails the pipeline, not an audit.
+//
+// The previous version grepped the whole file for each header name, so a dead
+// constant left behind after `headers()` was emptied still passed. Reading the
+// returned block is stronger than a raw substring check while staying runnable
+// on the CI's plain Node without a TypeScript loader. A live response check
+// belongs in e2e and is not attempted here.
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -21,9 +28,18 @@ const REQUIRED_HEADERS = [
 
 const REQUIRED_CSP_DIRECTIVES = ["default-src 'self'", "frame-ancestors 'none'", "base-uri 'self'"];
 
+const headerFunction = source.match(/headers\(\)\s*\{([\s\S]*?)\n\s*\},/);
+if (!headerFunction) {
+  console.error('next.config.ts has no headers() function returning a rule set');
+  process.exit(1);
+}
+const returned = headerFunction[1];
+
 const failures = [];
 for (const header of REQUIRED_HEADERS) {
-  if (!source.includes(`"${header}"`) && !source.includes(`'${header}'`)) failures.push(`Missing security header: ${header}`);
+  if (!new RegExp(`\\{\\s*key:\\s*["']${header}["']`).test(returned)) {
+    failures.push(`headers() does not return: ${header}`);
+  }
 }
 for (const directive of REQUIRED_CSP_DIRECTIVES) {
   if (!source.includes(directive)) failures.push(`CSP missing directive: ${directive}`);

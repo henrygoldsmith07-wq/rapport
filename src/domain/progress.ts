@@ -1,5 +1,5 @@
 import { stateFor, stateIsConfident } from "./mastery";
-import { daysBetween, localDateFrom, todayIso } from "./scheduling";
+import { daysBetween, localDateFrom } from "./scheduling";
 import { DOMAIN_LABELS, getSkill } from "./skills";
 import type { DomainEvent } from "./events";
 import type { ChallengeAttempt, Id, IsoDate, SkillDomain, UserSkillState } from "./types";
@@ -111,7 +111,10 @@ export interface ConsistencyStats {
 }
 
 export function consistency(events: DomainEvent[], now: string, windowDays = 28, timezoneOffsetMinutes = 0): ConsistencyStats {
-  const today = todayIso(new Date(now));
+  // Bucket "today" the same way the events are bucketed: by the user's offset,
+  // not the machine's timezone. Otherwise a late-evening session can belong to
+  // a different day from the instant the streak is measured at.
+  const today = localDateFrom(now, timezoneOffsetMinutes);
   const days = new Set(
     events
       .map((event) => localDateFrom(event.at, timezoneOffsetMinutes))
@@ -132,8 +135,9 @@ export function consistency(events: DomainEvent[], now: string, windowDays = 28,
   for (let offset = 0; ; offset += 1) {
     const date = shiftDate(today, -offset);
     if (days.has(date)) current += 1;
-    else if (offset > 0) break;
-    else continue;
+    // An empty today ends the run. Skipping it let yesterday's streak survive
+    // into today and the UI assert "Trained today." with no activity today.
+    else break;
   }
 
   const weekdayCounts = new Map<string, number>();

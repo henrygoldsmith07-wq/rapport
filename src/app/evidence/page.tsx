@@ -238,6 +238,18 @@ export default function EvidencePage() {
       setNotice("Choose a corpus item and an independent rater first.");
       return;
     }
+    // Two labels from one rater are not independent. They previously produced
+    // a fake disagreement and inflated inter-rater reliability.
+    const alreadyLabelled = evidence.ratings.some(
+      (rating) =>
+        rating.itemId === itemId &&
+        rating.raterId === selectedRaterId &&
+        rating.labels.some((label) => label.key === ratingBehaviour),
+    );
+    if (alreadyLabelled) {
+      setNotice("This rater has already labelled that behaviour. Add a second rater for an independent comparison.");
+      return;
+    }
     const evidenceLines = ratingEvidence.split("\n").map((line) => line.trim()).filter(Boolean);
     if (evidenceLines.length === 0) {
       setNotice("Add the exact observable evidence supporting this label.");

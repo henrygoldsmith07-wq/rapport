@@ -94,7 +94,7 @@ import { clearOnboardingDraft } from "@/data/local-drafts";
 // ---------------------------------------------------------------------------
 // One store for the whole app.
 //
-// The data is small — a few thousand rows at the outside — so it is held in
+// The data is small â€” a few thousand rows at the outside â€” so it is held in
 // memory and every derived value (skill states, today's plan, insights) is
 // recomputed from the event log on change. That keeps the numbers consistent by
 // construction rather than by cache invalidation, which matters here because
@@ -127,16 +127,16 @@ interface StoreValue {
   independence: IndependenceAssessment;
   /** The real-world transfer evidence behind that stage, and its limits. */
   transfer: TransferEvidence;
-  /** The behaviour × context view of the real-world evidence. Also self-reported. */
+  /** The behaviour Ã— context view of the real-world evidence. Also self-reported. */
   behaviourMap: BehaviourTransferRow[];
   /** The next situation worth testing, chosen to test travel rather than repeat comfort. */
   bridge: BridgeRecommendation | null;
-  /** The real-world mission lifecycle — one record per mission. */
+  /** The real-world mission lifecycle â€” one record per mission. */
   missions: MissionRecord[];
   /** Delayed mission check-ins that are due right now. One per mission, ever. */
   missionCheckIns: MissionCheckin[];
   /**
-   * Counts over the mission lifecycle, including `noOpportunity` — the honest
+   * Counts over the mission lifecycle, including `noOpportunity` â€” the honest
    * record of a week where the situation never came up. Surfaced on Progress so
    * silence is shown as silence, not folded into success or failure.
    */
@@ -169,7 +169,7 @@ interface StoreValue {
   ): Promise<{ warning?: string }>;
   skipChallenge(attemptId: Id, reason?: string): Promise<void>;
   swapChallenge(attemptId: Id): Promise<ChallengeAttempt | null>;
-  /** Swap today's mission into a different room — same behaviour, different context. */
+  /** Swap today's mission into a different room â€” same behaviour, different context. */
   swapMissionContext(attemptId: Id, situationId: string): Promise<ChallengeAttempt | null>;
   /** The delayed follow-up: has a similar situation happened since? */
   answerMissionFollowUp(missionId: Id, answer: MissionFollowUpAnswer): Promise<void>;
@@ -240,6 +240,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // and unlock the same milestone twice.
   const achievementsRef = useRef<Achievement[]>([]);
   const challengeAssignmentRef = useRef<Promise<ChallengeAttempt> | null>(null);
+  // Completion appends mastery evidence and a reflection. Two invocations for
+  // the same attempt (double tap, remount) must not each produce an event.
+  const completionRef = useRef<Set<Id>>(new Set());
   const [focusOverride, setFocusOverride] = useState<Id | null>(null);
   // Where the user says they are today. Narrows the recommender's context
   // relevance to one declared room rather than every room they have ever
@@ -372,7 +375,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   // Where the user has actually used each skill, by room. This is what the
   // recommender reads for contextual relevance, in preference to the static
-  // authoring tag — the tag is a statement about where a skill could apply,
+  // authoring tag â€” the tag is a statement about where a skill could apply,
   // and on its own it gave every skill the same number.
   const contextEvidence = useMemo(
     () => skillContextMap(upcoming, preference.contexts),
@@ -405,7 +408,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       userId: LOCAL_USER_ID,
       date,
       // The session's day-bucketing needs the user's calendar, not the
-      // recommender's — which never reads it.
+      // recommender's â€” which never reads it.
       timezoneOffsetMinutes,
       recentScenarioIds: recentCompletedScenarioIds(simulations, 4),
       challengeHistory: attempts,
@@ -425,7 +428,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // The only thing persisted is which insights the user dismissed.
   //
   // Insight generation buckets by day, so the clock feeding it is quantized to
-  // the hour — the shared one-minute tick would otherwise re-scan the whole log
+  // the hour â€” the shared one-minute tick would otherwise re-scan the whole log
   // sixty times more often than the output could change.
   const insightNow = useMemo(() => `${now.slice(0, 13)}:00:00.000Z`, [now]);
   const insights = useMemo(() => {
@@ -509,7 +512,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // it from a transcript it scored itself. Derived, never stored.
   //
   // Only the behaviour view is kept. The raw situation map it is built from
-  // (`transferMap`) was also exposed here, and nothing ever read it — it was
+  // (`transferMap`) was also exposed here, and nothing ever read it â€” it was
   // computed a second time on every render and thrown away.
   const behaviourMap = useMemo(() => behaviourTransferMap(attempts, reflections), [attempts, reflections]);
   const bridge = useMemo(() => nextBridge(attempts, reflections), [attempts, reflections]);
@@ -548,7 +551,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         focusSkillId: focusOverride ?? todayPlan?.session.focusSkillId,
         skills: SKILLS,
         validatedTransfers: transfer.validatedLoops,
-        // Missions the user reported landing in real life — enough for
+        // Missions the user reported landing in real life â€” enough for
         // "Applying". NOT enough for "Maintaining"; that needs the count below.
         realWorldLandings: landings,
         // Only follow-up-confirmed unprompted use reaches the stages whose
@@ -813,97 +816,107 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return task;
   }, [states, attempts, preference.contexts, todayPlan]);
 
-  const completeChallenge = useCallback<StoreValue["completeChallenge"]>(async (attemptId, input) => {
-    const at = new Date().toISOString();
-    const attempt = attempts.find((item) => item.id === attemptId);
-    if (!attempt) return {};
-    const { ladder, ...reflectionInput } = input;
+  const completeChallenge = useCallback<StoreValue["completeChallenge"]>((attemptId, input) => {
+    if (completionRef.current.has(attemptId)) return Promise.resolve({});
+    completionRef.current.add(attemptId);
+    const task = (async () => {
+      const at = new Date().toISOString();
+      const attempt = attempts.find((item) => item.id === attemptId);
+      if (!attempt) return {};
+      const { ladder, ...reflectionInput } = input;
 
-    const reflection: Reflection = {
-      ...reflectionInput,
-      id: `reflection.${at}`,
-      userId: LOCAL_USER_ID,
-      subject: { kind: "challenge", attemptId },
-      createdAt: at,
-    };
+      const reflection: Reflection = {
+        ...reflectionInput,
+        id: `reflection.${at}`,
+        userId: LOCAL_USER_ID,
+        subject: { kind: "challenge", attemptId },
+        createdAt: at,
+      };
 
-    const screen = screenReflection(reflection);
-    const signal = extractSignals(reflection);
+      const screen = screenReflection(reflection);
+      const signal = extractSignals(reflection);
 
-    await repo.put("reflections", reflection);
-    await repo.put("signals", signal);
-    setReflections((current) => [...current, reflection]);
+      await repo.put("reflections", reflection);
+      await repo.put("signals", signal);
+      setReflections((current) => [...current, reflection]);
 
-    // The reflection is activity in its own right and is counted
-    // independently of whether the underlying attempt happened.
-    await applyEvent({
-      kind: "reflection-recorded",
-      at,
-      reflectionId: reflection.id,
-      skillIds: input.skillIds ?? [],
-    });
-
-    const updatedAttempt: ChallengeAttempt = {
-      ...attempt,
-      completedAt: input.attempted === "no" ? undefined : at,
-      skippedAt: input.attempted === "no" ? at : undefined,
-      postponedUntil: undefined,
-      reminderAt: undefined,
-      outcome: input.attempted,
-      perceivedDifficulty: input.difficulty,
-    };
-    await repo.put("attempts", updatedAttempt);
-    setAttempts((current) => current.map((item) => (item.id === attemptId ? updatedAttempt : item)));
-
-    // The mission lifecycle is the canonical record of what happened outside
-    // the app. Recording the outcome advances it to the delayed follow-up;
-    // "no opportunity" keeps the mission alive and reschedules instead of
-    // being scored as failure.
-    const mission = missions.find((item) => item.attemptId === attemptId);
-    if (mission) {
-      const updatedMission = logLadder(
-        mission,
-        {
-          done: input.attempted === "yes" || input.attempted === "partly",
-          theyResponded: ladder?.theyResponded ?? null,
-          naturalness: ladder?.naturalness ?? null,
-          unpromptedNextTime: ladder?.unpromptedNextTime ?? null,
-        },
-        at,
-      );
-      await repo.put("missions", updatedMission);
-      setMissions((current) => current.map((item) => (item.id === updatedMission.id ? updatedMission : item)));
-    }
-
-    const performance = performanceFromReflection(reflection, signal);
-    if (performance && input.attempted !== "no-opportunity" && input.attempted !== "wrong-situation") {
+      // The reflection is activity in its own right and is counted
+      // independently of whether the underlying attempt happened.
       await applyEvent({
-        kind: "challenge-attempted",
+        kind: "reflection-recorded",
         at,
-        attemptId,
-        skillId: attempt.challenge.skillId,
-        outcome: input.attempted,
-        difficulty: performance.difficulty,
-        performance: performance.performance,
-        reliability: performance.reliability,
-        comfort: performance.comfort,
+        reflectionId: reflection.id,
+        skillIds: input.skillIds ?? [],
       });
-    }
 
-    if (todayPlan) {
-      const updated = markStepComplete(
-        markStepComplete(todayPlan.session, "challenge", at),
-        "reflection",
-        at,
-      );
-      await repo.put("sessions", updated);
-      setSessions((current) => [...current.filter((item) => item.id !== updated.id), updated]);
-      if (updated.completedAt) {
-        await applyEvent({ kind: "session-completed", at, sessionId: updated.id, focusSkillId: updated.focusSkillId });
+      const updatedAttempt: ChallengeAttempt = {
+        ...attempt,
+        completedAt: input.attempted === "no" ? undefined : at,
+        skippedAt: input.attempted === "no" ? at : undefined,
+        postponedUntil: undefined,
+        reminderAt: undefined,
+        outcome: input.attempted,
+        perceivedDifficulty: input.difficulty,
+      };
+      await repo.put("attempts", updatedAttempt);
+      setAttempts((current) => current.map((item) => (item.id === attemptId ? updatedAttempt : item)));
+
+      // The mission lifecycle is the canonical record of what happened outside
+      // the app. Recording the outcome advances it to the delayed follow-up;
+      // "no opportunity" keeps the mission alive and reschedules instead of
+      // being scored as failure.
+      const mission = missions.find((item) => item.attemptId === attemptId);
+      if (mission) {
+        const updatedMission = logLadder(
+          mission,
+          {
+            done: input.attempted === "yes" || input.attempted === "partly",
+            theyResponded: ladder?.theyResponded ?? null,
+            naturalness: ladder?.naturalness ?? null,
+            unpromptedNextTime: ladder?.unpromptedNextTime ?? null,
+          },
+          at,
+        );
+        await repo.put("missions", updatedMission);
+        setMissions((current) => current.map((item) => (item.id === updatedMission.id ? updatedMission : item)));
       }
-    }
 
-    return screen.verdict === "support" ? { warning: screen.message } : {};
+      const performance = performanceFromReflection(reflection, signal);
+      if (performance && input.attempted !== "no-opportunity" && input.attempted !== "wrong-situation") {
+        await applyEvent({
+          kind: "challenge-attempted",
+          at,
+          attemptId,
+          skillId: attempt.challenge.skillId,
+          outcome: input.attempted,
+          difficulty: performance.difficulty,
+          performance: performance.performance,
+          reliability: performance.reliability,
+          comfort: performance.comfort,
+        });
+      }
+
+      if (todayPlan) {
+        const updated = markStepComplete(
+          markStepComplete(todayPlan.session, "challenge", at),
+          "reflection",
+          at,
+        );
+        await repo.put("sessions", updated);
+        setSessions((current) => [...current.filter((item) => item.id !== updated.id), updated]);
+        if (updated.completedAt) {
+          await applyEvent({ kind: "session-completed", at, sessionId: updated.id, focusSkillId: updated.focusSkillId });
+        }
+      }
+
+      return screen.verdict === "support" ? { warning: screen.message } : {};
+    })();
+    void task.catch(() => {
+      // A failed save can be retried; a successful one stays locked for this
+      // mount so the form cannot append the same evidence twice.
+      completionRef.current.delete(attemptId);
+    });
+    return task;
   }, [attempts, missions, applyEvent, todayPlan]);
 
   const skipChallenge = useCallback<StoreValue["skipChallenge"]>(async (attemptId, reason) => {
@@ -1154,13 +1167,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setMissions([]);
     setUpcoming([]);
     setPreference(EMPTY_PREFERENCE);
+    // Day-scoped state is in memory (or localStorage), not in the wiped stores.
+    // Leaving it behind would narrow the next onboarding session to the deleted
+    // profile's focus skill and context until a full reload.
+    setFocusOverride(null);
+    setTodayContextState(null);
+    setJustUnlocked([]);
+    setLoadError(null);
   }, []);
 
   const value = useMemo<StoreValue>(
     () => ({
       ready,
       loadError,
-      needsOnboarding: ready && user === null,
+      // A load failure leaves `user` null too, but sending someone into
+      // onboarding would clear the event log they could not read. Wait for a
+      // clean load before deciding the app is fresh.
+      needsOnboarding: ready && user === null && !loadError,
       user,
       preference,
       states,
@@ -1248,4 +1271,3 @@ export function useStore(): StoreValue {
   if (!value) throw new Error("useStore must be used inside StoreProvider");
   return value;
 }
-

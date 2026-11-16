@@ -76,6 +76,29 @@ describe("benchmark persistence and separation", () => {
     expect(stored.items[0]?.transcript[0]?.text).toContain("jane.doe@example.com");
   });
 
+  it("refuses to export a corpus item carrying user identity", async () => {
+    await repo.setBenchmarkConsent(true);
+    const corpus = corpusWithItem();
+    (corpus.items[0] as unknown as Record<string, unknown>).userId = "user-1";
+    await repo.saveCorpusBenchmark(corpus);
+    await expect(repo.exportBenchmark()).rejects.toThrow(/not separable/);
+  });
+
+  it("refuses to export corpus text that still names someone", async () => {
+    await repo.setBenchmarkConsent(true);
+    const corpus = emptyCorpus(NOW);
+    corpus.items.push({
+      id: "item-name",
+      title: "Names test",
+      transcript: [{ turnId: "t0", index: 0, speaker: "user", text: "I spoke to Sarah about it." }],
+      provenance: { kind: "researcher-entered", enteredAt: NOW },
+      rubricVersion: "2026-08-20.1",
+      createdAt: NOW,
+    });
+    await repo.saveCorpusBenchmark(corpus);
+    await expect(repo.exportBenchmark()).rejects.toThrow(/identifying text/);
+  });
+
   it("keeps benchmark data out of the normal product export", async () => {
     await repo.setBenchmarkConsent(true);
     await repo.saveCorpusBenchmark(corpusWithItem());

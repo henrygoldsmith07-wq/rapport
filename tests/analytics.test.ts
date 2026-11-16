@@ -267,6 +267,42 @@ describe("gamification", () => {
     expect(newlyUnlocked("u", context, first, NOW)).toEqual([]);
   });
 
+  it("does not award completion milestones for partly attempts", () => {
+    const partly: DomainEvent[] = Array.from({ length: 5 }, (_, index) => ({
+      kind: "challenge-attempted",
+      at: at(index + 1),
+      attemptId: `a${index}`,
+      skillId: "conv.start",
+      outcome: "partly",
+      difficulty: 2,
+      performance: 0.6,
+      reliability: 0.8,
+    }));
+    const context = buildContext(states, partly);
+    expect(context.completedChallenges).toBe(0);
+    expect(context.realWorldAttempts).toBe(5);
+    expect(newlyUnlocked("u", context, [], NOW).map((item) => item.key)).not.toContain("five-real-world");
+
+    const notDone: DomainEvent[] = Array.from({ length: 3 }, (_, index) => ({
+      ...partly[index]!,
+      attemptId: `n${index}`,
+      outcome: "no",
+    }));
+    expect(buildContext(states, notDone).realWorldAttempts).toBe(0);
+  });
+
+  it("does not claim training today when today has no activity", () => {
+    const yesterday: DomainEvent = {
+      kind: "lesson-read",
+      at: "2026-03-19T12:00:00.000Z",
+      skillId: "conv.start",
+      lessonId: "l1",
+    };
+    const stats = consistency([yesterday], NOW);
+    expect(stats.currentStreak).toBe(0);
+    expect(streakMessage(stats.currentStreak, stats.activeDays)).not.toContain("Trained today");
+  });
+
   it("has no loss framing in any streak message", () => {
     const messages = [streakMessage(0, 0), streakMessage(0, 5), streakMessage(1, 1), streakMessage(4, 6), streakMessage(9, 20)];
     for (const message of messages) {

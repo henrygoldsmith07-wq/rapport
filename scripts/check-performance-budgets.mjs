@@ -21,7 +21,11 @@ function bytesIn(target) {
 }
 
 const budgets = (config.budgets ?? []).filter((budget) => !only || budget.path.startsWith(only));
-if (only && budgets.length === 0) failures.push(`No performance budget matches ${only}`);
+// An empty list must fail too, or emptying the config silently disables the
+// CI gate while the script still exits 0.
+if (budgets.length === 0) {
+  failures.push(only ? `No performance budget matches ${only}` : 'No performance budgets are configured');
+}
 
 for (const budget of budgets) {
   const target = path.join(root, budget.path);

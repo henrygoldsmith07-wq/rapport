@@ -92,6 +92,7 @@ export function SimulationRunner({
   const speechStartedAt = useRef<number>(0);
   const recognition = useRef<SpeechRecognitionLike | null>(null);
   const transcriptEnd = useRef<HTMLDivElement | null>(null);
+  const feedbackHeading = useRef<HTMLHeadingElement | null>(null);
   // Mirror of `draft` for event handlers that fire outside React's lifecycle
   // (speech onend), so they read the current text without a stale closure.
   const draftRef = useRef("");
@@ -108,6 +109,13 @@ export function SimulationRunner({
     },
     [],
   );
+
+  // The feedback branch replaces the conversation tree, so focus cannot stay
+  // on the button that ended it. Move it to the feedback heading as soon as
+  // the result exists, which also gives screen readers a clear announcement.
+  useEffect(() => {
+    if (ended && evaluation) feedbackHeading.current?.focus();
+  }, [ended, evaluation]);
 
   const character = scenario.characters[0];
   // Fixed when the component mounts, not re-read from the shared clock. The
@@ -388,7 +396,11 @@ export function SimulationRunner({
   }
 
   if (!resumeChecked) {
-    return <Card>Checking for unfinished practice…</Card>;
+    return (
+      <Card role="status" aria-live="polite">
+        Checking for unfinished practice…
+      </Card>
+    );
   }
 
   if (ended && evaluation) {
@@ -396,6 +408,15 @@ export function SimulationRunner({
     const trendLines = voice ? voiceTrendLines(voiceMetrics) : [];
     return (
       <>
+        {/* Ending the exercise unmounts the "End" button, which would leave
+            keyboard focus on <body> at the exact moment feedback appears. Move
+            it to a heading and announce the change. */}
+        <h2 ref={feedbackHeading} tabIndex={-1} className="text-lg font-semibold">
+          Your feedback is ready
+        </h2>
+        <p className="sr-only" role="status" aria-live="polite">
+          The conversation has ended. Your feedback follows.
+        </p>
         <FeedbackPanel evaluation={evaluation} skillName={skill?.name ?? "this skill"} />
         <ConversationReplay evaluation={evaluation} />
         {voice ? (

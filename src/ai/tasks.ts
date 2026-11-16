@@ -52,6 +52,21 @@ function dedupe<T>(key: string, execute: () => Promise<T>): Promise<T> {
   return promise;
 }
 
+/**
+ * Provider errors are untrusted: several echo part of the request, which for
+ * `summarise-reflection` is the user's private writing. Keep only a coarse
+ * category so a failure note can never carry request content back to the UI.
+ */
+export function failureNote(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  let category = "the provider did not respond";
+  if (error instanceof Error && error.name === "AbortError") category = "the call timed out";
+  else if (/\b429\b/.test(message)) category = "the provider is rate-limiting";
+  else if (/\b5\d\d\b/.test(message)) category = "the provider is unavailable";
+  else if (/\b4\d\d\b/.test(message)) category = "the provider rejected the request";
+  return `AI call failed (${category}). Showing the built-in version.`;
+}
+
 export async function run<T>(options: RunOptions<T>): Promise<AiEnvelope<T>> {
   const { request, fallback, rateLimitKey } = options;
   const task = request.task as AiTask;
@@ -210,12 +225,10 @@ export async function run<T>(options: RunOptions<T>): Promise<AiEnvelope<T>> {
       latencyMs: Date.now() - started,
       at: new Date().toISOString(),
     });
-    const message = error instanceof Error ? error.message : String(error);
     return {
       data: fallback,
       source: "fallback",
-      // The provider's error text can echo request content, so only its shape is kept.
-      note: `AI call failed (${message.slice(0, 40).replace(/[\r\n]/g, " ")}). Showing the built-in version.`,
+      note: failureNote(error),
     };
   }
 }

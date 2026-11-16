@@ -26,35 +26,38 @@ export const dynamic = "force-dynamic";
 const MAX_BODY_BYTES = 64 * 1024;
 
 /**
- * Rate-limit key. A truncated hash of IP and user agent: enough to separate
- * callers, not enough to identify one. No user id is involved, so the limiter
- * cannot become a record of who used the app when.
+ * Rate-limit key. A truncated hash of the edge-supplied IP only: enough to
+ * separate callers, not enough to identify one, and no user id is involved.
+ *
+ * `user-agent` is deliberately NOT part of the key. It is entirely
+ * client-controlled, so including it let a caller mint a fresh bucket on every
+ * request and never hit the ceiling. The same reasoning applies to the
+ * left-most `x-forwarded-for` entry, which the client can also choose; only
+ * platform-set values feed the key. Which IP header a given edge sets is a
+ * property of the deployment, not of this code: this app deploys on Vercel,
+ * where `x-real-ip` is edge-set, so it keeps priority. A Cloudflare-fronted
+ * deployment should swap that priority to `cf-connecting-ip`.
  */
-function callerKey(request: Request): string {
-  // Platform-set headers win because our proxy overwrites them. The *rightmost*
-  // x-forwarded-for entry is the one the trusted chain appended; the leftmost
-  // is client-supplied, so trusting it lets a caller rotate a fresh bucket per
-  // request and bypass the ceiling entirely.
+export function callerKey(request: Request): string {
   const ip =
     request.headers.get("x-real-ip") ??
     request.headers.get("cf-connecting-ip") ??
     request.headers.get("x-forwarded-for")?.split(",").pop()?.trim() ??
     "";
-  const agent = request.headers.get("user-agent") ?? "";
   let value = 2166136261;
-  const text = `${ip}|${agent}`;
-  for (let i = 0; i < text.length; i += 1) {
-    value ^= text.charCodeAt(i);
+  for (let i = 0; i < ip.length; i += 1) {
+    value ^= ip.charCodeAt(i);
     value = Math.imul(value, 16777619);
   }
   return (value >>> 0).toString(36);
 }
 
 export async function POST(request: Request) {
-  const raw = await request.text();
-  if (raw.length > MAX_BODY_BYTES) {
+  const bodyBytes = await request.arrayBuffer();
+  if (bodyBytes.byteLength > MAX_BODY_BYTES) {
     return NextResponse.json({ error: "Request too large." }, { status: 413 });
   }
+  const raw = new TextDecoder().decode(bodyBytes);
 
   let body: unknown;
   try {
@@ -63,6 +66,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid JSON." }, { status: 400 });
   }
 
+  // JSON.parse accepts `null`, arrays and scalars; without this guard the next
+  // property read throws and the route answers 500 to a trivial untrusted body.
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+  }
   const envelope = body as { request?: unknown; consent?: { reflections?: boolean } };
   const parsed = aiRequestSchema.safeParse(envelope.request);
   if (!parsed.success) {

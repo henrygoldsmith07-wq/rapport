@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, RefreshCw, X } from "lucide-react";
 import { useStore } from "@/state/store";
 import { getSkill } from "@/domain/skills";
@@ -46,10 +46,26 @@ export default function TodayPage() {
   const [reflectingOn, setReflectingOn] = useState<string | null>(null);
   const [challengeAttemptId, setChallengeAttemptId] = useState<string | null>(null);
   const [assigning, setAssigning] = useState(false);
+  // Inline panels replace the button that opened them. Focus has to move into
+  // the panel and come back to the mission when it closes, or keyboard and
+  // screen-reader users are left at the top of the document.
+  const missionCard = useRef<HTMLDivElement | null>(null);
+  const reflectionPanel = useRef<HTMLDivElement | null>(null);
+  const lessonPanel = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (reflectingOn) reflectionPanel.current?.focus();
+  }, [reflectingOn]);
+  useEffect(() => {
+    if (openLesson) lessonPanel.current?.focus();
+  }, [openLesson]);
+
+  const returnFocusToMission = () => requestAnimationFrame(() => missionCard.current?.focus());
 
   if (!ready) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-4" role="status" aria-live="polite" aria-busy="true" aria-label="Loading today's plan">
+        <span className="sr-only">Loading today’s plan…</span>
         <Skeleton className="h-8 w-48" />
         <Skeleton className="h-40 w-full" />
         <Skeleton className="h-24 w-full" />
@@ -183,6 +199,12 @@ export default function TodayPage() {
         </p>
 
         <div
+          ref={missionCard}
+          tabIndex={-1}
+          role="group"
+          aria-label="Your mission today"
+          aria-live="polite"
+          aria-atomic="true"
           className="mt-4 rounded-[10px] border px-4 py-3.5"
           style={{ borderColor: "var(--accent)", background: "var(--accent-soft)" }}
         >
@@ -294,12 +316,13 @@ export default function TodayPage() {
       </Card>
 
       {reflectingOn ? (
-        <div className="mt-4">
+        <div ref={reflectionPanel} role="region" aria-label="Reflection" tabIndex={-1} className="mt-4">
           <ReflectionForm
             attemptId={reflectingOn}
             onDone={() => {
               setReflectingOn(null);
               setChallengeAttemptId(null);
+              returnFocusToMission();
             }}
           />
         </div>
@@ -379,12 +402,13 @@ export default function TodayPage() {
       )}
 
       {openLesson && todayPlan.lesson && !lessonDone ? (
-        <div className="mt-4">
+        <div ref={lessonPanel} role="region" aria-label="Principle" tabIndex={-1} className="mt-4">
           <LessonPanel
             lesson={todayPlan.lesson}
             onDone={async () => {
               await store.recordLessonRead(todayPlan.session.focusSkillId, todayPlan.lesson!.id);
               setOpenLesson(false);
+              returnFocusToMission();
             }}
           />
         </div>

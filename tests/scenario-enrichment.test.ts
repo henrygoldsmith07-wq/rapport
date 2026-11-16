@@ -103,7 +103,11 @@ describe("applying a model's personalisation", () => {
     expect(applyEnrichment(scenario(), three).characters).toHaveLength(2);
 
     const one = { ...reply, characters: [reply.characters[0]!] };
-    expect(applyEnrichment(scenario(), one).characters).toHaveLength(1);
+    const shrunk = applyEnrichment(scenario(), one);
+    expect(shrunk.characters).toHaveLength(2);
+    // The character the reply omitted keeps its authored fields, so the scene
+    // structure and the difficulty that comes from it are unchanged.
+    expect(shrunk.characters[1]).toEqual(scenario().characters[1]);
   });
 
   it("falls back to the authored interests when the reply offers none", () => {

@@ -15,6 +15,11 @@ import type { AiTask } from "./types";
 // on the common path (the same insight explained on every dashboard load).
 // ---------------------------------------------------------------------------
 
+// These maps are per process. On a serverless platform each instance has its
+// own, so the effective limit is the per-caller ceiling × instances and a
+// cached reply is only reused on the instance that produced it. That is
+// deliberate — a shared store would be this app's only piece of server-side
+// state — and the README states it so the number is not read as a global cap.
 const CACHEABLE: Record<AiTask, number> = {
   "simulate-turn": 0,
   "summarise-reflection": 0,

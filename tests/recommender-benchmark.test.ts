@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { makeProfile, compareBaselines, ablateRecommender, recommendationInput } from "../src/domain/recommender-benchmark";
+import { makeProfile, compareBaselines, ablateRecommender, recommendationInput, runStrategy } from "../src/domain/recommender-benchmark";
 import { recommend } from "../src/domain/recommender";
 
 function profiles(count: number) {
@@ -37,6 +37,23 @@ describe("baseline comparison", () => {
     const weakest = rows.find((r) => r.strategy === "weakest-skill")!;
     expect(roundRobin.repetitionRate).toBeLessThan(weakest.repetitionRate);
     expect(adaptive.meanTargetRank).toBeLessThan(roundRobin.meanTargetRank);
+  });
+
+  it("uses a uniform shuffle for the random baseline", () => {
+    const profile = makeProfile(0);
+    const counts = new Map<string, number>();
+    const runs = 1600;
+    for (let seed = 1; seed <= runs; seed += 1) {
+      const top = runStrategy(profile, "random", seed).top1;
+      counts.set(top, (counts.get(top) ?? 0) + 1);
+    }
+    // 8 skills: each should land in top1 about 1/8 of the time. The old
+    // comparator-based shuffle was measurably biased.
+    expect(counts.size).toBe(8);
+    for (const count of counts.values()) {
+      expect(count).toBeGreaterThan(runs / 8 * 0.75);
+      expect(count).toBeLessThan(runs / 8 * 1.25);
+    }
   });
 
   it("is deterministic for a fixed seed", () => {

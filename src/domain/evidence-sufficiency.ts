@@ -131,16 +131,19 @@ export function assessSufficiency(
   // conversations. A simulation evaluation is the app grading its own output and
   // does not count towards the corpus floor.
   const realItems = state.items.filter(isRealConversation);
-  const raters = new Set(state.ratings.map((rating) => rating.raterId));
-  const ratedItemIds = new Set(state.ratings.map((rating) => rating.itemId));
+  const realItemIds = new Set(realItems.map((item) => item.id));
+  // Only ratings on real conversations may support a claim about real
+  // conversations. Ratings on simulation items are the app grading itself; the
+  // old code counted them towards raters, per-behaviour adequacy and the
+  // "may quote agreement" permission while showing an insufficient corpus.
+  const realRatings = state.ratings.filter((rating) => realItemIds.has(rating.itemId));
+  const raters = new Set(realRatings.map((rating) => rating.raterId));
+  const ratedItemIds = new Set(realRatings.map((rating) => rating.itemId));
 
   const perBehaviour: BehaviourSufficiency[] = BEHAVIOUR_KEYS.map((behaviour) => {
-    const counts = countRatings(state.ratings, behaviour);
+    const counts = countRatings(realRatings, behaviour);
     const ratersForBehaviour = counts.raters.size;
-    // Only ratings attached to a real conversation count towards the corpus.
-    const realRated = [...counts.items].filter((id) =>
-      realItems.some((item: HumanEvidenceItem) => item.id === id),
-    ).length;
+    const realRated = counts.items.size;
     const adequate = counts.ratings >= minPerBehaviour && ratersForBehaviour >= minRaters;
     return {
       behaviour,
@@ -189,7 +192,9 @@ export function assessSufficiency(
     });
   }
 
-  const progress = Math.max(
+  // Sufficiency requires every floor, so the meter tracks the bottleneck. The
+  // old Math.max showed 100% from a full item count with zero ratings.
+  const progress = Math.min(
     Math.min(realItems.length / minItems, 1),
     perBehaviour.length
       ? perBehaviour.reduce((sum, row) => sum + Math.min(row.ratings / minPerBehaviour, 1), 0) /
@@ -209,7 +214,7 @@ export function assessSufficiency(
       "Rapport may report what it measured on your own conversations, and may say those measurements are self-scored.";
     forbidden =
       "Rapport may not describe its scores as accurate, validated, or checked against a person, because no person has checked them.";
-  } else if (ratedItemIds.size === 0 || state.ratings.filter((rating) => COUNTED_STATUSES.has(rating.status)).length === 0) {
+  } else if (ratedItemIds.size === 0 || realRatings.filter((rating) => COUNTED_STATUSES.has(rating.status)).length === 0) {
     verdict = "unrated";
     headline = "Corpus items exist but nobody has rated them.";
     permitted =
@@ -246,7 +251,7 @@ export function assessSufficiency(
     forbidden,
     items: realItems.length,
     raters: raters.size,
-    ratings: state.ratings.filter((rating) => COUNTED_STATUSES.has(rating.status)).length,
+    ratings: realRatings.filter((rating) => COUNTED_STATUSES.has(rating.status)).length,
     behavioursWithEvidence,
     unratedBehaviours,
     perBehaviour,

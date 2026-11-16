@@ -33,6 +33,13 @@ import { extractSignals } from "./reflection";
 
 export type TransferPhase = "baseline" | "practice" | "challenge" | "reflection" | "unseen-practice" | "analysis";
 
+/**
+ * One threshold for a demonstrated gain. The note branches and the `validated`
+ * flag previously used 0.12 and 0.08 respectively, so a record could claim
+ * transfer while its own note said none had been demonstrated.
+ */
+export const VALIDATED_TRANSFER_GAIN = 0.12;
+
 export interface TransferRecord {
   id: Id;
   skillId: Id;
@@ -122,7 +129,11 @@ export function buildTransferRecords(input: TransferLoopInput, now = new Date().
     }
 
     const gain = baselineScore !== null && unseenScore !== null ? Number((unseenScore - baselineScore).toFixed(3)) : null;
-    const challengeCompleted = attempt.completedAt !== undefined && attempt.outcome !== "no" && attempt.outcome !== undefined;
+    // "no-opportunity" and "wrong-situation" are recorded check-ins, not real
+    // attempts — the rest of the app excludes them from landing counts. A
+    // transfer cannot be validated on a challenge the user never performed.
+    const challengeCompleted =
+      attempt.completedAt !== undefined && (attempt.outcome === "yes" || attempt.outcome === "partly");
 
     // Validation: unseen practice exists AND challenge was completed AND (if humanValidated set given, that pair is validated)
     let validated = false;
@@ -141,11 +152,11 @@ export function buildTransferRecords(input: TransferLoopInput, now = new Date().
       } else {
         validated = true;
         validationNote =
-          gain > 0.12
+          gain > VALIDATED_TRANSFER_GAIN
             ? `Validated transfer: ${input.behaviour} rose ${gain.toFixed(2)} from baseline to unseen practice.`
-            : gain < -0.12
+            : gain < -VALIDATED_TRANSFER_GAIN
               ? `Validated comparison shows ${input.behaviour} lower in unseen practice (${gain.toFixed(2)}).`
-              : `Validated comparison shows little change (${gain === null ? "n/a" : gain.toFixed(2)}) — transfer not yet demonstrated.`;
+              : `Validated comparison shows little change (${gain.toFixed(2)}) — transfer not yet demonstrated.`;
       }
     }
 
@@ -174,7 +185,7 @@ export function buildTransferRecords(input: TransferLoopInput, now = new Date().
       unseenPracticeEvaluationId: unseen?.id ?? null,
       unseenScore,
       gain,
-      validated: validated && gain !== null && gain > 0.08,
+      validated: validated && gain !== null && gain > VALIDATED_TRANSFER_GAIN,
       validationNote,
       phase,
       updatedAt: now,

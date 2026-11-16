@@ -64,6 +64,18 @@ export interface SyncState {
 }
 
 /**
+ * Whether one timestamp is a later instant than another. The client writes
+ * `...Z` with milliseconds while Supabase returns `timestamptz` with `+00:00`;
+ * compared as strings, `+` sorts before `.` even for the same moment. Parse
+ * both, and treat an unparseable value as "not newer" rather than guessing.
+ */
+export function isStrictlyNewer(local: string, remote: string): boolean {
+  const localMs = Date.parse(local);
+  const remoteMs = Date.parse(remote);
+  return Number.isFinite(localMs) && Number.isFinite(remoteMs) && localMs > remoteMs;
+}
+
+/**
  * Push local state up. Everything is sealed on this device first; the
  * passphrase is passed in per call and never stored.
  */
@@ -109,7 +121,7 @@ export async function pull(passphrase: string, now: string, options: { force?: b
     if (!data) return { status: "pulled", at: now, mergedEvents: 0 };
 
     const row = data as Pick<SyncRow, "payload" | "updated_at" | "version">;
-    if (!options.force && options.localUpdatedAt && options.localUpdatedAt > row.updated_at) {
+    if (!options.force && options.localUpdatedAt && isStrictlyNewer(options.localUpdatedAt, row.updated_at)) {
       return { status: "conflict", localAt: options.localUpdatedAt, remoteAt: row.updated_at };
     }
 
