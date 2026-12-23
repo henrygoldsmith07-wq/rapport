@@ -456,24 +456,25 @@ export function analyseRCT(records: ParticipantStudyRecord[]): RCTReport {
   // PRIMARY: participant-level score-point change, bootstrapped.
   {
     const ci = bootstrapArmDiff(rapportChanges, controlChanges);
+    const ciFinite = Number.isFinite(ci.low) && Number.isFinite(ci.high);
     const rm = rapportChanges.length ? Number((rapportChanges.reduce((a, b) => a + b, 0) / rapportChanges.length).toFixed(2)) : null;
     const cm = controlChanges.length ? Number((controlChanges.reduce((a, b) => a + b, 0) / controlChanges.length).toFixed(2)) : null;
     betweenArm.push({
       metric: RCT_PROTOCOL.primaryMetric,
       rapportMean: rm, controlMean: cm,
       absoluteDifference: rm !== null && cm !== null ? Number((rm - cm).toFixed(2)) : null,
-      ciLow: Number.isFinite(ci.low) ? Number(ci.low.toFixed(2)) : null,
-      ciHigh: Number.isFinite(ci.high) ? Number(ci.high.toFixed(2)) : null,
-      significant: !(ci.low <= 0 && ci.high >= 0),
+      ciLow: ciFinite ? Number(ci.low.toFixed(2)) : null,
+      ciHigh: ciFinite ? Number(ci.high.toFixed(2)) : null,
+      significant: ciFinite && !(ci.low <= 0 && ci.high >= 0),
       nPerArm: { rapport: rapportChanges.length, control: controlChanges.length },
     });
   }
 
   // SECONDARY: cohort-level point estimates without per-participant CIs
   // (no defensible participant-level formulation yet — reported descriptively).
-  for (const key of ["retentionPct", "transferGainPct", "realWorldSuccessRate", "challengeAdherencePct", "confidenceGainPts"] as const) {
-    const rv = rapportArm[key as keyof ArmOutcome] as number | null;
-    const cv = controlArm[key as keyof ArmOutcome] as number | null;
+  for (const key of ["retentionPct", "transferGainPct", "challengeSuccessRate", "challengeAdherencePct", "confidenceGainPts"] as const) {
+    const rv = rapportArm[key];
+    const cv = controlArm[key];
     betweenArm.push({
       metric: key, rapportMean: rv, controlMean: cv,
       absoluteDifference: rv !== null && cv !== null ? Number((rv - cv).toFixed(2)) : null,
