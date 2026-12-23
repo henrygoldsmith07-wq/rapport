@@ -220,6 +220,21 @@ describe("progress metrics", () => {
     expect(frequency.completionRate).toBe(1);
   });
 
+  it("counts only real-world attempts and completions, not check-ins about the world", () => {
+    const attempts: ChallengeAttempt[] = [
+      attempt("conv.follow-up", 3, 3),
+      { ...attempt("conv.follow-up", 4, 3), id: "a.partly", outcome: "partly" },
+      { ...attempt("conv.follow-up", 5, 3), id: "a.no", outcome: "no", completedAt: undefined, skippedAt: at(5) },
+      { ...attempt("conv.follow-up", 6, 3), id: "a.no-opportunity", outcome: "no-opportunity" },
+      { ...attempt("conv.follow-up", 7, 3), id: "a.wrong-situation", outcome: "wrong-situation" },
+      { ...attempt("conv.follow-up", 8, 3), id: "a.open", completedAt: undefined, outcome: undefined },
+    ];
+    const frequency = realWorldFrequency(attempts, NOW);
+    expect(frequency.attempts).toBe(2);
+    expect(frequency.perWeek).toBe(0.5);
+    expect(frequency.completionRate).toBe(0.5);
+  });
+
   it("states difficulty trends in the user's own ratings", () => {
     const attempts = [
       attempt("conf.groups", 24, 5),
