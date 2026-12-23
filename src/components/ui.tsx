@@ -1,6 +1,6 @@
 "use client";
 
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from "react";
 
 // ---------------------------------------------------------------------------
 // The component vocabulary.
@@ -15,15 +15,17 @@ export function Card({
   children,
   className = "",
   as: Tag = "div",
-}: {
+  ...props
+}: HTMLAttributes<HTMLElement> & {
   children: ReactNode;
   className?: string;
   as?: "div" | "section" | "article" | "li";
 }) {
   return (
     <Tag
+      {...props}
       className={`rounded-[var(--radius)] border p-5 ${className}`}
-      style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow)" }}
+      style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow)", ...props.style }}
     >
       {children}
     </Tag>

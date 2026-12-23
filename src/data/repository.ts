@@ -538,6 +538,7 @@ export async function getSkillStates(now: string): Promise<UserSkillState[]> {
 }
 
 type Collection =
+  | "skillStates"
   | "goals"
   | "simulations"
   | "evaluations"
