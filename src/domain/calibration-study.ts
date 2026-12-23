@@ -77,6 +77,10 @@ function performanceOf(event: DomainEvent): PerformancePayload[] {
         : event.skillIds.map((skillId) => ({ key: skillId, score: event.performance, reliability: event.reliability }))
       ).map((s) => ({ kind: "simulation" as const, score: s.score, reliability: s.reliability, skillIds: [s.key], difficulty: event.difficulty }));
     case "challenge-attempted":
+      // A "no" check-in is a logged non-attempt: the event log marks it
+      // comfort-only and recomputeStates never lets it move mastery, so it is
+      // not a performance observation to score or predict against.
+      if (event.outcome === "no") return [];
       return [{ kind: "challenge", score: event.performance, reliability: event.reliability, skillIds: [event.skillId], difficulty: event.difficulty }];
     case "exercise-completed":
       return [{ kind: "exercise", score: event.performance, reliability: 0.6, skillIds: [event.skillId], difficulty: event.difficulty }];
@@ -112,7 +116,6 @@ export function buildCalibrationPairs(events: DomainEvent[]): PredictionPair[] {
         kind: payload.kind,
         reliability: payload.reliability,
         at: event.at,
-        ...(event.kind === "challenge-attempted" && event.outcome === "no" ? {} : {}),
       };
 
       // Retain the model's own decay semantics: predict from the state aged to T2.
