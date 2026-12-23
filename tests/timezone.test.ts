@@ -115,6 +115,8 @@ describe("real-world frequency window", () => {
       contexts: ["work"],
     },
     assignedAt,
+    completedAt: assignedAt,
+    outcome: "yes",
   });
 
   it("keeps a just-after-midnight assignment inside the window", () => {

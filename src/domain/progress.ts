@@ -339,10 +339,17 @@ export function realWorldFrequency(
   completionRate: number;
 } {
   const today = localDateFrom(now, timezoneOffsetMinutes);
+  // Only a moment that actually happened is real-world practice: "no",
+  // "no-opportunity" and "wrong-situation" are check-ins about the world, not
+  // attempts, and the store stamps completedAt on the last two all the same.
+  // "Partly" is an attempt that happened but not a completion; only "yes" is
+  // (the same split countActivity uses).
   const recent = attempts.filter(
-    (attempt) => daysBetween(localDateFrom(attempt.assignedAt, timezoneOffsetMinutes), today) <= windowDays,
+    (attempt) =>
+      (attempt.outcome === "yes" || attempt.outcome === "partly") &&
+      daysBetween(localDateFrom(attempt.assignedAt, timezoneOffsetMinutes), today) <= windowDays,
   );
-  const finished = recent.filter((attempt) => attempt.completedAt);
+  const finished = recent.filter((attempt) => attempt.outcome === "yes");
   return {
     attempts: recent.length,
     perWeek: Number(((recent.length / windowDays) * 7).toFixed(1)),
