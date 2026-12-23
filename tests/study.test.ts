@@ -177,4 +177,33 @@ describe("analyseRCT", () => {
     const report = analyseRCT(records);
     expect(report.primaryVerdict).toBe("insufficient-data");
   });
+
+  it("never reports significance when an arm has no analysable outcomes", () => {
+    const rapport = Array.from({ length: 30 }, (_, i) => makeRCTParticipant(i, "rapport"));
+    const report = analyseRCT(rapport);
+    const primary = report.betweenArm.find((row) => row.metric === "targetBehaviourImprovementPct")!;
+    expect(report.primaryVerdict).toBe("insufficient-data");
+    expect(primary.significant).toBe(false);
+    expect(primary.ciLow).toBeNull();
+    expect(primary.ciHigh).toBeNull();
+  });
+
+  it("reports the challenge success rate row with real arm values", () => {
+    const rapport = Array.from({ length: 30 }, (_, i) => makeRCTParticipant(i, "rapport"));
+    const control = Array.from({ length: 30 }, (_, i) => makeRCTParticipant(100 + i, "active-control"));
+    // Each synthetic participant logs one attempted challenge that failed and one
+    // that succeeded, so both arms have a 0.5 real-world success rate.
+    const report = analyseRCT([...rapport, ...control]);
+    const row = report.betweenArm.find((diff) => diff.metric === "challengeSuccessRate");
+    expect(row).toBeDefined();
+    expect(row!.rapportMean).toBe(0.5);
+    expect(row!.controlMean).toBe(0.5);
+    expect(row!.absoluteDifference).toBe(0);
+    expect(report.betweenArm.some((diff) => diff.metric === "realWorldSuccessRate")).toBe(false);
+    for (const diff of report.betweenArm) {
+      expect(diff.rapportMean === null || Number.isFinite(diff.rapportMean)).toBe(true);
+      expect(diff.controlMean === null || Number.isFinite(diff.controlMean)).toBe(true);
+      expect(diff.absoluteDifference === null || Number.isFinite(diff.absoluteDifference)).toBe(true);
+    }
+  });
 });
