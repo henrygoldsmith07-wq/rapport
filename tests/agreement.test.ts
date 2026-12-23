@@ -60,10 +60,22 @@ describe("krippendorffAlphaNominal", () => {
     expect(krippendorffAlphaNominal([["a", "a", "a"], ["b", "b"], ["a", "a", "a", "a"]])).toBeCloseTo(1, 6);
   });
 
+  it("matches Krippendorff's published two-rater example (alpha = 0.692)", () => {
+    // Krippendorff (2011), "Computing Krippendorff's Alpha-Reliability", example B.
+    const ben = ["a", "a", "b", "b", "d", "c", "c", "c", "e", "d", "d", "a"];
+    const gerry = ["b", "a", "b", "b", "b", "c", "c", "c", "e", "d", "d", "d"];
+    const items = ben.map((value, index) => [value, gerry[index]!]);
+    expect(krippendorffAlphaNominal(items)).toBeCloseTo(0.692, 3);
+  });
+
   it("is below 1 with disagreement", () => {
     const alpha = krippendorffAlphaNominal([["a", "a", "b"], ["a", "b", "b"], ["a", "a", "a"]]);
-    expect(alpha).toBeGreaterThan(-1);
-    expect(alpha).toBeLessThan(1);
+    expect(alpha).toBeCloseTo(1 / 9, 6);
+  });
+
+  it("weights units by 1/(m_u - 1) when rater counts differ", () => {
+    // Standard coincidence-matrix alpha for units of size 3, 2 and 4: -1/7.
+    expect(krippendorffAlphaNominal([["a", "a", "b"], ["a", "b"], ["a", "a", "a", "a"]])).toBeCloseTo(-1 / 7, 6);
   });
 });
 

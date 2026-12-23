@@ -82,36 +82,39 @@ export function krippendorffAlphaNominal(items: string[][]): number {
   const k = categories.length;
   if (k <= 1) return 1;
   const index = new Map(categories.map((cat, i) => [cat, i]));
-  // Coincidence matrix: coinc[a][b] = number of rater pairs (across all
-  // items) who assigned a and b respectively.
+  // Coincidence matrix (Krippendorff 2011): each unit u contributes every
+  // ordered pair of its values weighted by 1/(m_u - 1), so a unit with more
+  // raters does not count more than a unit with fewer.
   const coinc = Array.from({ length: k }, () => Array(k).fill(0));
-  let pairable = 0;
+  let n = 0;
   for (const item of items) {
+    const m = item.length;
+    if (m < 2) continue;
+    n += m;
     const labels = item.map((cat) => index.get(cat)!);
-    for (let i = 0; i < labels.length; i++) {
-      const a = labels[i]!;
-      for (let j = i + 1; j < labels.length; j++) {
-        const b = labels[j]!;
-        coinc[a]![b]! += 1;
-        coinc[b]![a]! += 1;
-        pairable += 1;
+    for (let i = 0; i < m; i++) {
+      for (let j = 0; j < m; j++) {
+        if (i === j) continue;
+        coinc[labels[i]!]![labels[j]!]! += 1 / (m - 1);
       }
     }
   }
-  if (pairable === 0) return 1;
-  // Observed disagreement: proportion of pairable assignments that differ
-  // (nominal: 0 when equal, 1 when different).
-  let mismatches = 0;
-  for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) if (i !== j) mismatches += coinc[i]?.[j] ?? 0;
-  // Each pair was counted twice (i→j and j→i), so mismatches is 2× the count.
-  const pObservedDisagreement = mismatches / (2 * pairable);
-  // Expected disagreement from marginal frequencies.
+  if (n === 0) return 1;
   const totals = coinc.map((row) => row.reduce((a, b) => a + b, 0));
-  const grand = totals.reduce((a, b) => a + b, 0);
-  const p = totals.map((t) => t / grand);
-  const pExpectedDisagreement = 1 - p.reduce((a, pj) => a + pj * pj, 0);
-  if (pExpectedDisagreement === 0) return 1;
-  return 1 - pObservedDisagreement / pExpectedDisagreement;
+  // Nominal metric: disagreement is 1 for every off-diagonal pair.
+  let observedDisagreement = 0;
+  let expectedDisagreement = 0;
+  for (let i = 0; i < k; i++) {
+    for (let j = 0; j < k; j++) {
+      if (i === j) continue;
+      observedDisagreement += coinc[i]?.[j] ?? 0;
+      expectedDisagreement += totals[i]! * totals[j]!;
+    }
+  }
+  observedDisagreement /= n;
+  expectedDisagreement /= n * (n - 1);
+  if (expectedDisagreement === 0) return 1;
+  return 1 - observedDisagreement / expectedDisagreement;
 }
 
 // ---------------------------------------------------------------------------
