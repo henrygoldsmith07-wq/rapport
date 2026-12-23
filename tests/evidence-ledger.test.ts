@@ -194,3 +194,55 @@ describe("ledger confidence uses the shared five-factor model", () => {
   });
 });
 
+describe("mission evidence counts only moments that happened", () => {
+  it("does not count a check-in answered 'no' as a self-reported mission", () => {
+    const declined: ChallengeAttempt = {
+      ...attempt,
+      id: "attempt.no",
+      completedAt: undefined,
+      skippedAt: "2026-08-19T11:00:00.000Z",
+      outcome: "no",
+    };
+    const profile = buildEvidenceLedger({
+      evaluations: [],
+      simulations: [],
+      attempts: [declined],
+      states: [],
+    }).find((item) => item.behaviour === "followUpQuality")!;
+    expect(profile.sources["self-reported-mission"].count).toBe(0);
+    expect(profile.amountOfEvidence).toBe(0);
+    expect(profile.recentPerformance).toBeNull();
+  });
+
+  it("does not let a declined check-in drag down a real mission", () => {
+    const declined: ChallengeAttempt = {
+      ...attempt,
+      id: "attempt.no",
+      completedAt: undefined,
+      skippedAt: "2026-08-19T12:00:00.000Z",
+      outcome: "no",
+    };
+    const profile = buildEvidenceLedger({
+      evaluations: [],
+      simulations: [],
+      attempts: [attempt, declined],
+      states: [],
+    }).find((item) => item.behaviour === "followUpQuality")!;
+    expect(profile.sources["self-reported-mission"].count).toBe(1);
+    expect(profile.sources["self-reported-mission"].meanPerformance).toBe(1);
+    expect(profile.recentPerformance).toBe(1);
+  });
+
+  it("still counts a partly attempt as a moment that happened", () => {
+    const partly: ChallengeAttempt = { ...attempt, id: "attempt.partly", outcome: "partly" };
+    const profile = buildEvidenceLedger({
+      evaluations: [],
+      simulations: [],
+      attempts: [partly],
+      states: [],
+    }).find((item) => item.behaviour === "followUpQuality")!;
+    expect(profile.sources["self-reported-mission"].count).toBe(1);
+    expect(profile.sources["self-reported-mission"].meanPerformance).toBe(0.5);
+  });
+});
+

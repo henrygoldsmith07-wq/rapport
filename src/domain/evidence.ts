@@ -92,13 +92,16 @@ function clamp01(value: number): number {
 }
 
 function missionPerformance(attempt: ChallengeAttempt): number | null {
+  // Only a moment that happened is evidence about the behaviour. "No",
+  // "no opportunity" and "wrong situation" are check-ins about the world, not
+  // performance — the store stamps completedAt on the last two and the event
+  // log keeps "no" as comfort-only, so counting any of them here would add a
+  // zero the user never earned and drag the ledger's recent score down.
   switch (attempt.outcome) {
     case "yes":
       return 1;
     case "partly":
       return 0.5;
-    case "no":
-      return 0;
     default:
       return null;
   }
