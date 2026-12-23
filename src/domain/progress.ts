@@ -222,6 +222,17 @@ export interface DifficultyTrend {
 }
 
 /**
+ * Whether a check-in carries a difficulty rating for a moment that actually
+ * happened. The form asks for a 1-5 rating for every outcome, including "no",
+ * "no opportunity" and "wrong situation" — a moment that never happened is
+ * silence, not a failed attempt, so difficulty comparisons must exclude them.
+ */
+export function isRatedAttempt(attempt: ChallengeAttempt): boolean {
+  if (attempt.perceivedDifficulty === undefined) return false;
+  return attempt.outcome !== "no" && attempt.outcome !== "no-opportunity" && attempt.outcome !== "wrong-situation";
+}
+
+/**
  * Difficulty progression from the user's own 1-5 ratings. This is the metric
  * that most directly answers "is this working?", because it is reported by the
  * person doing the thing rather than inferred by the app.
@@ -229,14 +240,7 @@ export interface DifficultyTrend {
 export function difficultyTrends(attempts: ChallengeAttempt[], minSamples = 4): DifficultyTrend[] {
   const bySkill = new Map<Id, ChallengeAttempt[]>();
   for (const attempt of attempts) {
-    if (attempt.perceivedDifficulty === undefined) continue;
-    // A moment that never happened is silence, not a failed attempt. The store
-    // records a rating for every check-in, including the ones where the
-    // situation never arose or the user did not try it — and mixing those into
-    // a trend lets two non-events manufacture an improvement.
-    if (attempt.outcome === "no" || attempt.outcome === "no-opportunity" || attempt.outcome === "wrong-situation") {
-      continue;
-    }
+    if (!isRatedAttempt(attempt)) continue;
     const list = bySkill.get(attempt.challenge.skillId) ?? [];
     list.push(attempt);
     bySkill.set(attempt.challenge.skillId, list);

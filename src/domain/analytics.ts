@@ -1,6 +1,7 @@
 import { confidenceGap } from "./mastery";
 import { daysBetween, localDateFrom, scheduleFor } from "./scheduling";
 import { getSkill } from "./skills";
+import { isRatedAttempt } from "./progress";
 import { detectDiminishingReturns, diminishingReturnsInsight } from "./diminishing-returns";
 import { evidenceFrom } from "./events";
 import type { DomainEvent } from "./events";
@@ -50,7 +51,7 @@ function mean(values: number[]): number {
 
 /** Group vs one-to-one difficulty — the comparison users most often ask about. */
 function groupVsOneToOne(input: InsightInput): Insight | null {
-  const rated = input.attempts.filter((attempt) => attempt.perceivedDifficulty !== undefined);
+  const rated = input.attempts.filter(isRatedAttempt);
   const groupSkills = new Set(["group", "leadership"]);
   const group = rated.filter((attempt) => groupSkills.has(getSkill(attempt.challenge.skillId)?.domain ?? ""));
   const solo = rated.filter((attempt) => (getSkill(attempt.challenge.skillId)?.domain ?? "") === "conversation");

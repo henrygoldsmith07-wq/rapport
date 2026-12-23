@@ -65,6 +65,27 @@ describe("insight engine", () => {
     expect(found!.kind).toBe("interpretation");
   });
 
+  it("does not let check-ins for moments that never happened drive the difficulty comparison", () => {
+    // Each non-event still carries the 1-5 rating the reflection form requires.
+    const nonEvents: ChallengeAttempt[] = [
+      ...[5, 5, 4, 5].map((value, index) => ({ ...attempt("grp.joining", index + 2, value), outcome: "no-opportunity" as const })),
+      ...[5, 5, 4, 5].map((value, index) => ({ ...attempt("grp.joining", index + 12, value), outcome: "no" as const })),
+      ...[5, 5, 4, 5].map((value, index) => ({ ...attempt("grp.joining", index + 22, value), outcome: "wrong-situation" as const })),
+      ...[2, 2, 3, 2].map((value, index) => attempt("conv.follow-up", index + 32, value)),
+    ];
+    const insights = generateInsights({ userId: "u", states, previousStates: states, attempts: nonEvents, events: [], now: NOW });
+    expect(insights.find((item) => item.id.includes("group-vs-solo"))).toBeUndefined();
+  });
+
+  it("still counts a partly attempt as a moment that happened", () => {
+    const attempts = [
+      ...[5, 5, 4, 5].map((value, index) => ({ ...attempt("grp.joining", index + 2, value), outcome: "partly" as const })),
+      ...[2, 2, 3, 2].map((value, index) => attempt("conv.follow-up", index + 8, value)),
+    ];
+    const insights = generateInsights({ userId: "u", states, previousStates: states, attempts, events: [], now: NOW });
+    expect(insights.find((item) => item.id.includes("group-vs-solo"))).toBeDefined();
+  });
+
   it("hedges every interpretation and never claims causation", () => {
     const attempts = [
       ...[5, 5, 4, 5].map((value, index) => attempt("grp.joining", index + 2, value)),
