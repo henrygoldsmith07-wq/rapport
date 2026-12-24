@@ -214,6 +214,25 @@ describe("transfer loop lifecycle", () => {
     expect(record.phase).toBe("challenge");
   });
 
+  it("does not attach unseen practice or a gain to a challenge the user never performed", () => {
+    const records = buildTransferRecords({
+      skillId: "conv.follow-up",
+      behaviour: "followUpQuality",
+      evaluations: [
+        evaluation("eval-base", "sim-a", 0.4, "2026-08-01T10:00:00.000Z"),
+        evaluation("eval-unseen", "sim-b", 0.9, "2026-08-15T10:00:00.000Z"),
+      ],
+      simulations: [simulation("sim-a", "sc.a"), simulation("sim-b", "sc.b")],
+      attempts: [attempt({ completedAt: undefined, skippedAt: "2026-08-11T18:00:00.000Z", outcome: "no" })],
+      reflections: [{ ...reflection("attempt-1"), attempted: "no" }],
+    }, NOW);
+    const record = records[0]!;
+    expect(record.challengeCompleted).toBe(false);
+    expect(record.unseenPracticeEvaluationId).toBeNull();
+    expect(record.unseenScore).toBeNull();
+    expect(record.gain).toBeNull();
+  });
+
   it("refuses to claim transfer when the deterministic comparison is not human-validated", () => {
     const records = buildTransferRecords({
       skillId: "conv.follow-up",
