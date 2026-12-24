@@ -139,6 +139,10 @@ export function evaluateArmOutcome(
         scored.push({ skillId: id, score: e.skillEvidence?.find((s) => s.skillId === id)?.performance ?? e.performance, at: e.at, kind: "simulation" });
       }
     } else if (e.kind === "challenge-attempted") {
+      // A "no" check-in is a logged non-attempt (comfort-only in the event
+      // log), not a scored performance — it must not become the first or last
+      // observation in improvement-per-minute or a transfer before/after score.
+      if (e.outcome === "no") continue;
       scored.push({ skillId: e.skillId, score: e.performance, at: e.at, kind: "challenge" });
     } else if (e.kind === "exercise-completed") {
       scored.push({ skillId: e.skillId, score: e.performance, at: e.at, kind: "exercise" });

@@ -128,6 +128,26 @@ describe("evaluateArmOutcome", () => {
     expect(metrics.challengeSuccessRate).toBeNull();
     expect(metrics.sampleNotes.length).toBeGreaterThan(0);
   });
+
+  it("does not score a declined check-in as a performance observation", () => {
+    const events: DomainEvent[] = [
+      scoredSim(1, 0.8),
+      challenge(6, 0.8),
+      event(10, "challenge-attempted", {
+        attemptId: "att-no",
+        skillId: "conv.follow-up",
+        outcome: "no",
+        performance: 0.35,
+        difficulty: 3,
+        reliability: 0.25,
+        comfort: 0.3,
+      }),
+      event(20, "session-completed", { sessionId: "s1", focusSkillId: "conv.follow-up" }),
+    ];
+    const metrics = evaluateArmOutcome("u1", events, [], { now: NOW, minutesPerSession: 10 });
+    expect(metrics.improvementPerMinute).toBe(0);
+    expect(metrics.transferRate).toBeNull();
+  });
 });
 
 // Augmented metric row shape used only by this fixture (transferCandidates is internal).
