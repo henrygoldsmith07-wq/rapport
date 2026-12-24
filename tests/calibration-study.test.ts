@@ -32,7 +32,7 @@ function challengeEvent(dayOffset: number, score: number, skillId = "conv.follow
     at: at(dayOffset),
     attemptId: `att-${dayOffset}-${score}`,
     skillId,
-    outcome: score >= 0.6 ? "yes" : "no",
+    outcome: score >= 0.6 ? "yes" : "partly",
     difficulty: 3,
     performance: score,
     reliability: 0.95,
@@ -60,6 +60,27 @@ describe("buildCalibrationPairs", () => {
       simEvent(6, 0.7, { reliability: 0 }),
     ];
     expect(buildCalibrationPairs(events)).toHaveLength(1);
+  });
+
+  it("skips a declined check-in (comfort-only) instead of scoring it as a failed attempt", () => {
+    const declined: DomainEvent = {
+      kind: "challenge-attempted",
+      at: at(5),
+      attemptId: "att-no",
+      skillId: "conv.follow-up",
+      outcome: "no",
+      difficulty: 3,
+      performance: 0.35,
+      reliability: 0.25,
+      comfort: 0.3,
+    };
+    const events: DomainEvent[] = [simEvent(0, 0.85), declined, simEvent(10, 0.8)];
+    const pairs = buildCalibrationPairs(events);
+    expect(pairs.map((p) => p.source)).toEqual(["simulation", "simulation"]);
+    // The calibration walk must match recomputeStates: the non-attempt leaves mastery untouched.
+    const projected = recomputeStates("calibration", events.slice(0, 2), at(10)).find((s) => s.skillId === "conv.follow-up")!;
+    const last = pairs[pairs.length - 1]!;
+    expect(last.predictedRetainedMastery).toBeCloseTo(Number(decay(projected, at(10)).mastery.toFixed(4)), 3);
   });
 });
 
