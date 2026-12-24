@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Badge, Button, Card, EmptyState, Hedged } from "@/components/ui";
+import { Button, Card, EmptyState, Hedged } from "@/components/ui";
 import type { DomainEvent } from "@/domain/events";
 import { buildRapportPulseHistory, readRapportPulseOptIn } from "@/data/pulse-history";
 import { Metric } from "./shared";
@@ -18,16 +18,16 @@ export function EventHistoryTab({ events, pulseHistory }: { events: DomainEvent[
     <div className="space-y-4">
       <Card>
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div><h2 className="text-base font-semibold">Persistent Rapport Event History</h2><p className="mt-1 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>Every human review and real-world outcome is appended beside the existing practice events. The log is the audit trail; derived reports can be rebuilt from it.</p></div>
-          <Badge tone="accent">{events.length} events</Badge>
+          <div><h2 className="text-base font-semibold">Event history</h2><p className="mt-1 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>Every human review and real-world outcome is appended beside the existing practice events. The log is the audit trail; derived reports can be rebuilt from it.</p></div>
+          <span className="text-xs" style={{ color: "var(--text-faint)" }}>{events.length} events</span>
         </div>
         <div className="mt-4 space-y-2">
-          {events.length === 0 ? <EmptyState title="No events yet" body="Events appear after practice, a human label, an adjudication or a real-world outcome." /> : [...events].reverse().slice(0, 40).map((event, index) => <div key={`${event.at}:${index}`} className="flex items-start justify-between gap-3 rounded-[10px] border p-3" style={{ borderColor: "var(--border)", background: "var(--bg)" }}><div><p className="text-sm font-medium">{eventLabel(event)}</p><p className="mt-0.5 text-xs" style={{ color: "var(--text-faint)" }}>{event.at}</p></div><Badge>{event.kind}</Badge></div>)}
+          {events.length === 0 ? <EmptyState title="No events yet" body="Events appear after practice, a human label, an adjudication or a real-world outcome." /> : [...events].reverse().slice(0, 40).map((event, index) => <div key={`${event.at}:${index}`} className="flex items-start justify-between gap-3 rounded-[10px] border p-3" style={{ borderColor: "var(--border)", background: "var(--bg)" }}><div><p className="text-sm font-medium">{eventLabel(event)}</p><p className="mt-0.5 text-xs" style={{ color: "var(--text-faint)" }}>{event.at}</p></div><span className="text-xs" style={{ color: "var(--text-faint)" }}>{event.kind}</span></div>)}
         </div>
       </Card>
 
       <Card>
-        <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-base font-semibold">Pulse-Compatible Event Log</h2><p className="mt-1 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>A transcript-free sidecar uses the existing Pulse source-history envelope. It contains aggregate events only; Pulse sharing still requires its separate opt-in.</p></div><Badge tone={pulseOptIn ? "accent" : "neutral"}>{pulseOptIn ? "Pulse sharing on" : "Pulse sharing off"}</Badge></div>
+        <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-base font-semibold">Pulse event log</h2><p className="mt-1 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>A transcript-free sidecar uses the existing Pulse source-history envelope. It contains aggregate events only; Pulse sharing still requires its separate opt-in.</p></div><span className="text-xs" style={{ color: "var(--text-faint)" }}>{pulseOptIn ? "Pulse sharing on" : "Pulse sharing off"}</span></div>
         <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4"><Metric label="Practice records" value={pulseHistory.records.length} /><Metric label="Safe event records" value={pulseHistory.eventLog.length} /><Metric label="Human review events" value={pulseHistory.eventLog.filter((event) => event.kind === "human-rating" || event.kind === "human-adjudication").length} /><Metric label="Transfer outcomes" value={pulseHistory.eventLog.filter((event) => event.kind === "real-world-outcome").length} /></div>
         <div className="mt-4 flex flex-wrap gap-2"><Button type="button" variant="secondary" size="sm" onClick={() => downloadJson("rapport-pulse-event-log.json", pulseHistory)}>Download safe event log</Button><Hedged label="Privacy boundary">Exact behaviour evidence stays in the local Rapport evidence workspace. The Pulse-compatible log contains counts, scores and event labels only.</Hedged></div>
       </Card>

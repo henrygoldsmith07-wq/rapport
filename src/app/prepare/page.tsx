@@ -6,7 +6,7 @@ import { ArrowRight, CalendarClock, Check, Plus, Trash2 } from "lucide-react";
 import { useStore } from "@/state/store";
 import { TRAINING_CONTEXT_LABELS } from "@/domain/types";
 import type { PreparationPlan, UpcomingSituation } from "@/domain/preparation";
-import { Badge, Button, Card, EmptyState, PageHeader, TextInput } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, PageHeader, Skeleton, TextInput } from "@/components/ui";
 
 // ---------------------------------------------------------------------------
 // Preparation.
@@ -44,6 +44,16 @@ export default function PreparePage() {
 
   const active = store.upcoming.filter((item) => !item.resolvedAt);
   const past = store.upcoming.filter((item) => item.resolvedAt);
+
+  if (!store.ready) {
+    return (
+      <div className="space-y-6" role="status" aria-live="polite" aria-busy="true" aria-label="Loading preparation plans">
+        <PageHeader title="Something coming up?" />
+        <Skeleton className="h-10 w-56" />
+        <Skeleton className="h-28 w-full" />
+      </div>
+    );
+  }
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -137,31 +147,42 @@ function PreparationCard({ plan }: { plan: PreparationPlan }) {
   const [open, setOpen] = useState(false);
   const isPast = plan.daysAway < 0;
   const urgency = isPast ? { label: "Missed", tone: "neutral" as const } : URGENCY_COPY[plan.urgency];
+  const showUrgencyBadge = isPast || plan.urgency !== "comfortable";
 
   return (
     <Card>
-      <div className="flex items-start justify-between gap-3">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        className="-m-2 flex w-[calc(100%+1rem)] items-start justify-between gap-3 rounded-[10px] p-2 text-left transition-colors hover:bg-[var(--surface-sunken)]"
+      >
         <div className="min-w-0">
           <p className="text-[15px] font-medium leading-snug">{plan.situation.description}</p>
           <p className="mt-1 flex items-center gap-1.5 text-xs" style={{ color: "var(--text-faint)" }}>
             <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
             {plan.situation.happensOn} · {CONTEXT_LABEL[plan.situation.context]}
           </p>
+          {!open ? (
+            <p className="mt-2 text-sm" style={{ color: "var(--text-muted)" }}>
+              {plan.steps.filter((step) => step.minutes > 0).length} steps ·{" "}
+              {plan.steps.reduce((sum, step) => sum + step.minutes, 0)} min of prep
+            </p>
+          ) : null}
         </div>
-        <Badge tone={urgency.tone}>{urgency.label}</Badge>
-      </div>
-
-      {!open ? (
-        <div className="mt-3 flex items-center justify-between gap-3">
-          <p className="text-sm" style={{ color: "var(--text-muted)" }}>
-            {plan.steps.filter((step) => step.minutes > 0).length} steps ·{" "}
-            {plan.steps.reduce((sum, step) => sum + step.minutes, 0)} min of prep
-          </p>
-          <Button size="sm" onClick={() => setOpen(true)}>
-            Show my plan <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </Button>
-        </div>
-      ) : null}
+        <span className="flex shrink-0 items-center gap-2">
+          {showUrgencyBadge ? (
+            <Badge tone={urgency.tone}>{urgency.label}</Badge>
+          ) : (
+            <span className="text-xs" style={{ color: "var(--text-faint)" }}>{urgency.label}</span>
+          )}
+          <ArrowRight
+            className={`h-4 w-4 transition-transform ${open ? "rotate-90" : ""}`}
+            aria-hidden="true"
+            style={{ color: "var(--text-faint)" }}
+          />
+        </span>
+      </button>
 
       {open ? (
         <div className="mt-4 space-y-4">
@@ -186,26 +207,38 @@ function PreparationCard({ plan }: { plan: PreparationPlan }) {
 
           <div>
             <h3 className="text-sm font-medium">Your plan</h3>
-            <ol className="mt-2 space-y-2.5">
-              {plan.steps.map((step) => (
-                <li key={step.id} className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium">{step.title}</p>
-                    <p className="mt-0.5 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
-                      {step.rationale}
-                    </p>
-                  </div>
-                  {step.minutes > 0 && step.href ? (
-                    <Link
-                      href={step.href}
-                      className="shrink-0 text-xs underline"
-                      style={{ color: "var(--text-muted)" }}
-                    >
-                      {step.minutes} min
-                    </Link>
-                  ) : null}
-                </li>
-              ))}
+            <ol className="mt-2 space-y-1">
+              {plan.steps.map((step) => {
+                const body = (
+                  <>
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium">{step.title}</p>
+                      <p className="mt-0.5 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
+                        {step.rationale}
+                      </p>
+                    </div>
+                    {step.minutes > 0 ? (
+                      <span className="shrink-0 text-xs" style={{ color: "var(--text-muted)" }}>
+                        {step.minutes} min
+                      </span>
+                    ) : null}
+                  </>
+                );
+                return (
+                  <li key={step.id}>
+                    {step.minutes > 0 && step.href ? (
+                      <Link
+                        href={step.href}
+                        className="-mx-2 flex items-start justify-between gap-3 rounded-[10px] px-2 py-1.5 transition-colors hover:bg-[var(--surface-sunken)]"
+                      >
+                        {body}
+                      </Link>
+                    ) : (
+                      <div className="-mx-2 flex items-start justify-between gap-3 px-2 py-1.5">{body}</div>
+                    )}
+                  </li>
+                );
+              })}
             </ol>
           </div>
 
@@ -344,17 +377,14 @@ function PastSituation({ situation }: { situation: UpcomingSituation }) {
             : "No answer";
   return (
     <Card>
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm" style={{ color: "var(--text-muted)" }}>
-            {situation.description}
-          </p>
-          <p className="mt-1 text-xs" style={{ color: "var(--text-faint)" }}>
-            {situation.happensOn} · {label}
-            {outcome?.notes ? ` · "${outcome.notes}"` : ""}
-          </p>
-        </div>
-        <Badge tone={outcome?.usedTheSkills === "yes" ? "accent" : "neutral"}>{label}</Badge>
+      <div className="min-w-0">
+        <p className="text-sm" style={{ color: "var(--text-muted)" }}>
+          {situation.description}
+        </p>
+        <p className="mt-1 text-xs" style={{ color: "var(--text-faint)" }}>
+          {situation.happensOn} · {label}
+          {outcome?.notes ? ` · "${outcome.notes}"` : ""}
+        </p>
       </div>
     </Card>
   );

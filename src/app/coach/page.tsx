@@ -6,7 +6,7 @@ import { contextLine, route } from "@/domain/coach";
 import type { CoachRouting } from "@/domain/coach";
 import { getSkill } from "@/domain/skills";
 import { activeChallengeAttempt } from "@/domain/training";
-import { Badge, Button, Card, Hedged, PageHeader, SourceNote, TextArea } from "@/components/ui";
+import { Button, Card, Hedged, PageHeader, SourceNote, TextArea } from "@/components/ui";
 import { useStore } from "@/state/store";
 
 // ---------------------------------------------------------------------------
@@ -166,9 +166,9 @@ export default function CoachPage() {
 
       {routing && skill ? (
         <Card className="mt-4 rise">
-          <Badge tone="accent">Underlying skill: {skill.name}</Badge>
+          <p className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>Underlying skill: {skill.name}</p>
 
-          <section className="mt-4">
+          <section className="mt-3">
             <h2 className="text-sm font-semibold">What is probably going on</h2>
             <p className="mt-1.5 text-[15px] leading-relaxed">{routing.diagnosis}</p>
           </section>

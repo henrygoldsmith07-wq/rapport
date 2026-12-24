@@ -13,7 +13,7 @@ import {
 } from "@/domain/scenarios";
 import { getSkill } from "@/domain/skills";
 import type { SimulationScenario } from "@/domain/types";
-import { Badge, Button, Card, EmptyState, Field, PageHeader, TextArea, TextInput } from "@/components/ui";
+import { Button, Card, EmptyState, Field, PageHeader, Skeleton, TextArea, TextInput } from "@/components/ui";
 import { TrainingPlan } from "@/components/training-plan";
 import { ScenarioEnrichment } from "@/components/scenario-enrichment";
 import { useStore } from "@/state/store";
@@ -116,18 +116,12 @@ export default function PractisePage() {
 
   return (
     <>
-      <PageHeader
-        title="Practise"
-        subtitle="Rehearse a conversation before you have it. Characters keep track of what they have said and do not always make it easy."
-      />
+      <PageHeader title="Practise" />
 
       <TrainingPlan />
 
       <Card as="section">
         <h2 className="text-base font-semibold">Describe a situation</h2>
-        <p className="mt-1.5 text-sm" style={{ color: "var(--text-muted)" }}>
-          In your own words. It becomes a scenario with characters, an objective and its own evaluation.
-        </p>
         <div className="mt-3">
           <Field id="description" label="What do you want to practise?" hint="e.g. I need to contribute more during a group project.">
             <TextArea
@@ -168,14 +162,13 @@ export default function PractisePage() {
             style={{ borderColor: "var(--accent)", background: "var(--accent-soft)" }}
             role="status"
           >
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge tone="accent">Matched practice</Badge>
-              <Badge>Difficulty {builtScenario.difficulty}/5</Badge>
-              {builtScenario.skillIds.slice(0, 2).map((skillId) => (
-                <Badge key={skillId}>{getSkill(skillId)?.name ?? skillId}</Badge>
-              ))}
-            </div>
-            <h3 className="mt-2.5 text-sm font-semibold">{builtScenario.title}</h3>
+            <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+              {[
+                `Difficulty ${builtScenario.difficulty}/5`,
+                ...builtScenario.skillIds.slice(0, 2).map((skillId) => getSkill(skillId)?.name ?? skillId),
+              ].join(" · ")}
+            </p>
+            <h3 className="mt-1.5 text-sm font-semibold">{builtScenario.title}</h3>
             <p className="mt-1.5 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
               {builtScenario.objective}
             </p>
@@ -186,7 +179,7 @@ export default function PractisePage() {
                 {/* A correction rebuilds the practice — it is not a rename. */}
                 {interpretation.skillOptions.length > 1 ? (
                   <div className="mt-3">
-                    <p className="text-xs font-medium uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+                    <p className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>
                       Not the hard part? Rebuild around a different skill
                     </p>
                     <div className="mt-2 flex flex-wrap gap-2">
@@ -204,7 +197,7 @@ export default function PractisePage() {
                   </div>
                 ) : null}
                 <div className="mt-3 border-t pt-3" style={{ borderColor: "var(--border)" }}>
-                  <p className="text-xs font-medium uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+                  <p className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>
                     The real-world version
                   </p>
                   <p className="mt-1.5 text-sm leading-relaxed">{interpretation.realWorldMission}</p>
@@ -262,11 +255,13 @@ export default function PractisePage() {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 id="scenario-library-heading" className="text-base font-semibold">Scenario library</h2>
-            <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
-              {libraryMode === "recommended" && focusSkillId
-                ? `Ordered around ${getSkill(focusSkillId)?.name ?? "your current focus"}, your current difficulty and recent practice.`
-                : "Browse built-in and saved scenarios without personalised ordering."}
-            </p>
+            {store.ready ? (
+              <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
+                {libraryMode === "recommended" && focusSkillId
+                  ? `Ordered around ${getSkill(focusSkillId)?.name ?? "your current focus"}, your current difficulty and recent practice.`
+                  : "Browse built-in and saved scenarios without personalised ordering."}
+              </p>
+            ) : null}
           </div>
           <div className="flex gap-2" aria-label="Scenario ordering">
             <Button
@@ -296,7 +291,7 @@ export default function PractisePage() {
 
         <Card className="mt-3">
           <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-            <Field id="scenario-search" label="Find a situation" hint="Search by situation, skill or objective.">
+            <Field id="scenario-search" label="Find a situation">
               <TextInput
                 id="scenario-search"
                 type="search"
@@ -329,11 +324,21 @@ export default function PractisePage() {
           </div>
         </Card>
 
-        {visibleScenarios.length === 0 ? (
+        {!store.ready ? (
+          <div className="mt-3 space-y-3" role="status" aria-live="polite" aria-busy="true" aria-label="Loading scenarios">
+            {[0, 1, 2].map((item) => (
+              <Card key={item}>
+                <Skeleton className="h-5 w-1/2" />
+                <Skeleton className="mt-2 h-4 w-full" />
+                <Skeleton className="mt-1.5 h-4 w-2/3" />
+              </Card>
+            ))}
+          </div>
+        ) : visibleScenarios.length === 0 ? (
           <div className="mt-3">
             <EmptyState
               title="No scenarios match those filters"
-              body="Try a broader search or a different difficulty range. Your custom situation builder above can also create a matched practice scenario."
+              body="Try a broader search or a different difficulty range."
             />
           </div>
         ) : (
@@ -343,25 +348,33 @@ export default function PractisePage() {
           const state = store.states.find((item) => item.skillId === scenario.skillIds[0]);
           const focusMatch = focusSkillId ? scenario.skillIds.includes(focusSkillId) : false;
           return (
-            <Card as="li" key={scenario.id}>
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge>Difficulty {scenario.difficulty}/5</Badge>
-                {skill ? <Badge tone="accent">{skill.name}</Badge> : null}
-                {scenario.authoredBy === "user" ? <Badge tone="accent">Saved by you</Badge> : null}
-                {libraryMode === "recommended" && focusMatch ? <Badge tone="accent">Current focus</Badge> : null}
-                {recentSet.has(scenario.id) ? <Badge>Recently practised</Badge> : null}
-                {state && state.attemptCount > 0 ? <Badge>{state.attemptCount} practised</Badge> : null}
-              </div>
-              <h3 className="mt-2.5 text-base font-semibold">{scenario.title}</h3>
+            <Card as="li" key={scenario.id} className="group relative">
+              <h3 className="text-base font-semibold">
+                <Link
+                  href={`/practise/${encodeURIComponent(scenario.id)}`}
+                  className="after:absolute after:inset-0 group-hover:underline"
+                >
+                  {scenario.title}
+                </Link>
+              </h3>
+              <p className="mt-1 text-xs" style={{ color: "var(--text-faint)" }}>
+                {[
+                  `Difficulty ${scenario.difficulty}/5`,
+                  skill ? skill.name : null,
+                  scenario.authoredBy === "user" ? "Saved by you" : null,
+                  libraryMode === "recommended" && focusMatch ? "Current focus" : null,
+                  recentSet.has(scenario.id) ? "Recently practised" : null,
+                  state && state.attemptCount > 0 ? `${state.attemptCount} practised` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
               <p className="mt-1.5 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
                 {scenario.context}
               </p>
               <p className="mt-2 text-sm">{scenario.objective}</p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Link href={`/practise/${encodeURIComponent(scenario.id)}`}>
-                  <Button size="sm" variant="secondary">Start</Button>
-                </Link>
-                {scenario.authoredBy === "user" ? (
+              {scenario.authoredBy === "user" ? (
+                <div className="relative z-10 mt-3">
                   <Button
                     size="sm"
                     variant="ghost"
@@ -370,8 +383,8 @@ export default function PractisePage() {
                   >
                     Delete saved scenario
                   </Button>
-                ) : null}
-              </div>
+                </div>
+              ) : null}
             </Card>
           );
           })}

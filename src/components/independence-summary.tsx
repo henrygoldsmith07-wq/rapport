@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ArrowRight, Check, Circle } from "lucide-react";
 import type { IndependenceAssessment, IndependenceStage } from "@/domain/independence";
 import { getSkill } from "@/domain/skills";
-import { Badge, Card, EmptyState } from "@/components/ui";
+import { Card, EmptyState } from "@/components/ui";
 
 // ---------------------------------------------------------------------------
 // The independence surface.
@@ -46,15 +46,13 @@ export function IndependenceSummary({
 
   return (
     <Card as="section">
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge tone="accent">
-          Stage {stage} of 5 · {label}
-        </Badge>
+      <div className="flex flex-wrap items-center gap-2 text-xs" style={{ color: "var(--text-muted)" }}>
+        <span className="font-medium">Stage {stage} of 5 · {label}</span>
         {assessment.selfSustaining.length > 0 ? (
-          <Badge tone="accent">
+          <span className="inline-flex items-center gap-1">
             <Check size={12} aria-hidden="true" />
             {assessment.selfSustaining.length} holding without practice
-          </Badge>
+          </span>
         ) : null}
       </div>
 
@@ -88,9 +86,6 @@ export function IndependenceSummary({
       {/* Why this stage — counts, not narrative. */}
       <section className="mt-5 border-t pt-4" style={{ borderColor: "var(--border)" }}>
         <h3 className="text-sm font-semibold">What this is based on</h3>
-        <p className="mt-1 text-xs" style={{ color: "var(--text-faint)" }}>
-          The evidence that caused this stage — nothing hidden, nothing averaged away.
-        </p>
         <dl className="mt-2 grid gap-x-6 gap-y-2 sm:grid-cols-2">
           {evidence.map((line) => (
             <div key={line.label} className="flex items-baseline justify-between gap-3 text-sm">

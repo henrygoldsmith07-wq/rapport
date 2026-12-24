@@ -11,7 +11,7 @@ import { analyse, EXPERIMENT_TEMPLATES, createExperiment, progressOf, MEASURE_LA
 import { buildEvidenceLedger } from "@/domain/evidence";
 import { DURABILITY_GAP_DAYS } from "@/domain/independence";
 import { overFormulaicTrend } from "@/domain/transfer";
-import { Badge, Button, Card, EmptyState, Evidence, Hedged, Meter, PageHeader, Skeleton } from "@/components/ui";
+import { Button, Card, EmptyState, Evidence, Hedged, Meter, PageHeader, Skeleton } from "@/components/ui";
 import { EvidenceLedger } from "@/components/evidence-ledger";
 import { InsightExplanation } from "@/components/insight-explanation";
 import { IndependenceSummary, TrainedSetPanel } from "@/components/independence-summary";
@@ -161,9 +161,9 @@ export default function ProgressPage() {
             store.insights.map((insight) => (
               <Card key={insight.id}>
                 <div className="flex items-start justify-between gap-3">
-                  <Badge tone={insight.kind === "observation" ? "accent" : "neutral"}>
+                  <p className="text-xs" style={{ color: "var(--text-faint)" }}>
                     {confidenceLabel(insight)}
-                  </Badge>
+                  </p>
                   <button
                     onClick={() => void store.dismissInsight(insight.id)}
                     aria-label="Dismiss insight"
@@ -172,7 +172,7 @@ export default function ProgressPage() {
                     <X size={16} aria-hidden="true" />
                   </button>
                 </div>
-                <p className="mt-3 text-[15px] leading-relaxed font-medium">{insight.observation}</p>
+                <p className="mt-2 text-[15px] leading-relaxed font-medium">{insight.observation}</p>
                 <Evidence items={insight.evidence} />
                 <Hedged>{insight.possibleExplanation}</Hedged>
                 <p className="mt-3 text-sm">
@@ -233,9 +233,9 @@ function RealSituationsTab() {
 
       {/* 2 · Real-world evidence */}
       <Card as="section">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-baseline gap-2">
           <h2 className="text-base font-semibold">Tried in real life</h2>
-          <Badge tone="neutral">Based on your own report</Badge>
+          <span className="text-xs" style={{ color: "var(--text-faint)" }}>Based on your own report</span>
         </div>
         <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
           Attempts, where it has landed, and how many different parts of your life it has been tried in.
@@ -342,8 +342,7 @@ function RealSituationsTab() {
           </>
         ) : (
           <p className="mt-2 text-sm" style={{ color: "var(--text-faint)" }}>
-            Nothing has survived a long gap yet. That is the last thing on this list to appear, and it only
-            appears when it is true — a behaviour needs weeks without practice before it can show this.
+            Nothing has survived a long gap yet. A behaviour needs weeks without practice before it can show this.
           </p>
         )}
       </Card>
@@ -464,9 +463,11 @@ function FormulaicityCard() {
 
   return (
     <Card as="section">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-baseline gap-2">
         <h2 className="text-base font-semibold">Replies are getting more templated</h2>
-        <Badge tone={trend.flagged ? "warn" : "neutral"}>Transcript heuristic</Badge>
+        <span className="text-xs" style={{ color: trend.flagged ? "var(--warn)" : "var(--text-faint)" }}>
+          Transcript heuristic
+        </span>
       </div>
       <p className="mt-1.5 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
         {trend.note}
@@ -514,15 +515,11 @@ function BehaviourRows() {
                 <span className="text-sm font-medium capitalize">{row.label}</span>
                 <span className="text-xs" style={{ color: "var(--text-faint)" }}>{row.summary}</span>
               </div>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
+              <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs">
                 {row.contexts.map((context) => (
                   <span
                     key={context.situationId}
-                    className="rounded-full px-2.5 py-1 text-xs"
-                    style={{
-                      background: context.status === "holding" ? "var(--accent-soft)" : "var(--surface-sunken)",
-                      color: context.status === "holding" ? "var(--accent)" : "var(--text-muted)",
-                    }}
+                    style={{ color: context.status === "holding" ? "var(--text)" : "var(--text-muted)" }}
                     title={`${context.detail} — ${context.provenanceLabel}`}
                   >
                     {context.label}: {context.statusLabel.toLowerCase()}
@@ -630,7 +627,7 @@ function ReviewTab() {
 
   return (
     <Card as="section">
-      <Badge tone="accent">Week of {latestReview.weekStart}</Badge>
+      <h2 className="text-base font-semibold">Week of {latestReview.weekStart}</h2>
 
       {latestReview.strongestEvidence ? (
         <section className="mt-5">
@@ -710,15 +707,16 @@ function Experiments() {
         </p>
         <ul className="mt-4 space-y-2">
           {EXPERIMENT_TEMPLATES.map((template) => (
-            <li key={template.question} className="flex items-start justify-between gap-3">
-              <span className="text-sm">{template.question}</span>
-              <Button
-                size="sm"
-                variant="secondary"
+            <li key={template.question}>
+              <button
+                type="button"
+                className="flex w-full items-start justify-between gap-3 rounded-[10px] border px-3 py-2.5 text-left transition-colors hover:bg-[var(--surface-sunken)]"
+                style={{ borderColor: "var(--border)", background: "var(--bg)" }}
                 onClick={() => void store.startExperiment(createExperiment("local", template, new Date().toISOString()))}
               >
-                Start
-              </Button>
+                <span className="text-sm">{template.question}</span>
+                <span className="shrink-0 text-xs" style={{ color: "var(--text-muted)" }}>Start</span>
+              </button>
             </li>
           ))}
         </ul>
@@ -731,8 +729,8 @@ function Experiments() {
         const measure = MEASURE_LABELS[experiment.measure];
         return (
           <Card key={experiment.id} as="section">
-            <Badge tone="accent">Running</Badge>
-            <h3 className="mt-3 text-base font-semibold">{experiment.question}</h3>
+            <p className="text-xs" style={{ color: "var(--text-faint)" }}>Running</p>
+            <h3 className="mt-1 text-base font-semibold">{experiment.question}</h3>
             <p className="mt-1.5 text-sm" style={{ color: "var(--text-muted)" }}>{experiment.plan}</p>
             <p className="mt-3 text-xs" style={{ color: "var(--text-faint)" }}>
               {status.recorded} occasions recorded · {status.ready ? "enough to compare" : "not comparable yet"}

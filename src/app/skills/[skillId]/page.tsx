@@ -10,7 +10,7 @@ import { scenariosForSkill } from "@/domain/scenarios";
 import { challengesForSkill } from "@/domain/challenges";
 import { activeChallengeAttempt } from "@/domain/training";
 import { skillContextRow } from "@/domain/skill-context";
-import { Badge, Button, Card, Evidence, Hedged, Meter, PageHeader } from "@/components/ui";
+import { Badge, Button, Card, Evidence, Hedged, Meter, PageHeader, Skeleton } from "@/components/ui";
 import { LessonPanel } from "@/components/lesson-panel";
 import { useStore } from "@/state/store";
 
@@ -43,6 +43,16 @@ export default function SkillPage({ params }: { params: Promise<{ skillId: strin
     );
   }
 
+  if (!store.ready) {
+    return (
+      <div className="space-y-3" role="status" aria-live="polite" aria-busy="true" aria-label="Loading skill">
+        <Skeleton className="h-8 w-48" />
+        <Skeleton className="h-40 w-full" />
+        <Skeleton className="h-24 w-full" />
+      </div>
+    );
+  }
+
   const schedule = state ? scheduleFor(state, new Date().toISOString()) : null;
   const gap = state ? confidenceGap(state) : 0;
   const scenarios = scenariosForSkill(id);
@@ -58,11 +68,15 @@ export default function SkillPage({ params }: { params: Promise<{ skillId: strin
       <PageHeader title={skill.name} subtitle={skill.summary} />
 
       <Card>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="accent">{state ? describeState(state) : "not started"}</Badge>
-          <Badge>Base difficulty {skill.baseDifficulty}/5</Badge>
-          {state && state.attemptCount > 0 ? <Badge>{state.attemptCount} sessions</Badge> : null}
-        </div>
+        <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+          {[
+            state ? describeState(state) : "not started",
+            `Base difficulty ${skill.baseDifficulty}/5`,
+            state && state.attemptCount > 0 ? `${state.attemptCount} sessions` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
 
         {state ? (
           <div className="mt-4 space-y-4">
@@ -180,11 +194,11 @@ export default function SkillPage({ params }: { params: Promise<{ skillId: strin
       {unlocks.length > 0 ? (
         <Card className="mt-4">
           <h3 className="text-base font-semibold">Makes these easier</h3>
-          <ul className="mt-2 flex flex-wrap gap-2">
+          <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
             {unlocks.map((dep) => (
               <li key={dep.skill}>
-                <Link href={`/skills/${encodeURIComponent(dep.skill)}`}>
-                  <Badge>{getSkill(dep.skill)?.name ?? dep.skill}</Badge>
+                <Link href={`/skills/${encodeURIComponent(dep.skill)}`} className="text-sm underline">
+                  {getSkill(dep.skill)?.name ?? dep.skill}
                 </Link>
               </li>
             ))}
@@ -284,9 +298,9 @@ function SkillContextRowView({
 
   return (
     <div className="mt-4 border-t pt-4" style={{ borderColor: "var(--border)" }}>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-baseline gap-2">
         <h3 className="text-sm font-semibold">Where this works</h3>
-        <Badge tone="neutral">Based on your own report</Badge>
+        <span className="text-xs" style={{ color: "var(--text-faint)" }}>Based on your own report</span>
       </div>
       <ul className="mt-2.5 space-y-2">
         {tested.map((item) => (

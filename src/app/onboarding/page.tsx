@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { ONBOARDING_QUESTIONS, buildInitialProfile, describeProfile } from "@/domain/assessment";
-import { Badge, Button, Card, Field, TextArea } from "@/components/ui";
+import { Button, Card, Field, TextArea } from "@/components/ui";
 import { clearOnboardingDraft, ONBOARDING_DRAFT_KEY, parseOnboardingDraft } from "@/data/local-drafts";
 import { useStore } from "@/state/store";
 import type { AssessmentAnswer } from "@/domain/types";
@@ -165,8 +165,8 @@ export default function OnboardingPage() {
 
       {isLast ? (
         <Card className="mt-4">
-          <Badge tone="accent">Your first session</Badge>
-          <p className="mt-3 text-sm leading-relaxed">{describeProfile(preview)}</p>
+          <h2 className="text-base font-semibold">Your first session</h2>
+          <p className="mt-2 text-sm leading-relaxed">{describeProfile(preview)}</p>
           <ol className="mt-3 space-y-1.5 text-sm">
             <li className="flex gap-2">
               <span className="tabular-nums" style={{ color: "var(--text-faint)" }}>1.</span>

@@ -21,7 +21,7 @@ export function CorpusTab(props: CorpusProps) {
     <div className="space-y-4">
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
-          <h2 className="text-base font-semibold">Human-labeled Behaviour Corpus</h2>
+          <h2 className="text-base font-semibold">Behaviour corpus</h2>
           <p className="mt-1 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
             Add a metadata-only item or use a stored system evaluation as a candidate. Raw transcripts are never imported here automatically.
           </p>
@@ -52,7 +52,7 @@ export function CorpusTab(props: CorpusProps) {
         </Card>
 
         <Card>
-          <h2 className="text-base font-semibold">Multiple Independent Human Raters</h2>
+          <h2 className="text-base font-semibold">Independent raters</h2>
           <p className="mt-1 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
             Give each reviewer a stable pseudonym. A second label stays independent until an adjudicator resolves a stored disagreement.
           </p>
@@ -64,9 +64,9 @@ export function CorpusTab(props: CorpusProps) {
             </div>
             <Button type="button" variant="secondary" size="sm" onClick={() => void addRater()}>Add rater</Button>
           </div>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {activeRaters.map((rater) => <Badge key={rater.id} tone={rater.id === selectedRaterId ? "accent" : "neutral"}>{rater.displayName}</Badge>)}
-            {activeRaters.length === 0 ? <span className="text-sm" style={{ color: "var(--text-faint)" }}>No raters registered yet.</span> : null}
+          <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs" style={{ color: "var(--text-muted)" }}>
+            {activeRaters.map((rater) => <span key={rater.id}>{rater.displayName}</span>)}
+            {activeRaters.length === 0 ? <span style={{ color: "var(--text-faint)" }}>No raters registered yet.</span> : null}
           </div>
 
           <div className="mt-5 border-t pt-4" style={{ borderColor: "var(--border)" }}>
@@ -136,7 +136,11 @@ export function CorpusTab(props: CorpusProps) {
                     <h3 className="text-sm font-medium">{item.title}</h3>
                     <p className="mt-0.5 text-xs" style={{ color: "var(--text-faint)" }}>{item.source.replaceAll("-", " ")} · {ratings.length} rating{ratings.length === 1 ? "" : "s"}</p>
                   </div>
-                  <Badge tone={ratings.length >= 2 ? "accent" : "neutral"}>{ratings.length >= 2 ? "double-marked" : "needs labels"}</Badge>
+                  {ratings.length >= 2 ? (
+                    <span className="text-xs" style={{ color: "var(--text-faint)" }}>double-marked</span>
+                  ) : (
+                    <Badge tone="warn">needs labels</Badge>
+                  )}
                 </div>
                 <div className="mt-3 space-y-2">
                   {item.systemScores.map((score) => <Meter key={score.key} value={score.score} label={score.key} sublabel={score.reliable ? "reliable system estimate" : "not reliable enough to compare"} />)}
@@ -152,8 +156,16 @@ export function CorpusTab(props: CorpusProps) {
               {selectedRatings.map((rating) => (
                 <div key={rating.id} className="rounded-[10px] border p-3" style={{ borderColor: "var(--border)", background: "var(--bg)" }}>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge>{raterNameFor(evidence, rating.raterId)}</Badge>
-                    {rating.labels.map((label) => <Badge key={label.key} tone={label.decision === "uncertain" ? "warn" : "neutral"}>{label.key}: {label.decision} · {label.confidence}/5</Badge>)}
+                    <span className="text-xs font-medium">{raterNameFor(evidence, rating.raterId)}</span>
+                    {rating.labels.map((label) =>
+                      label.decision === "uncertain" ? (
+                        <Badge key={label.key} tone="warn">{label.key}: {label.decision} · {label.confidence}/5</Badge>
+                      ) : (
+                        <span key={label.key} className="text-xs" style={{ color: "var(--text-muted)" }}>
+                          {label.key}: {label.decision} · {label.confidence}/5
+                        </span>
+                      ),
+                    )}
                   </div>
                   <Evidence items={rating.labels.flatMap((label) => label.evidence)} />
                 </div>
