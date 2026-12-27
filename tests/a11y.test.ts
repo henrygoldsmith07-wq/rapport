@@ -59,7 +59,7 @@ describe("accessibility contracts", () => {
   it("marks decorative icons as hidden from assistive technology", () => {
     for (const file of UI_FILES) {
       const source = read(file);
-      const icons = source.match(/<(?:ArrowRight|ArrowLeft|Check|X|RefreshCw|Send|Mic|Square|BarChart3|CalendarCheck|MessageCircle|Network|Sparkles)\s[^>]*\/>/g) ?? [];
+      const icons = source.match(/<(?:ArrowRight|ArrowLeft|Check|X|RefreshCw|Send|Mic|Square|BarChart3|CalendarCheck|CalendarDays|MessageCircle|Network|Settings|Sparkles)\s[^>]*\/>/g) ?? [];
       for (const icon of icons) {
         expect(icon, `${file}: ${icon}`).toMatch(/aria-hidden/);
       }
@@ -106,6 +106,19 @@ describe("accessibility contracts", () => {
   it("keeps mobile navigation targets large enough to hit", () => {
     const nav = read("src/components/nav.tsx");
     expect(nav).toMatch(/min-h-\[5[6-9]px\]|min-h-\[6\dpx\]/);
+  });
+
+  it("gives every sidebar link an icon column so labels share one rail", () => {
+    const nav = read("src/components/nav.tsx");
+    const items = nav.match(/\{ href: "[^"]+", label: "[^"]+"[^}]*\}/g) ?? [];
+    expect(items.length).toBeGreaterThanOrEqual(7);
+    for (const item of items) {
+      expect(item, `navigation item without an icon: ${item}`).toMatch(/icon: \w+/);
+    }
+    // Primary, secondary and settings rows all render an 18px icon in the same column.
+    expect((nav.match(/<Icon size=\{18\} aria-hidden="true" \/>/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    expect(nav).toMatch(/<Settings size=\{18\} aria-hidden="true" \/>/);
+    expect(nav).not.toMatch(/className="block rounded-\[10px\]/);
   });
 
   it("announces the live transcript in practice conversations", () => {
