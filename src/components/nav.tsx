@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { BarChart3, CalendarCheck, MessageCircle, Network, Sparkles } from "lucide-react";
+import { BarChart3, CalendarCheck, CalendarDays, MessageCircle, Network, Settings, Sparkles } from "lucide-react";
 
 // ---------------------------------------------------------------------------
 // Primary navigation: the core loop and nothing else.
@@ -43,8 +43,8 @@ const ITEMS = [
 // is contextual on a phone: it appears on Today when there is something coming
 // up, which is the only time it is worth a tap.
 const SECONDARY_ITEMS = [
-  { href: "/prepare", label: "Prepare" },
-  { href: "/skills", label: "All skills" },
+  { href: "/prepare", label: "Prepare", icon: CalendarDays },
+  { href: "/skills", label: "All skills", icon: Network },
 ];
 const MOBILE_EXTRA_ITEMS = [{ href: "/skills", label: "Skills", icon: Network }];
 
@@ -88,24 +88,36 @@ export function Nav() {
         </ul>
         {/* Secondary: views onto training rather than parts of the loop. */}
         <nav aria-label="Secondary" className="mb-3 border-t pt-3" style={{ borderColor: "var(--border)" }}>
-          {SECONDARY_ITEMS.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              aria-current={pathname.startsWith(item.href) ? "page" : undefined}
-              className="block rounded-[10px] px-3 py-2 text-sm"
-              style={{ color: pathname.startsWith(item.href) ? "var(--accent)" : "var(--text-faint)" }}
-            >
-              {item.label}
-            </Link>
-          ))}
+          {SECONDARY_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = pathname.startsWith(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-sm transition-colors"
+                style={{
+                  background: active ? "var(--accent-soft)" : "transparent",
+                  color: active ? "var(--accent)" : "var(--text-faint)",
+                }}
+              >
+                <Icon size={18} aria-hidden="true" />
+                {item.label}
+              </Link>
+            );
+          })}
         </nav>
         <Link
           href="/settings"
           aria-current={pathname.startsWith("/settings") ? "page" : undefined}
-          className="rounded-[10px] px-3 py-2.5 text-sm"
-          style={{ color: pathname.startsWith("/settings") ? "var(--accent)" : "var(--text-faint)" }}
+          className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-sm transition-colors"
+          style={{
+            background: pathname.startsWith("/settings") ? "var(--accent-soft)" : "transparent",
+            color: pathname.startsWith("/settings") ? "var(--accent)" : "var(--text-faint)",
+          }}
         >
+          <Settings size={18} aria-hidden="true" />
           Settings &amp; privacy
         </Link>
       </nav>
