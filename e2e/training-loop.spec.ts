@@ -71,7 +71,7 @@ test.describe("core training loop", () => {
 
     // Today must answer: what am I practising, why, and what next.
     await expect(page.getByRole("heading", { name: "Today" })).toBeVisible();
-    await expect(page.getByText("Today's focus")).toBeVisible();
+    await expect(page.getByText("Your mission today")).toBeVisible();
     await expect(page.getByRole("button", { name: /Why this skill/ })).toBeVisible();
   });
 
@@ -163,7 +163,7 @@ test.describe("core training loop", () => {
     );
     await page.getByRole("button", { name: "Build it" }).click();
 
-    await expect(page.getByText("Matched practice")).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: /Difficulty \d\/5/ })).toBeVisible();
     await expect(page.getByText("Saved by you")).toBeVisible();
 
     await page.reload();
@@ -257,7 +257,7 @@ test.describe("core training loop", () => {
     await page.getByRole("button", { name: "Take this one" }).click();
     await page.getByRole("button", { name: "Not today" }).click();
 
-    await expect(page.getByText("Closed today")).toBeVisible();
+    await expect(page.getByText(/This mission is closed for today/)).toBeVisible();
     await expect(page.getByRole("button", { name: "Take this one" })).toBeHidden();
     await expect(page.getByText(/without treating a skip as failure/i)).toBeVisible();
   });
@@ -274,7 +274,7 @@ test.describe("core training loop", () => {
     await page.getByRole("button", { name: "Build it" }).click();
 
     // The builder does the part that must be exact, with no model involved.
-    await expect(page.getByText("Matched practice")).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: /Difficulty \d\/5/ })).toBeVisible();
     await expect(page.getByRole("link", { name: "Start this practice" })).toBeVisible();
 
     // This suite runs with no provider, which is the configuration a user
@@ -492,7 +492,7 @@ test.describe("core training loop", () => {
     // Recording the outcome asks for difficulty only once the behaviours were
     // actually used — a difficulty rating for a conversation that did not happen
     // would be a number about nothing.
-    await page.getByRole("button", { name: /Show my plan/ }).first().click();
+    await page.getByRole("button", { name: /I have a presentation next Thursday/ }).first().click();
     await page.getByRole("button", { name: /It happened/ }).first().click();
     await expect(page.getByText("Did you use it in the moment?")).toBeVisible();
     await expect(page.getByRole("group", { name: "Difficulty from 1 to 5" })).toHaveCount(0);
