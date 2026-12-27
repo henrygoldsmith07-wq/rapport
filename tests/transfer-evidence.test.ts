@@ -277,4 +277,29 @@ describe("transfer evidence reports whether a gain persisted", () => {
     expect(result.persisted).toBe(false);
     expect(result.note).toContain("did not hold once time passed");
   });
+
+  it("does not let a declined check-in produce a persistence verdict or a specificity gain", () => {
+    const input = closedLoop({
+      trainedBefore: 0.4,
+      trainedAfter: 0.7,
+      listeningBefore: 0.5,
+      listeningAfter: 0.5,
+    });
+    // The user answered "No" — the moment never came; the store leaves completedAt unset.
+    input.attempts = [{ ...attempt(), completedAt: undefined, skippedAt: "2026-08-11T18:00:00.000Z", outcome: "no" }];
+    input.reflections = [{ ...reflection("attempt-1"), attempted: "no" }];
+    input.simulations.push(simulation("sim-c", "sc.c"));
+    input.evaluations.push(
+      multiEvaluation("e3", "sim-c", "2026-09-20T10:00:00.000Z", {
+        followUpQuality: 0.41,
+        listening: 0.5,
+      }),
+    );
+
+    const result = transferEvidence(input);
+    expect(result.closedLoops).toBe(0);
+    expect(result.persisted).toBeNull();
+    expect(result.specific).toBeNull();
+    expect(result.note).not.toContain("did not hold");
+  });
 });

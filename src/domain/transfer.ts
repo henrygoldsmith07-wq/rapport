@@ -109,10 +109,19 @@ export function buildTransferRecords(input: TransferLoopInput, now = new Date().
     const baseline = [...relevantEvals].reverse().find((e) => e.createdAt < attemptAt) ?? null;
     const baselineScore = baseline ? behaviourScore(baseline, input.behaviour) : null;
 
-    // Unseen practice: the first evaluation *after* the reflection on a different scenario than baseline
+    // "no-opportunity" and "wrong-situation" are recorded check-ins, not real
+    // attempts — the rest of the app excludes them from landing counts. A
+    // transfer cannot be validated on a challenge the user never performed.
+    const challengeCompleted =
+      attempt.completedAt !== undefined && (attempt.outcome === "yes" || attempt.outcome === "partly");
+
+    // Unseen practice: the first evaluation *after* the reflection on a different scenario than baseline.
+    // Only a challenge the user actually performed can start a transfer loop — a
+    // "no", "no-opportunity" or "wrong-situation" check-in never happened, so it
+    // must not pick up a gain or feed the persistence/specificity verdicts.
     let unseen: SimulationEvaluation | null = null;
     let unseenScore: number | null = null;
-    if (reflection) {
+    if (reflection && challengeCompleted) {
       const baselineScenarioId = baseline ? findSimulation(input.simulations, baseline.simulationId)?.scenarioId : null;
       for (const e of relevantEvals) {
         if (e.createdAt <= reflection.createdAt) continue;
@@ -129,11 +138,6 @@ export function buildTransferRecords(input: TransferLoopInput, now = new Date().
     }
 
     const gain = baselineScore !== null && unseenScore !== null ? Number((unseenScore - baselineScore).toFixed(3)) : null;
-    // "no-opportunity" and "wrong-situation" are recorded check-ins, not real
-    // attempts — the rest of the app excludes them from landing counts. A
-    // transfer cannot be validated on a challenge the user never performed.
-    const challengeCompleted =
-      attempt.completedAt !== undefined && (attempt.outcome === "yes" || attempt.outcome === "partly");
 
     // Validation: unseen practice exists AND challenge was completed AND (if humanValidated set given, that pair is validated)
     let validated = false;
