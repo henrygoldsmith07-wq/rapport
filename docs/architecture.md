@@ -197,9 +197,15 @@ hardware.
   is shown.
 - The insight engine looks for a fixed set of patterns rather than searching. It
   will not surprise anyone, which is the intended trade against false positives.
-- Sync is last-writer-wins on the whole blob. There is no field-level merge that
-  produces a coherent training history, and the UI asks rather than resolving
-  quietly.
+- Sync merges at the event level rather than overwriting the whole blob.
+  Immutable domain events are unioned and deduplicated by content identity,
+  id-keyed records keep the newer copy unless a deletion tombstone is newer
+  still, human-evidence arrays merge by stable id, and tombstones stop old
+  copies from resurrecting data the user removed; projections are recomputed
+  after the merge. The server sees only ciphertext and never performs the
+  merge. A coarse timestamp guard (`pull` options `localUpdatedAt`) can still
+  return a conflict for callers that ask for it, but the default pull merges
+  loss-preservingly rather than asking.
 - The whole content corpus is bundled into the client. Rapport is local-first and
   has no server to fetch skills or scenarios from, so first paint waits on parsing
   and evaluating all of it - about 1.3 seconds of script evaluation on a normal
