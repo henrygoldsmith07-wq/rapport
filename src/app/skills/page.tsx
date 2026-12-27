@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ALL_DOMAINS, DOMAIN_LABELS, skillsInDomain } from "@/domain/skills";
 import { stateFor, stateIsConfident } from "@/domain/mastery";
-import { Badge, Card, PageHeader, Skeleton } from "@/components/ui";
+import { Card, PageHeader, Skeleton } from "@/components/ui";
 import { useStore } from "@/state/store";
 import type { SkillDomain } from "@/domain/types";
 
@@ -35,10 +35,7 @@ export default function SkillsPage() {
 
   return (
     <>
-      <PageHeader
-        title="Skills"
-        subtitle="Ten domains of communication behaviour. Skills that build on others say so, and you can correct any estimate."
-      />
+      <PageHeader title="Skills" />
 
       <div className="space-y-3">
         {ALL_DOMAINS.map((domain) => {
@@ -53,10 +50,8 @@ export default function SkillsPage() {
                 aria-expanded={expanded}
               >
                 <span className="text-base font-semibold">{DOMAIN_LABELS[domain]}</span>
-                <span className="flex items-center gap-2">
-                  <Badge tone={practised > 0 ? "accent" : "neutral"}>
-                    {practised}/{skills.length} practised
-                  </Badge>
+                <span className="text-xs" style={{ color: "var(--text-faint)" }}>
+                  {practised}/{skills.length} practised
                 </span>
               </button>
 

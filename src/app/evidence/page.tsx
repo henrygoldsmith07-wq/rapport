@@ -397,7 +397,7 @@ export default function EvidencePage() {
     <>
       <PageHeader
         title="Evidence lab"
-        subtitle="Human labels, system comparisons and real-world transfer — kept as inspectable evidence rather than folded into one score."
+        subtitle="Human labels, system comparisons and real-world transfer, kept as inspectable evidence."
       />
 
       {/* The standing answer to "may Rapport describe its evaluator as validated?".
@@ -406,11 +406,17 @@ export default function EvidencePage() {
           from a screen that is getting busier. */}
       <SufficiencyBanner sufficiency={assessSufficiency(workingEvidence)} />
 
-      <div className="mb-5 flex flex-wrap items-center gap-2">
-        <Badge tone="accent">Local-only workspace</Badge>
-        <Badge>{evidence.items.length} corpus items</Badge>
-        <Badge>{evidence.ratings.length} independent ratings</Badge>
-        <Badge>{workingEvidence.disagreements.filter((item) => item.status === "open").length} open disagreements</Badge>
+      <div className="mb-5 flex flex-wrap items-center gap-2 text-xs" style={{ color: "var(--text-muted)" }}>
+        <span>Local-only workspace</span>
+        <span>· {evidence.items.length} corpus items</span>
+        <span>· {evidence.ratings.length} independent ratings</span>
+        {workingEvidence.disagreements.filter((item) => item.status === "open").length > 0 ? (
+          <Badge tone="warn">
+            {workingEvidence.disagreements.filter((item) => item.status === "open").length} open disagreements
+          </Badge>
+        ) : (
+          <span>· 0 open disagreements</span>
+        )}
       </div>
 
       {/* Toggle group rather than tabs: the panels are conditionally rendered

@@ -1,6 +1,6 @@
 "use client";
 
-import { Badge, Button, Card, EmptyState, Field, TextArea, TextInput } from "@/components/ui";
+import { Button, Card, EmptyState, Field, TextArea, TextInput } from "@/components/ui";
 import type { ChallengeOutcome } from "@/domain/types";
 import { transferReports, type HumanEvidenceState } from "@/domain/human-evidence";
 import { CONTROL_CLASS, Metric, SkillSelect, percent, selectStyle, signedPercent } from "./shared";
@@ -11,7 +11,7 @@ export function TransferTab(props: TransferProps) {
     <div className="space-y-4">
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
-          <h2 className="text-base font-semibold">Real-World Transfer Study</h2>
+          <h2 className="text-base font-semibold">Transfer study</h2>
           <p className="mt-1 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>Plan a measurable bridge from practice to an actual challenge. The baseline is optional and stays labelled as a comparison, not a grade.</p>
           <div className="mt-4 space-y-3">
             <Field id="transfer-study-title" label="Study title"><TextInput id="transfer-study-title" value={studyTitle} onChange={(event) => setStudyTitle(event.target.value)} placeholder="Use one follow-up in a real conversation" /></Field>
@@ -22,7 +22,7 @@ export function TransferTab(props: TransferProps) {
         </Card>
 
         <Card>
-          <h2 className="text-base font-semibold">Real-World Challenge Outcome Tracking</h2>
+          <h2 className="text-base font-semibold">Challenge outcomes</h2>
           <p className="mt-1 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>Record what happened, how it felt and the exact evidence. “No” is a valid outcome and is never treated as a streak failure.</p>
           <div className="mt-4 space-y-3">
             <div className="grid gap-3 sm:grid-cols-2"><Field id="transfer-outcome-study" label="Study"><select id="transfer-outcome-study" className={CONTROL_CLASS} style={selectStyle} value={outcomeStudyId} onChange={(event) => setOutcomeStudyId(event.target.value)}><option value="">No study link</option>{evidence.studies.map((study) => <option key={study.id} value={study.id}>{study.title}</option>)}</select></Field><SkillSelect id="transfer-outcome-skill" label="Skill" value={outcomeSkillId} onChange={setOutcomeSkillId} /></div>
@@ -36,7 +36,7 @@ export function TransferTab(props: TransferProps) {
 
       <Card>
         <h2 className="text-base font-semibold">Transfer results</h2>
-        {transfers.length === 0 ? <EmptyState title="No transfer studies yet" body="Plan a study before the next real-world challenge so the outcome has a clear target." /> : <div className="mt-3 space-y-3">{transfers.map((report) => <div key={report.studyId} className="rounded-[10px] border p-3" style={{ borderColor: "var(--border)", background: "var(--bg)" }}><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-medium">{report.title}</span><Badge tone={report.status === "complete" ? "accent" : "neutral"}>{report.status}</Badge></div><div className="mt-2 grid grid-cols-2 gap-3 text-xs sm:grid-cols-5"><Metric label="Outcomes" value={report.outcomeCount} /><Metric label="Completed" value={report.outcomeCount ? `${Math.round(report.completionRate * 100)}%` : "—"} /><Metric label="Comfort" value={report.meanComfort === null ? "—" : report.meanComfort.toFixed(1) + "/5"} /><Metric label="Follow-up" value={report.meanFollowUpScore === null ? "—" : percent(report.meanFollowUpScore)} /><Metric label="Evidence" value={report.evidenceCount} /></div>{report.scoreGain !== null ? <p className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>Practice-to-real-world change: {signedPercent(report.scoreGain)}.</p> : null}</div>)}</div>}
+        {transfers.length === 0 ? <EmptyState title="No transfer studies yet" body="Plan a study before the next real-world challenge so the outcome has a clear target." /> : <div className="mt-3 space-y-3">{transfers.map((report) => <div key={report.studyId} className="rounded-[10px] border p-3" style={{ borderColor: "var(--border)", background: "var(--bg)" }}><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-medium">{report.title}</span><span className="text-xs" style={{ color: "var(--text-faint)" }}>{report.status}</span></div><div className="mt-2 grid grid-cols-2 gap-3 text-xs sm:grid-cols-5"><Metric label="Outcomes" value={report.outcomeCount} /><Metric label="Completed" value={report.outcomeCount ? `${Math.round(report.completionRate * 100)}%` : "—"} /><Metric label="Comfort" value={report.meanComfort === null ? "—" : report.meanComfort.toFixed(1) + "/5"} /><Metric label="Follow-up" value={report.meanFollowUpScore === null ? "—" : percent(report.meanFollowUpScore)} /><Metric label="Evidence" value={report.evidenceCount} /></div>{report.scoreGain !== null ? <p className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>Practice-to-real-world change: {signedPercent(report.scoreGain)}.</p> : null}</div>)}</div>}
       </Card>
     </div>
   );

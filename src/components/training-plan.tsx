@@ -6,7 +6,7 @@ import { activeChallengeAttempt, buildTrainingGuidance, challengeReminder } from
 import { focusHistoryFrom, recentEvidence } from "@/domain/events";
 import { getSkill } from "@/domain/skills";
 import { recentCompletedScenarioIds } from "@/domain/scenarios";
-import { Badge, Button, Card, Evidence, Hedged } from "@/components/ui";
+import { Badge, Button, Card, Evidence, Hedged, Skeleton } from "@/components/ui";
 import { useNow } from "@/state/clock";
 import { useStore } from "@/state/store";
 
@@ -20,7 +20,18 @@ export function TrainingPlan() {
   const now = useNow();
   const [exerciseDone, setExerciseDone] = useState(false);
 const [recording, setRecording] = useState(false);
-  if (!store.ready) return null;
+  if (!store.ready) {
+    return (
+      <div className="mt-6" role="status" aria-live="polite" aria-busy="true" aria-label="Loading training plan">
+        <Card as="section">
+          <Skeleton className="h-4 w-32" />
+          <Skeleton className="mt-3 h-6 w-2/3" />
+          <Skeleton className="mt-2 h-4 w-full" />
+          <Skeleton className="mt-4 h-24 w-full" />
+        </Card>
+      </div>
+    );
+  }
 
   const focusSkillId = store.todayPlan?.session.focusSkillId ?? store.states[0]?.skillId;
   if (!focusSkillId) return null;
@@ -46,19 +57,21 @@ const [recording, setRecording] = useState(false);
 
   return (
     <Card as="section" className="mt-6">
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge tone="accent">Training controls</Badge>
-        {skill ? <Badge>{skill.name}</Badge> : null}
-      </div>
-      <h2 className="mt-3 text-lg font-semibold">The next exposure adapts to your evidence</h2>
+      {skill ? <p className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>{skill.name}</p> : null}
+      <h2 className="mt-1 text-lg font-semibold">The next exposure adapts to your evidence</h2>
       <p className="mt-1.5 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
         The loop fades support, recycles repeated errors and leaves a gap before checking whether a skill transfers.
         You can always choose another situation.
       </p>
 
       <section className="mt-4 rounded-[10px] border p-4" style={{ borderColor: "var(--accent)" }}>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={guidance.stage.stage === "delayed-retest" ? "warn" : "accent"}>{guidance.stage.label}</Badge>
+        <div className="flex flex-wrap items-baseline gap-2">
+          <span
+            className="text-sm font-semibold"
+            style={{ color: guidance.stage.stage === "delayed-retest" ? "var(--warn)" : undefined }}
+          >
+            {guidance.stage.label}
+          </span>
           <span className="text-xs" style={{ color: "var(--text-faint)" }}>Current training stage</span>
         </div>
         <p className="mt-2 text-sm leading-relaxed">{guidance.stage.reason}</p>
@@ -67,8 +80,8 @@ const [recording, setRecording] = useState(false);
 
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
         <section className="rounded-[10px] border p-4" style={{ borderColor: "var(--border)" }}>
-          <Badge>Assistance fading</Badge>
-          <h3 className="mt-2 text-sm font-semibold">{guidance.assistance.label}</h3>
+          <p className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>Assistance fading</p>
+          <h3 className="mt-1 text-sm font-semibold">{guidance.assistance.label}</h3>
           <p className="mt-1.5 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
             {guidance.assistance.summary}
           </p>
@@ -76,14 +89,13 @@ const [recording, setRecording] = useState(false);
         </section>
 
         <section className="rounded-[10px] border p-4" style={{ borderColor: "var(--border)" }}>
-          <Badge tone="accent">Adaptive scenario</Badge>
+          <p className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>Adaptive scenario</p>
           {guidance.scenario ? (
             <>
-              <h3 className="mt-2 text-sm font-semibold">{guidance.scenario.scenario.title}</h3>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <Badge>Difficulty {guidance.scenario.difficulty}/5</Badge>
-                <Badge>{selectionLabel(guidance.scenario.selection)}</Badge>
-              </div>
+              <h3 className="mt-1 text-sm font-semibold">{guidance.scenario.scenario.title}</h3>
+              <p className="mt-1 text-xs" style={{ color: "var(--text-faint)" }}>
+                Difficulty {guidance.scenario.difficulty}/5 · {selectionLabel(guidance.scenario.selection)}
+              </p>
               <p className="mt-2 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
                 {guidance.scenario.reason}
               </p>
@@ -149,8 +161,8 @@ const [recording, setRecording] = useState(false);
           </section>
         ) : (
           <section className="mt-3 rounded-[10px] border p-4" style={{ borderColor: "var(--border)" }}>
-            <Badge>Watch</Badge>
-            <h3 className="mt-2 text-sm font-semibold">{guidance.recurringError.message}</h3>
+            <p className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>Watch</p>
+            <h3 className="mt-1 text-sm font-semibold">{guidance.recurringError.message}</h3>
             <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
               {guidance.recurringError.exercise.prompt}
             </p>
@@ -161,8 +173,8 @@ const [recording, setRecording] = useState(false);
       <div className="mt-3 space-y-3">
         {guidance.prerequisite ? (
           <div className="rounded-[10px] border p-4" style={{ borderColor: "var(--border)" }}>
-            <Badge>Prerequisite route</Badge>
-            <p className="mt-2 text-sm leading-relaxed">
+            <p className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>Prerequisite route</p>
+            <p className="mt-1 text-sm leading-relaxed">
               Build <Link className="font-medium underline" href={`/skills/${encodeURIComponent(guidance.prerequisite.requiredSkillId)}`}>
                 {guidance.prerequisite.requiredSkillName}
               </Link> first. {guidance.prerequisite.rationale}
@@ -172,9 +184,17 @@ const [recording, setRecording] = useState(false);
 
         {guidance.maintenance.due || guidance.retest ? (
           <div className="rounded-[10px] border p-4" style={{ borderColor: "var(--border)" }}>
-            <div className="flex flex-wrap gap-2">
-              {guidance.maintenance.due ? <Badge tone="accent">Maintenance practice</Badge> : null}
-              {guidance.retest ? <Badge tone={guidance.retest.due ? "warn" : "neutral"}>{guidance.retest.due ? "Retest due" : "Delayed retest"}</Badge> : null}
+            <div className="flex flex-wrap items-center gap-2">
+              {guidance.maintenance.due ? (
+                <span className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>Maintenance practice</span>
+              ) : null}
+              {guidance.retest ? (
+                guidance.retest.due ? (
+                  <Badge tone="warn">Retest due</Badge>
+                ) : (
+                  <span className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>Delayed retest</span>
+                )
+              ) : null}
             </div>
             {guidance.maintenance.due ? <p className="mt-2 text-sm">{guidance.maintenance.message}</p> : null}
             {guidance.retest ? <p className="mt-2 text-sm" style={{ color: "var(--text-muted)" }}>{guidance.retest.message}</p> : null}
@@ -187,7 +207,11 @@ const [recording, setRecording] = useState(false);
 
         {reminder ? (
           <section className="rounded-[10px] border p-4" style={{ borderColor: reminder.due ? "var(--accent)" : "var(--border)" }}>
-            <Badge tone={reminder.due ? "accent" : "neutral"}>{reminder.label}</Badge>
+            {reminder.due ? (
+              <Badge tone="accent">{reminder.label}</Badge>
+            ) : (
+              <p className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>{reminder.label}</p>
+            )}
             <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>{reminder.detail}</p>
             <div className="mt-3 flex flex-wrap gap-2">
               {reminder.due ? (

@@ -40,7 +40,7 @@ export function AdjudicateTab({ evidence, items, agreement, confidence, systemAg
       </div>
 
       <Card>
-        <h2 className="text-base font-semibold">Adjudication Workflow</h2>
+        <h2 className="text-base font-semibold">Adjudication</h2>
         <p className="mt-1 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
           A disagreement is stored when independent scores differ by more than 25 percentage points. Adjudication records the final call without overwriting either human label.
         </p>
@@ -87,7 +87,7 @@ export function AdjudicateTab({ evidence, items, agreement, confidence, systemAg
       </Card>
 
       <Card>
-        <h2 className="text-base font-semibold">Inter-Rater Reliability</h2>
+        <h2 className="text-base font-semibold">Inter-rater reliability</h2>
         <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>{agreement?.verdict ?? "No ratings collected yet."}</p>
         <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
           <Metric label="Cohen κ" value={metricNumber(agreement?.cohenKappa)} />
@@ -99,7 +99,7 @@ export function AdjudicateTab({ evidence, items, agreement, confidence, systemAg
       </Card>
 
       <Card>
-        <h2 className="text-base font-semibold">Behaviour Validation — seven checks per behaviour</h2>
+        <h2 className="text-base font-semibold">Behaviour validation</h2>
         <p className="mt-1 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
           Every corpus behaviour is validated on its own against the local evidence workspace. A behaviour with no
           comparable data yet shows as a gap, never as a pass.
@@ -149,7 +149,7 @@ export function AdjudicateTab({ evidence, items, agreement, confidence, systemAg
       </Card>
 
       <Card>
-        <h2 className="text-base font-semibold">Human-vs-System Agreement</h2>
+        <h2 className="text-base font-semibold">Human vs system</h2>
         <div className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-4">
           <Metric label="Compared" value={systemAgreement?.compared ?? 0} />
           <Metric label="Aligned" value={systemAgreement?.aligned ?? 0} />
@@ -166,7 +166,14 @@ export function AdjudicateTab({ evidence, items, agreement, confidence, systemAg
             <div className="mt-3 space-y-3">
               {systemAgreement.comparisons.slice(0, 12).map((comparison) => (
                 <div key={`${comparison.itemId}:${comparison.behaviourKey}`} className="rounded-[10px] border p-3" style={{ borderColor: "var(--border)", background: "var(--bg)" }}>
-                  <div className="flex flex-wrap items-center gap-2"><span className="text-sm font-medium">{comparison.itemTitle} · {comparison.behaviourKey}</span><Badge tone={comparison.classification === "aligned" ? "accent" : comparison.classification === "uncertain" ? "warn" : "danger"}>{comparison.classification}</Badge></div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-medium">{comparison.itemTitle} · {comparison.behaviourKey}</span>
+                    {comparison.classification === "aligned" ? (
+                      <span className="text-xs" style={{ color: "var(--text-faint)" }}>{comparison.classification}</span>
+                    ) : (
+                      <Badge tone={comparison.classification === "uncertain" ? "warn" : "danger"}>{comparison.classification}</Badge>
+                    )}
+                  </div>
                   <p className="mt-2 text-xs" style={{ color: "var(--text-faint)" }}>System {Math.round(comparison.systemScore * 100)}% · human {Math.round(comparison.humanScore * 100)}% · {comparison.reference}</p>
                   <Evidence items={[`System: ${comparison.systemEvidence}`, ...comparison.humanEvidence.map((line) => `Human: ${line}`)]} />
                 </div>
@@ -177,7 +184,7 @@ export function AdjudicateTab({ evidence, items, agreement, confidence, systemAg
       </Card>
 
       <Card>
-        <h2 className="text-base font-semibold">Evaluator Capabilities — earned, not assumed</h2>
+        <h2 className="text-base font-semibold">Evaluator capabilities</h2>
         <p className="mt-1 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
           Candidate scoring capabilities run as an ablation over this corpus: every configuration is scored against
           human consensus, and a capability activates only when it beats lexical-only by the pre-registered margin.

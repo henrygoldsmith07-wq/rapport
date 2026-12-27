@@ -174,26 +174,11 @@ export default function TodayPage() {
 
       {/* 2 + 3. The behaviour and the mission. This is the point of the app. */}
       <Card className="rise">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="accent">Use it for real</Badge>
-          {missionChallenge?.behaviour ? (
-            <Badge>{behaviourLabel(missionChallenge.behaviour)}</Badge>
-          ) : null}
-          {missionChallenge ? <Badge>Difficulty {missionChallenge.difficulty}/5</Badge> : null}
-          {challengeDone && reflectionDone ? (
-            <Badge tone="accent">
-              <Check size={12} aria-hidden="true" /> Closed today
-            </Badge>
-          ) : null}
-          {openAttempt && openAttempt.challenge.skillId !== todayPlan.session.focusSkillId ? (
-            <Badge>Carried forward</Badge>
-          ) : null}
-        </div>
+        {openAttempt && openAttempt.challenge.skillId !== todayPlan.session.focusSkillId ? (
+          <Badge>Carried forward</Badge>
+        ) : null}
 
-        <p className="mt-3 text-xs font-medium uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
-          {"Today's focus"}
-        </p>
-        <h2 className="mt-1 text-xl font-semibold tracking-tight">{skill?.name ?? "Today's skill"}</h2>
+        <h2 className="text-xl font-semibold tracking-tight">{skill?.name ?? "Today's skill"}</h2>
         <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
           {todayPlan.session.focusReason}
         </p>
@@ -208,10 +193,20 @@ export default function TodayPage() {
           className="mt-4 rounded-[10px] border px-4 py-3.5"
           style={{ borderColor: "var(--accent)", background: "var(--accent-soft)" }}
         >
-          <p className="text-xs font-medium uppercase tracking-wide" style={{ color: "var(--accent)" }}>
+          <p className="text-xs font-medium" style={{ color: "var(--accent)" }}>
             Your mission today
           </p>
           <p className="mt-1.5 text-[15px] leading-relaxed font-medium">{missionObjective}</p>
+          {missionChallenge?.behaviour || missionChallenge ? (
+            <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
+              {[
+                missionChallenge?.behaviour ? behaviourLabel(missionChallenge.behaviour) : null,
+                missionChallenge ? `Difficulty ${missionChallenge.difficulty}/5` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          ) : null}
           <Evidence items={missionChallenge?.completionCriteria ?? []} />
           {missionSuccess ? (
             <p className="mt-2 text-xs leading-relaxed" style={{ color: "var(--text-faint)" }}>
@@ -274,7 +269,7 @@ export default function TodayPage() {
             behaviour into a room that actually fits the day. */}
         {plan && plan.alternatives.length > 0 && !(challengeDone && reflectionDone) ? (
           <div className="mt-4 border-t pt-3" style={{ borderColor: "var(--border)" }}>
-            <p className="text-xs font-medium uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+            <p className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>
               Does this suit your day? Try the same behaviour somewhere else
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
@@ -310,8 +305,7 @@ export default function TodayPage() {
           </p>
         ) : null}
         <p className="mt-3 text-[11px]" style={{ color: "var(--text-faint)" }}>
-          Swapping and skipping cost nothing — they tell the app which missions suit you, and are never counted
-          against you.
+          Swapping or skipping is never counted against you.
         </p>
       </Card>
 
@@ -332,10 +326,10 @@ export default function TodayPage() {
       {fading && fading.simulate === false ? (
         <Card className="mt-4">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge>Preparation</Badge>
+            <h3 className="text-base font-semibold">Preparation</h3>
             <Badge tone="accent">Not needed today</Badge>
           </div>
-          <p className="mt-3 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+          <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
             {fading.headline ? `${fading.headline} ` : ""}
             Rehearsal has done its job here — the useful evidence now comes from real conversations.
           </p>
@@ -347,26 +341,20 @@ export default function TodayPage() {
         </Card>
       ) : (
         <Card className="mt-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge>Prepare · a few minutes</Badge>
-            {todayPlan.lesson && !lessonDone ? <Badge>1 · Learn</Badge> : null}
-            {todayPlan.scenario ? <Badge>2 · Rehearse</Badge> : null}
-            {lessonDone ? (
-              <Badge tone="accent">
-                <Check size={12} aria-hidden="true" /> Learned today
-              </Badge>
-            ) : null}
-            {simulationDone ? (
-              <Badge tone="accent">
-                <Check size={12} aria-hidden="true" /> Rehearsed today
-              </Badge>
-            ) : null}
-            {todayPlan.assistLevel !== "none" ? (
-              <Badge>Hints: {todayPlan.assistLevel}</Badge>
-            ) : (
-              <Badge tone="accent">No hints</Badge>
-            )}
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="text-base font-semibold">Preparation</h3>
+            <span className="text-xs" style={{ color: "var(--text-faint)" }}>
+              {todayPlan.assistLevel === "none" ? "No hints" : `Hints: ${todayPlan.assistLevel}`}
+            </span>
           </div>
+          <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
+            {[
+              todayPlan.lesson ? (lessonDone ? "Lesson done" : "1 · Learn") : null,
+              todayPlan.scenario ? (simulationDone ? "Rehearsal done" : "2 · Rehearse") : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
 
           {todayPlan.scenario ? (
             <>
@@ -421,23 +409,11 @@ export default function TodayPage() {
 
       {/* Neutral, secondary, and pointed at outcomes rather than attendance. */}
       <p className="mt-6 text-center text-xs" style={{ color: "var(--text-faint)" }}>
-        {independence.next.length > 0 ? (
-          <>Next: {independence.next.find((item) => !item.met)?.statement ?? independence.next[0]?.statement ?? "keep using these in real conversations."}</>
-        ) : (
-          <>Nothing further is needed here. Use the skills and check back later.</>
-        )}
-      </p>
-      <p className="mt-2 text-center text-[11px]" style={{ color: "var(--text-faint)" }}>
         {streak.activeDays > 0
           ? `${streak.activeDays} day${streak.activeDays === 1 ? "" : "s"} of practice in the last four weeks.`
           : lifetimeDays > 0
             ? `No practice in the last four weeks — you have practised on ${lifetimeDays} day${lifetimeDays === 1 ? "" : "s"} in total.`
-            : "No practice logged yet."}{" "}
-        {streak.activeDays > 0
-          ? "Rapport will tell you if more practice would help."
-          : lifetimeDays > 0
-            ? "Pick up where you left off when you are ready."
-            : "A short session is a fine start."}
+            : "No practice logged yet."}
       </p>
     </>
   );
@@ -574,11 +550,8 @@ function FollowUpCard({ checkIn }: { checkIn: MissionCheckin }) {
 
   return (
     <Card className="rise">
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge tone="accent">{isRetention ? "Retention check-in" : "Follow-up"}</Badge>
-        <Badge>Based on your own report</Badge>
-      </div>
-      <p className="mt-3 text-[15px] leading-relaxed font-medium">{checkIn.question}</p>
+      <h3 className="text-base font-semibold">{isRetention ? "Retention check-in" : "Follow-up"}</h3>
+      <p className="mt-2 text-[15px] leading-relaxed font-medium">{checkIn.question}</p>
       <div className="mt-3 flex flex-col gap-2">
         {MISSION_FOLLOW_UP_ANSWERS.map((value) => (
           <Button

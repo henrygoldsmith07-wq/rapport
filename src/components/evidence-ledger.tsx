@@ -27,12 +27,6 @@ function confidenceWord(level: BehaviourEvidenceProfile["confidenceLevel"]): str
   }
 }
 
-function confidenceTone(level: BehaviourEvidenceProfile["confidenceLevel"]): "accent" | "neutral" | "warn" {
-  if (level === "high") return "accent";
-  if (level === "moderate") return "neutral";
-  return "warn";
-}
-
 export function EvidenceLedger({ profiles, title = "Evidence by behaviour", compact = false }: { profiles: BehaviourEvidenceProfile[]; title?: string; compact?: boolean }) {
   const observed = profiles
     .filter((profile) => profile.amountOfEvidence > 0 || profile.sources["validated-transfer"].count > 0)
@@ -56,9 +50,13 @@ export function EvidenceLedger({ profiles, title = "Evidence by behaviour", comp
                   <h3 className="text-sm font-semibold">{behaviourLabel(profile.behaviour)}</h3>
                   {profile.skillId && getSkill(profile.skillId) ? <p className="mt-0.5 text-xs" style={{ color: "var(--text-faint)" }}>{getSkill(profile.skillId)?.name}</p> : null}
                 </div>
-                <Badge tone={profile.recentPerformance !== null && profile.recentPerformance < 0.55 ? "warn" : "neutral"}>
-                  {profile.recentPerformance === null ? "No recent score" : `Recent ${Math.round(profile.recentPerformance * 100)}%`}
-                </Badge>
+                {profile.recentPerformance !== null && profile.recentPerformance < 0.55 ? (
+                  <Badge tone="warn">Recent {Math.round(profile.recentPerformance * 100)}%</Badge>
+                ) : (
+                  <span className="text-xs" style={{ color: "var(--text-muted)" }}>
+                    {profile.recentPerformance === null ? "No recent score" : `Recent ${Math.round(profile.recentPerformance * 100)}%`}
+                  </span>
+                )}
               </div>
               <div className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
                 {SOURCES.map((source) => (
@@ -71,9 +69,8 @@ export function EvidenceLedger({ profiles, title = "Evidence by behaviour", comp
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs" style={{ color: "var(--text-muted)" }}>
                 <span>{profile.scenarioDiversity || "No"} simulator situations</span>
                 <span>{profile.assistance ? `${profile.assistance} assistance` : "No simulator assistance record"}</span>
-                <span className="flex items-center gap-1.5">
-                  <Badge tone={confidenceTone(profile.confidenceLevel)}>{confidenceWord(profile.confidenceLevel)}</Badge>
-                  <span>{Math.round(profile.confidence * 100)}% sample confidence</span>
+                <span>
+                  {confidenceWord(profile.confidenceLevel)} · {Math.round(profile.confidence * 100)}% sample confidence
                 </span>
                 {profile.retention !== null ? <span>{Math.round(profile.retention * 100)}% estimated retention</span> : null}
               </div>

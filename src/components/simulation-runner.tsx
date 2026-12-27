@@ -468,12 +468,13 @@ export function SimulationRunner({
   return (
     <>
       <Card>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="accent">{scenario.title}</Badge>
-          <Badge>Difficulty {Math.round(difficulty)}/5</Badge>
-          <Badge>{character.name} · {character.style}</Badge>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold">{scenario.title}</h2>
           {resumedDraft ? <Badge tone="accent">Resumed draft</Badge> : null}
         </div>
+        <p className="mt-1 text-xs" style={{ color: "var(--text-faint)" }}>
+          Difficulty {Math.round(difficulty)}/5 · {character.name} · {character.style}
+        </p>
         <p className="mt-3 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>{scenario.context}</p>
         <p className="mt-2 text-sm font-medium">Your objective: {scenario.objective}</p>
         {resumedDraft ? (
@@ -487,7 +488,7 @@ export function SimulationRunner({
 
       {visibleHints.length > 0 ? (
         <Card className="mt-3">
-          <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--text-faint)" }}>
+          <span className="text-xs font-medium" style={{ color: "var(--text-faint)" }}>
             Prompts ({assistLevel})
           </span>
           <Evidence items={visibleHints} />
@@ -520,7 +521,7 @@ export function SimulationRunner({
               border: `1px solid ${turn.speaker === "user" ? "transparent" : "var(--border)"}`,
             }}
           >
-            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--text-faint)" }}>
+            <span className="mb-1 block text-xs font-medium" style={{ color: "var(--text-faint)" }}>
               {turn.speaker === "user"
                 ? "You"
                 : scenario.characters.find((item) => item.id === turn.characterId)?.name ?? character.name}

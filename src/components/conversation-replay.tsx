@@ -22,8 +22,7 @@ export function ConversationReplay({ evaluation }: { evaluation: SimulationEvalu
 
   return (
     <Card as="section" className="mt-4">
-      <Badge tone="accent">Replay</Badge>
-      <h3 className="mt-3 text-base font-semibold">What the transcript shows</h3>
+      <h3 className="text-base font-semibold">What the transcript shows</h3>
       <p className="mt-1.5 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
         Each excerpt stays attached to the behaviour it supports or the opportunity it leaves open. The strategy is a
         direction to try, not a line you were supposed to say.
@@ -41,18 +40,24 @@ export function ConversationReplay({ evaluation }: { evaluation: SimulationEvalu
             return (
               <li key={first.turnId} className="rounded-[10px] border p-3" style={{ borderColor: "var(--border)", background: "var(--bg)" }}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--text-faint)" }}>
+                  <span className="text-xs font-medium" style={{ color: "var(--text-faint)" }}>
                     {first.speaker === "user" ? "You" : "Other person"} · turn {first.turnIndex + 1}
                   </span>
                   <div className="flex flex-wrap gap-1.5">
-                    {[...new Set(items.map((item) => item.role))].map((role) => (
-                      <Badge key={role} tone={role === "support" ? "accent" : "warn"}>
-                        {role === "support" ? "Supported" : "Missed opportunity"}
-                      </Badge>
-                    ))}
+                    {[...new Set(items.map((item) => item.role))].map((role) =>
+                      role === "support" ? (
+                        <span key={role} className="text-xs" style={{ color: "var(--text-faint)" }}>
+                          Supported
+                        </span>
+                      ) : (
+                        <Badge key={role} tone="warn">
+                          Missed opportunity
+                        </Badge>
+                      ),
+                    )}
                   </div>
                 </div>
-                <blockquote className="mt-2 border-l-2 pl-3 text-[15px] leading-relaxed" style={{ borderColor: "var(--accent)" }}>
+                <blockquote className="mt-2 text-[15px] leading-relaxed">
                   “{first.quote}”
                 </blockquote>
                 <ul className="mt-3 space-y-2">

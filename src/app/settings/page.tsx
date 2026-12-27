@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { Badge, Button, Card, Field, PageHeader, TextInput, Toggle } from "@/components/ui";
+import { Button, Card, Field, PageHeader, Skeleton, TextInput, Toggle } from "@/components/ui";
 import { useStore } from "@/state/store";
 import { sessionMinutesFor } from "@/domain/assessment";
 import { cryptoAvailable, passphraseStrength } from "@/data/crypto";
@@ -576,14 +576,14 @@ export default function SettingsPage() {
         <h2 className="text-base font-semibold">AI</h2>
         {aiStatus ? (
           <>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <Badge tone={aiStatus.provider.available ? "accent" : "neutral"}>
-                {aiStatus.provider.available ? `Provider: ${aiStatus.provider.name}` : "No provider configured"}
-              </Badge>
-              <Badge>{aiStatus.stats.calls} calls this instance</Badge>
-              <Badge>{Math.round(aiStatus.stats.fallbackRate * 100)}% fell back</Badge>
-              <Badge>~${aiStatus.stats.estimatedCostUsd.toFixed(3)} estimated</Badge>
-            </div>
+            <p className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>
+              {[
+                aiStatus.provider.available ? `Provider: ${aiStatus.provider.name}` : "No provider configured",
+                `${aiStatus.stats.calls} calls this instance`,
+                `${Math.round(aiStatus.stats.fallbackRate * 100)}% fell back`,
+                `~$${aiStatus.stats.estimatedCostUsd.toFixed(3)} estimated`,
+              ].join(" · ")}
+            </p>
             <p className="mt-3 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
               {aiStatus.provider.available
                 ? "A model writes the wording of feedback, character replies and explanations. All measurements, skill estimates and recommendations are computed on your device and are not affected if the model is unavailable."
@@ -591,15 +591,19 @@ export default function SettingsPage() {
             </p>
           </>
         ) : (
-          <p className="mt-2 text-sm" style={{ color: "var(--text-muted)" }}>Checking…</p>
+          <div className="mt-2" role="status" aria-live="polite" aria-busy="true" aria-label="Checking AI status">
+            <Skeleton className="h-4 w-2/3" />
+            <Skeleton className="mt-3 h-4 w-full" />
+            <Skeleton className="mt-1.5 h-4 w-3/4" />
+          </div>
         )}
       </Card>
 
       {/* Research tooling, kept intact and moved out of the core journey. */}
       <Card as="section" className="mt-4">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-baseline gap-2">
           <h2 className="text-base font-semibold">Research &amp; advanced</h2>
-          <Badge>Not part of training</Badge>
+          <span className="text-xs" style={{ color: "var(--text-faint)" }}>Not part of training</span>
         </div>
         <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
           The Evidence Lab holds the human-labelled corpus, independent raters, disagreement and

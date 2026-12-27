@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Badge, Button, Card } from "@/components/ui";
+import { Button, Card } from "@/components/ui";
 import type { Lesson } from "@/domain/types";
 
 // ---------------------------------------------------------------------------
@@ -21,10 +21,8 @@ export function LessonPanel({ lesson, onDone }: { lesson: Lesson; onDone: () => 
 
   return (
     <Card as="article" className="rise">
-      <div className="flex items-center gap-2">
-        <Badge tone="accent">{lesson.estimatedMinutes} min read</Badge>
-      </div>
-      <h2 className="mt-3 text-lg font-semibold tracking-tight">{lesson.title}</h2>
+      <p className="text-xs" style={{ color: "var(--text-faint)" }}>{lesson.estimatedMinutes} min read</p>
+      <h2 className="mt-1 text-lg font-semibold tracking-tight">{lesson.title}</h2>
 
       <div className="mt-4 space-y-4">
         <Section label="The idea" body={lesson.concept} />
@@ -51,9 +49,9 @@ export function LessonPanel({ lesson, onDone }: { lesson: Lesson; onDone: () => 
                 <li key={source.citation} className="text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium" style={{ color: "var(--text)" }}>{source.citation}</span>
-                    <Badge tone={source.strength === "strong" ? "accent" : source.strength === "moderate" ? "neutral" : "warn"}>
+                    <span style={{ color: "var(--text-faint)" }}>
                       {source.strength === "practitioner-consensus" ? "practitioner consensus" : source.strength}
-                    </Badge>
+                    </span>
                   </div>
                   <p className="mt-1">{source.claim}</p>
                   {source.url ? (
@@ -89,8 +87,8 @@ function Section({ label, body, tone = "normal" }: { label: string; body: string
   return (
     <section>
       <h3
-        className="text-[11px] font-semibold uppercase tracking-wide"
-        style={{ color: tone === "warn" ? "var(--warn)" : "var(--text-faint)" }}
+        className="text-sm font-semibold"
+        style={{ color: tone === "warn" ? "var(--warn)" : "var(--text-muted)" }}
       >
         {label}
       </h3>

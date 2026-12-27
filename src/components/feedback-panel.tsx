@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Badge, Button, Card, Evidence, Hedged, Meter, SourceNote } from "@/components/ui";
+import { Button, Card, Evidence, Hedged, Meter, SourceNote } from "@/components/ui";
 import type { EvidenceSpan, SimulationEvaluation } from "@/domain/types";
 
 // ---------------------------------------------------------------------------
@@ -82,7 +82,6 @@ export function FeedbackPanel({ evaluation, skillName }: { evaluation: Simulatio
 
   return (
     <Card as="section" className="rise">
-      <Badge tone="accent">Feedback</Badge>
       <p className="sr-only" role="status" aria-live="polite">
         {phrasing ? "Feedback wording is ready." : ""}
       </p>
@@ -110,7 +109,7 @@ export function FeedbackPanel({ evaluation, skillName }: { evaluation: Simulatio
         </p>
         {primarySpans.length > 0 ? (
           <div className="mt-3">
-            <p className="text-xs font-medium uppercase tracking-wide" style={{ color: "var(--text-faint)" }}>
+            <p className="text-xs font-medium" style={{ color: "var(--text-faint)" }}>
               From the transcript
             </p>
             <TranscriptQuotes spans={primarySpans} />
@@ -197,9 +196,9 @@ function TranscriptQuotes({ spans }: { spans: EvidenceSpan[] }) {
       {shown.map((item) => (
         <li
           key={`${item.turnId}-${item.role}`}
-          className="rounded-[10px] border-l-2 py-1.5 pl-3"
+          className="rounded-[10px] border px-3 py-2"
           style={{
-            borderColor: item.role === "support" ? "var(--accent)" : "var(--border)",
+            borderColor: "var(--border)",
             background: "var(--bg)",
           }}
         >
