@@ -90,6 +90,7 @@ import { LOCAL_USER_ID } from "@/data/repository";
 import { useNow } from "@/state/clock";
 import { publishRapportPulseHistory, setRapportPulseOptIn } from "@/data/pulse-history";
 import { clearOnboardingDraft } from "@/data/local-drafts";
+import { newId } from "@/data/crypto";
 
 // ---------------------------------------------------------------------------
 // One store for the whole app.
@@ -1000,7 +1001,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           })();
 
       const situation: UpcomingSituation = {
-        id: `upcoming:${crypto.randomUUID()}`,
+        id: `upcoming:${newId()}`,
         userId: user?.id ?? LOCAL_USER_ID,
         description: description.trim(),
         happensOn,
