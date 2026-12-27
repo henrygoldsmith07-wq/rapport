@@ -297,10 +297,12 @@ async function seedInsightHistory(page: import("@playwright/test").Page): Promis
   await page.evaluate(async () => {
     const dayMs = 86_400_000;
     const at = (daysAgo: number) => new Date(Date.now() - daysAgo * dayMs).toISOString();
-    // The last three Sundays: walk back from today until a Sunday is found,
-    // then step back a week at a time.
+    // The last three Sundays before today, plus today. Starting from yesterday
+    // keeps today out of the Sunday list when the suite runs on a Sunday —
+    // otherwise "three Sundays plus today" collapses to three distinct days and
+    // the insight engine (which needs four) finds nothing.
     const sundays: number[] = [];
-    let cursor = new Date();
+    let cursor = new Date(Date.now() - dayMs);
     while (sundays.length < 3) {
       if (cursor.getUTCDay() === 0) sundays.push((Date.now() - cursor.getTime()) / dayMs);
       cursor = new Date(cursor.getTime() - dayMs);
