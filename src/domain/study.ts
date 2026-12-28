@@ -153,7 +153,7 @@ export interface CohortStudyReport {
 }
 
 function pct(delta: number, base: number): number {
-  return base === 0 ? 0 : ((delta / base) * 100);
+  return (delta / base) * 100;
 }
 
 function median(xs: number[]): number | null {
@@ -171,12 +171,18 @@ export function analyseCohort(records: ParticipantStudyRecord[]): CohortStudyRep
   const improvements: number[] = [];
   const retentions: number[] = [];
   let noGainToRetain = 0;
+  let zeroBaseline = 0;
   for (const r of records) {
     for (const b of r.targetBehaviourIds) {
       const base = behaviourScore(r.assessments.baseline, b);
       const post = behaviourScore(r.assessments.week8, b);
       const keep = behaviourScore(r.assessments.week12, b);
-      if (base != null && post != null) improvements.push(pct(post - base, base || 1));
+      if (base != null && post != null) {
+        // Relative improvement divides by the baseline, so a zero baseline has
+        // no defined percentage — exclude it rather than substituting 1.
+        if (base === 0) zeroBaseline += 1;
+        else improvements.push(pct(post - base, base));
+      }
       if (base != null && post != null && keep != null) {
         // Retention is a share of the week-8 gain, so it is only defined when
         // there was a meaningful gain. A raw week-12 delta is in score points,
@@ -264,6 +270,7 @@ export function analyseCohort(records: ParticipantStudyRecord[]): CohortStudyRep
   if (records.length < RECOMMENDED_PARTICIPANTS) notes.push(`${records.length}/${RECOMMENDED_PARTICIPANTS} recommended participants enrolled.`);
   if (retained.length < MIN_PARTICIPANTS_FOR_CLAIM) notes.push(`Retention window needs ≥${MIN_PARTICIPANTS_FOR_CLAIM} week-12 assessments before any claim.`);
   if (noGainToRetain > 0) notes.push(`${noGainToRetain} behaviour${noGainToRetain === 1 ? "" : "s"} had no meaningful week-8 gain to retain and ${noGainToRetain === 1 ? "is" : "are"} excluded from the retention mean.`);
+  if (zeroBaseline > 0) notes.push(`${zeroBaseline} behaviour${zeroBaseline === 1 ? "" : "s"} had a zero baseline score, so relative improvement is undefined and ${zeroBaseline === 1 ? "is" : "are"} excluded from the improvement mean.`);
   if (notes.length === 0) notes.push("All measurement windows populated.");
 
   return {
