@@ -6,6 +6,7 @@ import {
   MIN_USERS_PER_ARM,
   planFocusForArm,
   type ArmMetricRow,
+  type ArmOutcomeMetrics,
   type TrialArm,
 } from "@/domain/recommender-trial";
 import { initialSkillState } from "@/domain/mastery";
@@ -178,7 +179,7 @@ describe("evaluateArmOutcome", () => {
 declare module "@/domain/recommender-trial" {}
 
 describe("compareArms verdict logic", () => {
-  const mkRow = (arm: TrialArm, userId: string, ipm: number | null): ArmMetricRow => ({
+  const mkRow = (arm: TrialArm, userId: string, ipm: number | null, overrides: Partial<ArmOutcomeMetrics> = {}): ArmMetricRow => ({
     arm,
     userId,
     metrics: {
@@ -189,6 +190,7 @@ describe("compareArms verdict logic", () => {
       daysSinceLastActivity: null,
       confidenceCalibrationBias: null,
       sampleNotes: [],
+      ...overrides,
     },
   });
 
@@ -219,5 +221,23 @@ describe("compareArms verdict logic", () => {
     const rows: ArmMetricRow[] = [mkRow("rapport", "r1", 0.002), mkRow("weakest-skill", "w1", 0.001)];
     const comparison = compareArms(rows);
     expect(comparison.verdict).toBe("insufficient-data");
+  });
+
+  it("sign-corrects the bootstrap interval for lower-better metrics", () => {
+    const rows: ArmMetricRow[] = [];
+    for (let i = 0; i < MIN_USERS_PER_ARM + 2; i += 1) {
+      rows.push(mkRow("rapport", `r${i}`, 0.002, { daysSinceLastActivity: 2 + i * 0.01 }));
+      rows.push(mkRow("weakest-skill", `w${i}`, 0.001, { daysSinceLastActivity: 6 + i * 0.01 }));
+      rows.push(mkRow("spaced-simple", `s${i}`, 0.001, { daysSinceLastActivity: 5 + i * 0.01 }));
+    }
+    const row = compareArms(rows).perMetric.find((m) => m.metric === "daysSinceLastActivity")!;
+    expect(row.direction).toBe("lower-better");
+    // Rapport has fewer days away, so the sign-corrected delta is positive and
+    // the interval must bracket it on the same scale.
+    expect(row.deltaRapportVsWeakest!).toBeGreaterThan(0);
+    expect(row.ciLow!).toBeGreaterThan(0);
+    expect(row.ciLow!).toBeLessThanOrEqual(row.deltaRapportVsWeakest!);
+    expect(row.ciHigh!).toBeGreaterThanOrEqual(row.deltaRapportVsWeakest!);
+    expect(row.significant).toBe(true);
   });
 });

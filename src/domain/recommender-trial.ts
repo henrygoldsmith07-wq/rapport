@@ -311,16 +311,20 @@ export function compareArms(rows: ArmMetricRow[], opts: { minUsersPerArm?: numbe
     const c = values(rows, "spaced-simple", metric);
     const boot = bootstrapDelta(a, b);
     const rawDelta = a.length > 0 && b.length > 0 ? Number((mean(a)! - mean(b)!).toFixed(4)) : null;
-    // Sign-correct: for lower-better metrics, "A better" means A < B.
-    const signedDelta = rawDelta === null ? null : direction === "higher-better" ? rawDelta : -rawDelta;
+    // Sign-correct: for lower-better metrics, "A better" means A < B. The
+    // interval is sign-corrected the same way so it brackets the reported delta.
+    const lowerBetter = direction === "lower-better";
+    const signedDelta = rawDelta === null ? null : lowerBetter ? -rawDelta : rawDelta;
+    const ciLow = boot === null ? null : lowerBetter ? -boot.high : boot.low;
+    const ciHigh = boot === null ? null : lowerBetter ? -boot.low : boot.high;
     const significant = boot !== null && boot.significant && (signedDelta ?? 0) > 0;
     return {
       metric,
       direction,
       means: { rapport: mean(a), "weakest-skill": mean(b), "spaced-simple": mean(c) },
       deltaRapportVsWeakest: signedDelta,
-      ciLow: boot?.low ?? null,
-      ciHigh: boot?.high ?? null,
+      ciLow,
+      ciHigh,
       significant,
       note: `${a.length}/${b.length}/${c.length} users`,
     };
