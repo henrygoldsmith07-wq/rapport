@@ -170,19 +170,20 @@ export function analyseCohort(records: ParticipantStudyRecord[]): CohortStudyRep
   // Target-behaviour improvement & retention (external ratings only)
   const improvements: number[] = [];
   const retentions: number[] = [];
+  let noGainToRetain = 0;
   for (const r of records) {
     for (const b of r.targetBehaviourIds) {
       const base = behaviourScore(r.assessments.baseline, b);
       const post = behaviourScore(r.assessments.week8, b);
       const keep = behaviourScore(r.assessments.week12, b);
       if (base != null && post != null) improvements.push(pct(post - base, base || 1));
-      if (base != null && post != null && keep != null && post !== base) {
-        // Retention: share of post-gain present at week 12. Explicitly handle
-        // zero/negative/tiny denominators rather than producing huge ratios.
+      if (base != null && post != null && keep != null) {
+        // Retention is a share of the week-8 gain, so it is only defined when
+        // there was a meaningful gain. A raw week-12 delta is in score points,
+        // not percent, and must not be averaged into the same mean.
         const postGain = post - base;
         if (postGain <= 0.5) {
-          // No meaningful gain to retain — report raw week12 delta instead.
-          retentions.push(keep - base);
+          noGainToRetain += 1;
         } else {
           retentions.push(Math.max(0, Math.min(100, ((keep - base) / postGain) * 100)));
         }
@@ -262,6 +263,7 @@ export function analyseCohort(records: ParticipantStudyRecord[]): CohortStudyRep
   const notes: string[] = [];
   if (records.length < RECOMMENDED_PARTICIPANTS) notes.push(`${records.length}/${RECOMMENDED_PARTICIPANTS} recommended participants enrolled.`);
   if (retained.length < MIN_PARTICIPANTS_FOR_CLAIM) notes.push(`Retention window needs ≥${MIN_PARTICIPANTS_FOR_CLAIM} week-12 assessments before any claim.`);
+  if (noGainToRetain > 0) notes.push(`${noGainToRetain} behaviour${noGainToRetain === 1 ? "" : "s"} had no meaningful week-8 gain to retain and ${noGainToRetain === 1 ? "is" : "are"} excluded from the retention mean.`);
   if (notes.length === 0) notes.push("All measurement windows populated.");
 
   return {

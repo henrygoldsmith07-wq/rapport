@@ -98,6 +98,28 @@ describe("prospective cohort analysis", () => {
     expect(report.headlineClaim).toBeNull();
   });
 
+  it("keeps retention a percentage: a participant with no meaningful gain is excluded, not averaged in points", () => {
+    const improver = studyParticipant(1);
+    const flat = studyParticipant(2);
+    // No meaningful week-8 gain: 50 → 50.4 (+0.4), week 12 at 50.2.
+    flat.assessments.week8!.externalRatings = ratings(50.4);
+    flat.assessments.week12!.externalRatings = ratings(50.2);
+    const report = analyseCohort([improver, flat]);
+    // The improver retained (57.5 − 50) / (59 − 50) = 83.3%. The flat
+    // participant's raw +0.2-point delta must not be averaged into that mean.
+    expect(report.retentionPct!).toBeCloseTo(83.3, 0);
+    expect(report.note).toMatch(/no meaningful week-8 gain/);
+  });
+
+  it("reports no retention percentage when nobody had a meaningful gain to retain", () => {
+    const flat = studyParticipant(1);
+    flat.assessments.week8!.externalRatings = ratings(50.4);
+    flat.assessments.week12!.externalRatings = ratings(50.2);
+    const report = analyseCohort([flat]);
+    expect(report.retentionPct).toBeNull();
+    expect(report.headlineClaim).toBeNull();
+  });
+
   it("computes drill-dependency slope as decreasing (negative)", () => {
     const slope = drillDependencySlope([
       { week: 1, minutesPractised: 10, drillsStarted: 10, drillsNeedingHints: 9 },
