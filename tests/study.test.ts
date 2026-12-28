@@ -120,6 +120,28 @@ describe("prospective cohort analysis", () => {
     expect(report.headlineClaim).toBeNull();
   });
 
+  it("excludes zero-baseline behaviours from the relative improvement mean instead of inflating it", () => {
+    const improver = studyParticipant(1); // 50 → 59 = +18%
+    const fromZero = studyParticipant(2);
+    // 0 → 50 has no defined relative improvement; the old `base || 1`
+    // substituted a 1-point baseline and reported +5000%.
+    fromZero.assessments.baseline!.externalRatings = ratings(0);
+    fromZero.assessments.week8!.externalRatings = ratings(50);
+    fromZero.assessments.week12!.externalRatings = ratings(45);
+    const report = analyseCohort([improver, fromZero]);
+    expect(report.targetBehaviourImprovementPct!).toBeCloseTo(18, 0);
+    expect(report.note).toMatch(/zero baseline/);
+  });
+
+  it("reports no improvement percentage when every baseline is zero", () => {
+    const fromZero = studyParticipant(1);
+    fromZero.assessments.baseline!.externalRatings = ratings(0);
+    fromZero.assessments.week8!.externalRatings = ratings(50);
+    const report = analyseCohort([fromZero]);
+    expect(report.targetBehaviourImprovementPct).toBeNull();
+    expect(report.headlineClaim).toBeNull();
+  });
+
   it("computes drill-dependency slope as decreasing (negative)", () => {
     const slope = drillDependencySlope([
       { week: 1, minutesPractised: 10, drillsStarted: 10, drillsNeedingHints: 9 },
