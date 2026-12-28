@@ -171,14 +171,17 @@ export function evaluateArmOutcome(
   const improvementPerMinute =
     deltaSkills === 0 || totalMinutes === 0 ? null : Number((masteryDeltaSum / Math.max(deltaSkills, 1) / totalMinutes).toFixed(6));
   if (deltaSkills === 0 || totalMinutes === 0) notes.push("insufficient scored practice for improvement-per-minute");  // --- Challenge success + transfer ------------------------------------------
-  const completedChallenges = challenges.filter((ch) => ch.outcome !== "no");
-  const challengeSuccessRate = challenges.length === 0 ? null : Number((completedChallenges.length / challenges.length).toFixed(4));
+  // "partly" is an attempt that happened but not a completed one (same
+  // definitions as countActivity and buildContext): only "yes" is a success.
+  const attemptedChallenges = challenges.filter((ch) => ch.outcome !== "no");
+  const succeededChallenges = challenges.filter((ch) => ch.outcome === "yes");
+  const challengeSuccessRate = challenges.length === 0 ? null : Number((succeededChallenges.length / challenges.length).toFixed(4));
 
-  // Transfer: completed challenge followed by a later evaluation on the same
+  // Transfer: attempted challenge followed by a later evaluation on the same
   // skill scoring at or above its pre-challenge level.
   let transferCandidates = 0;
   let transfers = 0;
-  for (const challenge of completedChallenges) {
+  for (const challenge of attemptedChallenges) {
     const before = orderedScored.filter((p) => p.skillId === challenge.skillId && p.at < challenge.at).sort((a, b) => b.at.localeCompare(a.at))[0];
     const after = orderedScored.filter((p) => p.skillId === challenge.skillId && p.at > challenge.at).sort((a, b) => a.at.localeCompare(b.at))[0];
     if (!before || !after) continue;

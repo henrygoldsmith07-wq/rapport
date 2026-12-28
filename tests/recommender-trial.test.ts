@@ -148,6 +148,30 @@ describe("evaluateArmOutcome", () => {
     expect(metrics.improvementPerMinute).toBe(0);
     expect(metrics.transferRate).toBeNull();
   });
+
+  it("counts only a full 'yes' as a challenge success — 'partly' is an attempt, not a completion", () => {
+    const partly: DomainEvent = event(2, "challenge-attempted", {
+      attemptId: "att-partly",
+      skillId: "conv.follow-up",
+      outcome: "partly",
+      performance: 0.5,
+      difficulty: 3,
+      reliability: 0.95,
+    });
+    const yesAndPartly = evaluateArmOutcome("u1", [challenge(1, 0.8), partly], [], { now: NOW });
+    expect(yesAndPartly.challengeSuccessRate).toBeCloseTo(0.5, 3);
+
+    const declined: DomainEvent = event(3, "challenge-attempted", {
+      attemptId: "att-no",
+      skillId: "conv.follow-up",
+      outcome: "no",
+      performance: 0.2,
+      difficulty: 3,
+      reliability: 0.95,
+    });
+    const allThree = evaluateArmOutcome("u1", [challenge(1, 0.8), partly, declined], [], { now: NOW });
+    expect(allThree.challengeSuccessRate).toBeCloseTo(1 / 3, 3);
+  });
 });
 
 // Augmented metric row shape used only by this fixture (transferCandidates is internal).
