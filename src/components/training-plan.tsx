@@ -9,6 +9,7 @@ import { recentCompletedScenarioIds } from "@/domain/scenarios";
 import { Badge, Button, Card, Evidence, Hedged, Skeleton } from "@/components/ui";
 import { useNow } from "@/state/clock";
 import { useStore } from "@/state/store";
+import { Meta } from "./meta";
 
 /**
  * The adaptive part of Training in one place. The card is intentionally an
@@ -93,9 +94,11 @@ const [recording, setRecording] = useState(false);
           {guidance.scenario ? (
             <>
               <h3 className="mt-1 text-sm font-semibold">{guidance.scenario.scenario.title}</h3>
-              <p className="mt-1 text-xs" style={{ color: "var(--text-faint)" }}>
-                Difficulty {guidance.scenario.difficulty}/5 · {selectionLabel(guidance.scenario.selection)}
-              </p>
+              <Meta
+                className="mt-1 text-xs"
+                style={{ color: "var(--text-faint)" }}
+                items={[`Difficulty ${guidance.scenario.difficulty}/5`, selectionLabel(guidance.scenario.selection)]}
+              />
               <p className="mt-2 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
                 {guidance.scenario.reason}
               </p>

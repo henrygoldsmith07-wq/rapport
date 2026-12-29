@@ -13,6 +13,7 @@ import { skillContextRow } from "@/domain/skill-context";
 import { Badge, Button, Card, Evidence, Hedged, Meter, PageHeader, Skeleton } from "@/components/ui";
 import { LessonPanel } from "@/components/lesson-panel";
 import { useStore } from "@/state/store";
+import { Meta } from "@/components/meta";
 
 // ---------------------------------------------------------------------------
 // One skill.
@@ -68,15 +69,15 @@ export default function SkillPage({ params }: { params: Promise<{ skillId: strin
       <PageHeader title={skill.name} subtitle={skill.summary} />
 
       <Card>
-        <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-          {[
+        <Meta
+          className="text-xs"
+          style={{ color: "var(--text-muted)" }}
+          items={[
             state ? describeState(state) : "not started",
             `Base difficulty ${skill.baseDifficulty}/5`,
             state && state.attemptCount > 0 ? `${state.attemptCount} sessions` : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
+          ]}
+        />
 
         {state ? (
           <div className="mt-4 space-y-4">

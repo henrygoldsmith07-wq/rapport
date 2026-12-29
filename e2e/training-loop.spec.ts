@@ -481,7 +481,7 @@ test.describe("core training loop", () => {
     // The user's own words are kept, and the recognition is shown rather than
     // silently replacing what they typed.
     await expect(page.getByText("I have a presentation next Thursday").first()).toBeVisible();
-    await expect(page.getByText(/steps? ·/)).toBeVisible();
+    await expect(page.getByText(/^\d+ steps?$/)).toBeVisible();
 
     // A situation with no date must not invent one.
     await page.getByRole("button", { name: /I have something coming up/ }).click();

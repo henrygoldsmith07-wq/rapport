@@ -22,6 +22,7 @@ import type {
 import { FeedbackPanel } from "@/components/feedback-panel";
 import { ConversationReplay } from "@/components/conversation-replay";
 import * as repo from "@/data/repository";
+import { Meta } from "./meta";
 
 // ---------------------------------------------------------------------------
 // The practice conversation.
@@ -472,9 +473,11 @@ export function SimulationRunner({
           <h2 className="text-base font-semibold">{scenario.title}</h2>
           {resumedDraft ? <Badge tone="accent">Resumed draft</Badge> : null}
         </div>
-        <p className="mt-1 text-xs" style={{ color: "var(--text-faint)" }}>
-          Difficulty {Math.round(difficulty)}/5 · {character.name} · {character.style}
-        </p>
+        <Meta
+          className="mt-1 text-xs"
+          style={{ color: "var(--text-faint)" }}
+          items={[`Difficulty ${Math.round(difficulty)}/5`, character.name, character.style]}
+        />
         <p className="mt-3 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>{scenario.context}</p>
         <p className="mt-2 text-sm font-medium">Your objective: {scenario.objective}</p>
         {resumedDraft ? (

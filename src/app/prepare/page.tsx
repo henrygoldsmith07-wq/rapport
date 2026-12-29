@@ -7,6 +7,7 @@ import { useStore } from "@/state/store";
 import { TRAINING_CONTEXT_LABELS } from "@/domain/types";
 import type { PreparationPlan, UpcomingSituation } from "@/domain/preparation";
 import { Badge, Button, Card, EmptyState, PageHeader, Skeleton, TextInput } from "@/components/ui";
+import { Meta } from "@/components/meta";
 
 // ---------------------------------------------------------------------------
 // Preparation.
@@ -159,15 +160,20 @@ function PreparationCard({ plan }: { plan: PreparationPlan }) {
       >
         <div className="min-w-0">
           <p className="text-[15px] font-medium leading-snug">{plan.situation.description}</p>
-          <p className="mt-1 flex items-center gap-1.5 text-xs" style={{ color: "var(--text-faint)" }}>
+          <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs" style={{ color: "var(--text-faint)" }}>
             <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
-            {plan.situation.happensOn} · {CONTEXT_LABEL[plan.situation.context]}
+            <span>{plan.situation.happensOn}</span>{" "}
+            <span>{CONTEXT_LABEL[plan.situation.context]}</span>
           </p>
           {!open ? (
-            <p className="mt-2 text-sm" style={{ color: "var(--text-muted)" }}>
-              {plan.steps.filter((step) => step.minutes > 0).length} steps ·{" "}
-              {plan.steps.reduce((sum, step) => sum + step.minutes, 0)} min of prep
-            </p>
+            <Meta
+              className="mt-2 text-sm"
+              style={{ color: "var(--text-muted)" }}
+              items={[
+                `${plan.steps.filter((step) => step.minutes > 0).length} steps`,
+                `${plan.steps.reduce((sum, step) => sum + step.minutes, 0)} min of prep`,
+              ]}
+            />
           ) : null}
         </div>
         <span className="flex shrink-0 items-center gap-2">
@@ -381,10 +387,11 @@ function PastSituation({ situation }: { situation: UpcomingSituation }) {
         <p className="text-sm" style={{ color: "var(--text-muted)" }}>
           {situation.description}
         </p>
-        <p className="mt-1 text-xs" style={{ color: "var(--text-faint)" }}>
-          {situation.happensOn} · {label}
-          {outcome?.notes ? ` · "${outcome.notes}"` : ""}
-        </p>
+        <Meta
+          className="mt-1 text-xs"
+          style={{ color: "var(--text-faint)" }}
+          items={[situation.happensOn, label, outcome?.notes ? `"${outcome.notes}"` : null]}
+        />
       </div>
     </Card>
   );

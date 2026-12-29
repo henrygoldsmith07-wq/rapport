@@ -5,6 +5,7 @@ import { ArrowRight, Check, Circle } from "lucide-react";
 import type { IndependenceAssessment, IndependenceStage } from "@/domain/independence";
 import { getSkill } from "@/domain/skills";
 import { Card, EmptyState } from "@/components/ui";
+import { Meta } from "./meta";
 
 // ---------------------------------------------------------------------------
 // The independence surface.
@@ -47,7 +48,10 @@ export function IndependenceSummary({
   return (
     <Card as="section">
       <div className="flex flex-wrap items-center gap-2 text-xs" style={{ color: "var(--text-muted)" }}>
-        <span className="font-medium">Stage {stage} of 5 · {label}</span>
+        <span className="font-medium">
+          Stage {stage} of 5{" "}
+          <span style={{ color: "var(--text-faint)" }}>{label}</span>
+        </span>
         {assessment.selfSustaining.length > 0 ? (
           <span className="inline-flex items-center gap-1">
             <Check size={12} aria-hidden="true" />
@@ -184,11 +188,15 @@ export function TrainedSetPanel({ assessment }: { assessment: IndependenceAssess
           return (
             <li key={entry.skillId} className="flex flex-wrap items-baseline justify-between gap-2">
               <span className="text-sm font-medium">{skill?.name ?? entry.skillId}</span>
-              <span className="text-xs" style={{ color: "var(--text-faint)" }}>
-                {entry.reasons.join(" · ")}
-                {assessment.readySkills.includes(entry.skillId) ? " · holding" : ""}
-                {assessment.selfSustaining.includes(entry.skillId) ? " · held without practice" : ""}
-              </span>
+              <Meta
+                className="justify-end text-xs"
+                style={{ color: "var(--text-faint)" }}
+                items={[
+                  ...entry.reasons,
+                  assessment.readySkills.includes(entry.skillId) ? "holding" : null,
+                  assessment.selfSustaining.includes(entry.skillId) ? "held without practice" : null,
+                ]}
+              />
             </li>
           );
         })}
