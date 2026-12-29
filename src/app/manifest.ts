@@ -20,8 +20,8 @@ export default function manifest(): MetadataRoute.Manifest {
     scope: `${base}/`,
     display: "standalone",
     orientation: "portrait",
-    background_color: "#fbfaf8",
-    theme_color: "#fbfaf8",
+    background_color: "#f6f5fb",
+    theme_color: "#f6f5fb",
     icons: [
       {
         src: `${base}/apple-touch-icon.png`,

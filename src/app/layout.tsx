@@ -1,10 +1,14 @@
 import type { Metadata, Viewport } from "next";
+import { Fraunces, Inter } from "next/font/google";
 import "./globals.css";
 import { Nav } from "@/components/nav";
 import { StoreProvider } from "@/state/store";
 import { ThemeShell } from "@/components/theme-shell";
 import { DataWarning } from "@/components/data-warning";
 import { ServiceWorkerRegistration } from "@/components/service-worker-registration";
+
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
+const fraunces = Fraunces({ subsets: ["latin"], variable: "--font-fraunces", display: "swap" });
 
 export const metadata: Metadata = {
   title: "Rapport — social skills training",
@@ -19,14 +23,22 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#fbfaf8" },
-    { media: "(prefers-color-scheme: dark)", color: "#131311" },
+    { media: "(prefers-color-scheme: light)", color: "#f6f5fb" },
+    { media: "(prefers-color-scheme: dark)", color: "#0f0e1a" },
   ],
 };
 
+// The faces are self-hosted by next/font; setting their stacks as inline custom
+// properties on <html> makes them win over the fallbacks in globals.css
+// regardless of stylesheet order.
+const fontVars = {
+  "--font-inter": inter.style.fontFamily,
+  "--font-fraunces": fraunces.style.fontFamily,
+} as React.CSSProperties;
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en-GB" suppressHydrationWarning>
+    <html lang="en-GB" style={fontVars} suppressHydrationWarning>
       <body>
         <StoreProvider>
           <ThemeShell>

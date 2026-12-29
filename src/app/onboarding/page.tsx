@@ -1,14 +1,41 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { ONBOARDING_QUESTIONS, buildInitialProfile, describeProfile } from "@/domain/assessment";
+import { getSkill } from "@/domain/skills";
 import { Button, Card, Field, TextArea } from "@/components/ui";
 import { clearOnboardingDraft, ONBOARDING_DRAFT_KEY, parseOnboardingDraft } from "@/data/local-drafts";
 import { useStore } from "@/state/store";
 import type { AssessmentAnswer } from "@/domain/types";
+
+// One accent word per question, the way the reference onboarding does it: the
+// headline carries the weight, the accent word carries the meaning.
+const ACCENT_WORDS: Record<string, string> = {
+  goals: "get better at",
+  "hard-situations": "hardest",
+  comfortable: "already feel fine",
+  "group-vs-one": "harder",
+  intensity: "How much",
+  contexts: "conversations happen",
+  "goal-statement": "would be different",
+};
+
+function Prompt({ text, accent }: { text: string; accent?: string }) {
+  if (!accent) return <>{text}</>;
+  const at = text.indexOf(accent);
+  if (at < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, at)}
+      <span style={{ color: "var(--accent)" }}>{accent}</span>
+      {text.slice(at + accent.length)}
+    </>
+  );
+}
 
 export default function OnboardingPage() {
   const store = useStore();
@@ -78,6 +105,9 @@ export default function OnboardingPage() {
     [assessment],
   );
 
+  // Every answer gets a payoff: the first skill the profile now points at.
+  const payoffSkill = preview.prioritySkillIds.length > 0 ? getSkill(preview.prioritySkillIds[0]!) : null;
+
   const toggle = (questionId: string, value: string, max: number) => {
     setAnswers((current) => {
       const selected = current[questionId] ?? [];
@@ -110,33 +140,53 @@ export default function OnboardingPage() {
 
   return (
     <div className="mx-auto max-w-xl">
-      <div className="mb-6 flex items-center justify-between">
-        <span className="text-sm font-medium" style={{ color: "var(--text-muted)" }} aria-live="polite">
-          {index + 1} of {total}
+      <div className="mb-5 flex items-center justify-between gap-4">
+        <span className="font-display text-[34px] leading-none font-semibold tabular-nums" aria-live="polite">
+          {index + 1}{" "}
+          <span className="text-sm font-medium tracking-normal" style={{ color: "var(--text-muted)" }}>
+            of {total}
+          </span>
         </span>
-        <div className="flex gap-1" aria-hidden="true">
+        <div className="flex gap-1.5" aria-hidden="true">
           {ONBOARDING_QUESTIONS.map((item, position) => (
-            <span key={item.id} className="h-1 w-6 rounded-full" style={{ background: position <= index ? "var(--accent)" : "var(--border)" }} />
+            <span
+              key={item.id}
+              className="h-2 w-2 rounded-full"
+              style={{ background: position <= index ? "var(--accent)" : "var(--border)" }}
+            />
           ))}
         </div>
       </div>
 
       {index === 0 ? (
         <Card className="mb-4">
-          <h1 className="text-xl font-semibold tracking-tight">Rapport</h1>
-          <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
-            A training system for practical communication skills. Seven quick questions, then a five-minute session a day. Everything you enter stays on this device by default.
+          <div className="flex items-center gap-3">
+            <Image src="/logo.svg" alt="" width={44} height={44} aria-hidden="true" />
+            <h1 className="font-display text-[34px] leading-none font-semibold tracking-tight">Rapport</h1>
+          </div>
+          <p className="mt-3 text-[15px] leading-relaxed">
+            A training system for practical communication skills. Seven quick questions, then a five-minute session a
+            day.
           </p>
           <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
-            No score, no ranking, and no judgement about what kind of person you are — only what you practise and what gets easier.
+            Everything you enter stays on this device by default. No score, no ranking, and no judgement about what
+            kind of person you are.
           </p>
-          <p className="mt-3 text-sm">Already have a Rapport backup? <Link href="/settings" className="underline">Restore it instead</Link>.</p>
+          <p className="mt-3 text-sm">
+            Already have a Rapport backup?{" "}
+            <Link href="/settings" className="font-semibold underline" style={{ color: "var(--accent)" }}>
+              Restore it instead
+            </Link>
+            .
+          </p>
         </Card>
       ) : null}
 
       <Card as="section" className="rise">
-        <h2 className="text-lg font-semibold tracking-tight">{question.prompt}</h2>
-        <p className="mt-1.5 text-sm" style={{ color: "var(--text-muted)" }}>{question.purpose}</p>
+        <h2 className="font-display text-[28px] leading-[1.12] font-semibold tracking-tight">
+          <Prompt text={question.prompt} accent={ACCENT_WORDS[question.id]} />
+        </h2>
+        <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>{question.purpose}</p>
 
         {question.kind === "text" ? (
           <div className="mt-4">
@@ -151,7 +201,17 @@ export default function OnboardingPage() {
               {question.options?.map((option) => {
                 const selected = (answers[question.id] ?? []).includes(option.value);
                 return (
-                  <button key={option.value} onClick={() => toggle(question.id, option.value, question.maxSelections ?? 1)} aria-pressed={selected} className="rounded-[10px] border px-3.5 py-2 text-left text-sm transition-colors" style={{ background: selected ? "var(--accent-soft)" : "var(--surface)", borderColor: selected ? "var(--accent)" : "var(--border-strong)", color: selected ? "var(--accent)" : "var(--text)" }}>
+                  <button
+                    key={option.value}
+                    onClick={() => toggle(question.id, option.value, question.maxSelections ?? 1)}
+                    aria-pressed={selected}
+                    className="rounded-full border px-4 py-2.5 text-left text-[15px] font-medium transition-colors"
+                    style={{
+                      background: selected ? "var(--accent)" : "var(--surface)",
+                      borderColor: selected ? "var(--accent)" : "var(--border-strong)",
+                      color: selected ? "var(--accent-text)" : "var(--text)",
+                    }}
+                  >
                     {option.label}
                   </button>
                 );
@@ -159,25 +219,39 @@ export default function OnboardingPage() {
             </div>
           </>
         )}
+
+        {payoffSkill ? (
+          <div className="mt-4 flex items-center gap-3 rounded-[14px] px-4 py-3" style={{ background: "var(--accent-soft)" }}>
+            <span className="font-display text-[32px] leading-none font-semibold tabular-nums" style={{ color: "var(--accent)" }} aria-hidden="true">
+              1
+            </span>
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold tracking-[0.12em]" style={{ color: "var(--accent)" }}>
+                Your first skill
+              </p>
+              <p className="text-sm font-semibold">{payoffSkill.name}</p>
+            </div>
+          </div>
+        ) : null}
       </Card>
 
-      {saveError ? <p className="mt-4 rounded-[10px] border px-3 py-2.5 text-sm" role="alert" style={{ background: "var(--danger-soft)", borderColor: "var(--danger)", color: "var(--text)" }}>{saveError}</p> : null}
+      {saveError ? <p className="mt-4 rounded-[14px] border px-3 py-2.5 text-sm" role="alert" style={{ background: "var(--danger-soft)", borderColor: "var(--danger)", color: "var(--text)" }}>{saveError}</p> : null}
 
       {isLast ? (
         <Card className="mt-4">
-          <h2 className="text-base font-semibold">Your first session</h2>
+          <h2 className="font-display text-[24px] leading-tight font-semibold tracking-tight">You&apos;re all set</h2>
           <p className="mt-2 text-sm leading-relaxed">{describeProfile(preview)}</p>
-          <ol className="mt-3 space-y-1.5 text-sm">
-            <li className="flex gap-2">
-              <span className="tabular-nums" style={{ color: "var(--text-faint)" }}>1.</span>
+          <ol className="mt-3 space-y-2 text-sm">
+            <li className="flex gap-2.5">
+              <span className="font-display font-semibold tabular-nums" style={{ color: "var(--accent)" }}>1</span>
               Your first skill, with a two-minute principle behind it
             </li>
-            <li className="flex gap-2">
-              <span className="tabular-nums" style={{ color: "var(--text-faint)" }}>2.</span>
+            <li className="flex gap-2.5">
+              <span className="font-display font-semibold tabular-nums" style={{ color: "var(--accent)" }}>2</span>
               A short rehearsal, so you have heard yourself try it once
             </li>
-            <li className="flex gap-2">
-              <span className="tabular-nums" style={{ color: "var(--text-faint)" }}>3.</span>
+            <li className="flex gap-2.5">
+              <span className="font-display font-semibold tabular-nums" style={{ color: "var(--accent)" }}>3</span>
               One real-world mission: a single specific thing to do in an actual conversation
             </li>
           </ol>
@@ -189,11 +263,14 @@ export default function OnboardingPage() {
         </Card>
       ) : null}
 
-      <div className="mt-6 flex items-center justify-between">
+      <div
+        className="sticky bottom-[72px] z-10 mt-6 flex items-center justify-between gap-2 rounded-full border px-2 py-2"
+        style={{ background: "var(--surface)", borderColor: "var(--border)", boxShadow: "var(--shadow)" }}
+      >
         <Button variant="ghost" onClick={() => setIndex((value) => Math.max(0, value - 1))} disabled={index === 0}><ArrowLeft size={16} aria-hidden="true" /> Back</Button>
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2">
           {question.optional || (answers[question.id]?.length ?? 0) === 0 ? <Button variant="ghost" onClick={() => (isLast ? void finish() : setIndex((value) => value + 1))}>Skip</Button> : null}
-          <Button onClick={() => (isLast ? void finish() : setIndex((value) => value + 1))} disabled={saving}>
+          <Button className="min-w-[132px]" onClick={() => (isLast ? void finish() : setIndex((value) => value + 1))} disabled={saving}>
             {isLast ? (saving ? "Setting up…" : "Start training") : "Next"}
             {!isLast ? <ArrowRight size={16} aria-hidden="true" /> : null}
           </Button>

@@ -103,12 +103,11 @@ export default function TodayPage() {
   const missionWhy = openAttempt
     ? plan?.reason ?? todayPlan.challenge?.reason ?? ""
     : todayPlan.challenge?.reason ?? "";
-  const missionSuccess =
-    plan?.successDefinition ??
-    (missionChallenge?.completionCriteria.length
-      ? missionChallenge.completionCriteria.join(" · ") +
-        ". Doing those counts as a successful first attempt — how they respond is recorded, but it is not the pass mark."
-      : "");
+  // The criteria are listed once, as evidence bullets; the closing sentence is
+  // not repeated with them (the plan's successDefinition repeats the list).
+  const missionSuccess = missionChallenge?.completionCriteria.length
+    ? "Doing those counts as a successful first attempt — how they respond is recorded, but it is not the pass mark."
+    : plan?.successDefinition ?? "";
   const fading = todayPlan.fading;
   const remainingMinutes = todayPlan.session.steps
     .filter((step) => !step.completedAt)
@@ -140,10 +139,18 @@ export default function TodayPage() {
 
   return (
     <>
-      <PageHeader
-        title="Today"
-        subtitle={`${remainingMinutes === estimatedMinutes(todayPlan.session) ? `${remainingMinutes} min practice` : `${remainingMinutes} min left`} · ${todayPlan.challenge ? "1 real-world mission" : "no mission today"}`}
-      />
+      <header className="mb-6">
+        <h1 className="text-sm font-semibold tracking-[0.16em]" style={{ color: "var(--text-faint)" }}>
+          Today
+        </h1>
+        <div className="mt-2 flex items-end gap-3">
+          <span className="font-display text-[76px] leading-[0.82] font-semibold tabular-nums">{remainingMinutes}</span>
+          <span className="pb-1.5 text-sm font-medium" style={{ color: "var(--text-muted)" }}>
+            {remainingMinutes === estimatedMinutes(todayPlan.session) ? "min practice" : "min left"}
+          </span>
+        </div>
+        <p className="mt-2 text-sm font-medium">{todayPlan.challenge ? "1 real-world mission" : "no mission today"}</p>
+      </header>
 
       {/* 1. An older mission coming due is the most useful thing on the screen. */}
       {checkIns.map((checkIn) => (
@@ -170,16 +177,14 @@ export default function TodayPage() {
 
       <UpcomingSituationCard />
 
-      <TodayContextPicker />
-
       {/* 2 + 3. The behaviour and the mission. This is the point of the app. */}
       <Card className="rise">
         {openAttempt && openAttempt.challenge.skillId !== todayPlan.session.focusSkillId ? (
           <Badge>Carried forward</Badge>
         ) : null}
 
-        <h2 className="text-xl font-semibold tracking-tight">{skill?.name ?? "Today's skill"}</h2>
-        <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+        <h2 className="font-display text-[28px] leading-tight font-semibold tracking-tight">{skill?.name ?? "Today's skill"}</h2>
+        <p className="mt-1.5 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
           {todayPlan.session.focusReason}
         </p>
 
@@ -190,21 +195,17 @@ export default function TodayPage() {
           aria-label="Your mission today"
           aria-live="polite"
           aria-atomic="true"
-          className="mt-4 rounded-[10px] border px-4 py-3.5"
+          className="mt-4 rounded-[14px] border px-4 py-4"
           style={{ borderColor: "var(--accent)", background: "var(--accent-soft)" }}
         >
-          <p className="text-xs font-medium" style={{ color: "var(--accent)" }}>
+          <p className="text-[11px] font-semibold tracking-[0.12em]" style={{ color: "var(--accent)" }}>
             Your mission today
           </p>
-          <p className="mt-1.5 text-[15px] leading-relaxed font-medium">{missionObjective}</p>
+          <p className="mt-2 font-display text-[24px] leading-[1.2] font-semibold">{missionObjective}</p>
           {missionChallenge?.behaviour || missionChallenge ? (
-            <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
-              {[
-                missionChallenge?.behaviour ? behaviourLabel(missionChallenge.behaviour) : null,
-                missionChallenge ? `Difficulty ${missionChallenge.difficulty}/5` : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
+            <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" style={{ color: "var(--text-muted)" }}>
+              {missionChallenge?.behaviour ? <span>{behaviourLabel(missionChallenge.behaviour)}</span> : null}
+              {missionChallenge ? <span>Difficulty {missionChallenge.difficulty}/5</span> : null}
             </p>
           ) : null}
           <Evidence items={missionChallenge?.completionCriteria ?? []} />
@@ -308,6 +309,8 @@ export default function TodayPage() {
           Swapping or skipping is never counted against you.
         </p>
       </Card>
+
+      <TodayContextPicker />
 
       {reflectingOn ? (
         <div ref={reflectionPanel} role="region" aria-label="Reflection" tabIndex={-1} className="mt-4">
