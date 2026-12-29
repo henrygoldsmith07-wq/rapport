@@ -3,9 +3,13 @@
 /* ---------------------------------------------------------------------------
    Design tokens.
 
-   One accent, a warm neutral ramp, and semantic colours used only for meaning
-   (evidence strength, difficulty) rather than decoration. Dark mode is a token
-   swap, so every component gets it without conditional styling.
+   The palette comes from the product's own mark (public/logo.svg): a violet
+   and coral loop on a deep navy-violet ground. One accent (violet) carries
+   every screen; coral survives as the danger tone. Dark mode is a token swap,
+   so every component gets it without conditional styling: the black is tinted
+   navy-violet, closer surfaces are lighter, the sidebar is dimmed, text sits
+   at about 90% white with a lighter body weight, and every card carries a thin
+   light top edge so it reads as lit from above.
 
    Motion respects prefers-reduced-motion at the root rather than per component,
    and the app can also force it off from settings — vestibular sensitivity is
@@ -13,75 +17,83 @@
 --------------------------------------------------------------------------- */
 
 @theme {
-  --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* Fallbacks; layout.tsx overrides these inline with the self-hosted Inter and
+     Fraunces faces from next/font. */
+  --font-inter: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-fraunces: Georgia, "Times New Roman", serif;
+  --font-sans: var(--font-inter);
+  --font-display: var(--font-fraunces);
 }
 
 :root {
-  --bg: #fbfaf8;
+  --bg: #f6f5fb;
   --surface: #ffffff;
   --surface-raised: #ffffff;
-  --surface-sunken: #f5f3ef;
-  --border: #e6e2db;
-  --border-soft: #eeece7;
-  --border-strong: #d3cec4;
-  --text: #1c1a17;
-  --text-muted: #6b6560;
+  --surface-sunken: #eeecf7;
+  --sidebar: #f1effa;
+  --border: #e3e0f0;
+  --border-soft: #eceaf5;
+  --border-strong: #cdc8e3;
+  --text: #1a1729;
+  --text-muted: #5d5875;
   /* AA on bg, surface and every soft background (>= 4.5:1). */
-  --text-faint: #6f6a63;
-  --accent: #2f5d50;
-  --accent-soft: #e8f0ed;
+  --text-faint: #625d7a;
+  --accent: #5a45c8;
+  --accent-soft: #ece9fc;
   --accent-text: #ffffff;
   --warn: #8a5a00;
   --warn-soft: #fdf3e2;
-  --danger: #96331f;
-  --danger-soft: #fbeceb;
-  --shadow: 0 1px 2px rgb(28 26 23 / 0.05), 0 4px 12px rgb(28 26 23 / 0.04);
-  --radius: 12px;
+  --danger: #a8324a;
+  --danger-soft: #fbeaee;
+  --shadow: 0 1px 2px rgb(26 23 41 / 0.04), 0 8px 24px rgb(26 23 41 / 0.06);
+  --radius: 18px;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #131311;
-    --surface: #1b1b19;
-    --surface-raised: #232320;
-    --surface-sunken: #0f0f0e;
-    --border: #2e2e2a;
-    --border-soft: #363632;
-    --border-strong: #3d3d38;
-    --text: #f2efe9;
-    --text-muted: #a8a29a;
+    --bg: #0f0e1a;
+    --surface: #181628;
+    --surface-raised: #221f36;
+    --surface-sunken: #0a0913;
+    --sidebar: #0b0a15;
+    --border: #2a2742;
+    --border-soft: #322f4c;
+    --border-strong: #3d3960;
+    --text: #e8e6f2;
+    --text-muted: #a9a4c2;
     /* AA on every dark surface, including the soft ones (>= 4.5:1). */
-    --text-faint: #948e86;
-    --accent: #7fbfa9;
-    --accent-soft: #1e2b27;
-    --accent-text: #10201b;
+    --text-faint: #9a95b8;
+    --accent: #a99bf5;
+    --accent-soft: #221d3d;
+    --accent-text: #120f26;
     --warn: #d9a441;
     --warn-soft: #2b2416;
-    --danger: #e08a76;
-    --danger-soft: #2d1c18;
-    --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 12px rgb(0 0 0 / 0.2);
+    --danger: #e58a9c;
+    --danger-soft: #2d1a22;
+    --shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.35), 0 10px 30px rgb(0 0 0 / 0.28);
   }
 }
 
 :root[data-theme="dark"] {
-  --bg: #131311;
-  --surface: #1b1b19;
-  --surface-raised: #232320;
-  --surface-sunken: #0f0f0e;
-  --border: #2e2e2a;
-  --border-soft: #363632;
-  --border-strong: #3d3d38;
-  --text: #f2efe9;
-  --text-muted: #a8a29a;
-  --text-faint: #948e86;
-  --accent: #7fbfa9;
-  --accent-soft: #1e2b27;
-  --accent-text: #10201b;
+  --bg: #0f0e1a;
+  --surface: #181628;
+  --surface-raised: #221f36;
+  --surface-sunken: #0a0913;
+  --sidebar: #0b0a15;
+  --border: #2a2742;
+  --border-soft: #322f4c;
+  --border-strong: #3d3960;
+  --text: #e8e6f2;
+  --text-muted: #a9a4c2;
+  --text-faint: #9a95b8;
+  --accent: #a99bf5;
+  --accent-soft: #221d3d;
+  --accent-text: #120f26;
   --warn: #d9a441;
   --warn-soft: #2b2416;
-  --danger: #e08a76;
-  --danger-soft: #2d1c18;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 12px rgb(0 0 0 / 0.2);
+  --danger: #e58a9c;
+  --danger-soft: #2d1a22;
+  --shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.35), 0 10px 30px rgb(0 0 0 / 0.28);
 }
 
 html {
@@ -97,6 +109,23 @@ body {
   text-rendering: optimizeLegibility;
   margin: 0;
   min-height: 100dvh;
+}
+
+/* Light text looks bolder on a dark ground (dark-mode rule 6), so body copy
+   drops a touch of weight there. Headings set their own weight. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) body {
+    font-weight: 350;
+  }
+}
+
+:root[data-theme="dark"] body {
+  font-weight: 350;
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 * {

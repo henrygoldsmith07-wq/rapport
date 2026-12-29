@@ -38,8 +38,8 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 };
 
 export function Button({ variant = "primary", size = "md", className = "", ...props }: ButtonProps) {
-  const base = "inline-flex items-center justify-center gap-2 rounded-[10px] font-medium transition-colors disabled:opacity-45 disabled:cursor-not-allowed";
-  const sizes = size === "sm" ? "px-3 py-1.5 text-sm" : "px-4 py-2.5 text-[15px]";
+  const base = "inline-flex items-center justify-center gap-2 rounded-full font-semibold transition-colors disabled:opacity-45 disabled:cursor-not-allowed";
+  const sizes = size === "sm" ? "min-h-[40px] px-4 py-1.5 text-sm" : "min-h-[48px] px-5 py-2.5 text-[15px]";
   const styles: Record<string, React.CSSProperties> = {
     primary: { background: "var(--accent)", color: "var(--accent-text)", border: "1px solid transparent" },
     secondary: { background: "var(--surface)", color: "var(--text)", border: "1px solid var(--border-strong)" },
@@ -58,7 +58,7 @@ export function Badge({ children, tone = "neutral" }: { children: ReactNode; ton
   };
   return (
     <span
-      className="inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap"
+      className="inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap"
       style={tones[tone]}
     >
       {children}
@@ -92,7 +92,7 @@ export function Meter({
         {sublabel ? <span className="text-xs" style={{ color: "var(--text-faint)" }}>{sublabel}</span> : null}
       </div>
       <div
-        className="relative mt-1.5 h-2 w-full overflow-hidden rounded-full"
+        className="relative mt-1.5 h-2.5 w-full overflow-hidden rounded-full"
         style={{ background: "var(--border)" }}
         role="img"
         aria-label={`${label}: ${percent} percent${uncertainty > 0.12 ? ", estimate is uncertain" : ""}`}
@@ -156,8 +156,8 @@ export function Skeleton({ className = "h-4 w-full" }: { className?: string }) {
 export function PageHeader({ title, subtitle }: { title: string; subtitle?: string }) {
   return (
     <header className="mb-6">
-      <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-      {subtitle ? <p className="mt-1.5 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>{subtitle}</p> : null}
+      <h1 className="font-display text-[34px] leading-[1.05] font-semibold tracking-tight">{title}</h1>
+      {subtitle ? <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>{subtitle}</p> : null}
     </header>
   );
 }

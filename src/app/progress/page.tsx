@@ -76,13 +76,13 @@ export default function ProgressPage() {
       />
 
       {/* Toggle group, not ARIA tabs — see the note in evidence/page.tsx. */}
-      <div className="mb-5 flex gap-1 overflow-x-auto" role="group" aria-label="Progress sections">
+      <div className="mb-5 flex gap-0.5 overflow-x-auto" role="group" aria-label="Progress sections">
         {TABS.map((item) => (
           <button
             key={item}
             aria-pressed={tab === item}
             onClick={() => setTab(item)}
-            className="whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors"
+            className="whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium transition-colors"
             style={{
               background: tab === item ? "var(--accent-soft)" : "transparent",
               color: tab === item ? "var(--accent)" : "var(--text-muted)",
