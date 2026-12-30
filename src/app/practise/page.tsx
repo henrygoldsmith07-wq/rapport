@@ -18,6 +18,7 @@ import { TrainingPlan } from "@/components/training-plan";
 import { ScenarioEnrichment } from "@/components/scenario-enrichment";
 import { useStore } from "@/state/store";
 import * as repo from "@/data/repository";
+import { Meta } from "@/components/meta";
 
 // ---------------------------------------------------------------------------
 // Practise: the scenario library and the builder.
@@ -162,12 +163,14 @@ export default function PractisePage() {
             style={{ borderColor: "var(--accent)", background: "var(--accent-soft)" }}
             role="status"
           >
-            <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-              {[
+            <Meta
+              className="text-xs"
+              style={{ color: "var(--text-muted)" }}
+              items={[
                 `Difficulty ${builtScenario.difficulty}/5`,
                 ...builtScenario.skillIds.slice(0, 2).map((skillId) => getSkill(skillId)?.name ?? skillId),
-              ].join(" · ")}
-            </p>
+              ]}
+            />
             <h3 className="mt-1.5 text-sm font-semibold">{builtScenario.title}</h3>
             <p className="mt-1.5 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
               {builtScenario.objective}
@@ -357,18 +360,18 @@ export default function PractisePage() {
                   {scenario.title}
                 </Link>
               </h3>
-              <p className="mt-1 text-xs" style={{ color: "var(--text-faint)" }}>
-                {[
+              <Meta
+                className="mt-1 text-xs"
+                style={{ color: "var(--text-faint)" }}
+                items={[
                   `Difficulty ${scenario.difficulty}/5`,
                   skill ? skill.name : null,
                   scenario.authoredBy === "user" ? "Saved by you" : null,
                   libraryMode === "recommended" && focusMatch ? "Current focus" : null,
                   recentSet.has(scenario.id) ? "Recently practised" : null,
                   state && state.attemptCount > 0 ? `${state.attemptCount} practised` : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </p>
+                ]}
+              />
               <p className="mt-1.5 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
                 {scenario.context}
               </p>

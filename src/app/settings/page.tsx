@@ -12,6 +12,7 @@ import { readRapportPulseOptIn, setRapportPulseOptIn } from "@/data/pulse-histor
 import { currentEmail, isSyncConfigured, push, pull, signInWithEmail, signInWithGoogle, signOut, deleteRemote } from "@/data/sync";
 import { TRAINING_CONTEXTS, TRAINING_CONTEXT_LABELS } from "@/domain/types";
 import type { TrainingIntensity } from "@/domain/types";
+import { Meta } from "@/components/meta";
 
 // ---------------------------------------------------------------------------
 // Settings and privacy.
@@ -191,7 +192,8 @@ export default function SettingsPage() {
                   void store.updatePreference({ intensity: value, sessionMinutes: sessionMinutesFor(value) })
                 }
               >
-                {value} · {sessionMinutesFor(value)} min
+                <span>{value}</span>{" "}
+                <span className="opacity-70">{sessionMinutesFor(value)} min</span>
               </Button>
             ))}
           </div>
@@ -576,14 +578,16 @@ export default function SettingsPage() {
         <h2 className="text-base font-semibold">AI</h2>
         {aiStatus ? (
           <>
-            <p className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>
-              {[
+            <Meta
+              className="mt-2 text-xs"
+              style={{ color: "var(--text-muted)" }}
+              items={[
                 aiStatus.provider.available ? `Provider: ${aiStatus.provider.name}` : "No provider configured",
                 `${aiStatus.stats.calls} calls this instance`,
                 `${Math.round(aiStatus.stats.fallbackRate * 100)}% fell back`,
                 `~$${aiStatus.stats.estimatedCostUsd.toFixed(3)} estimated`,
-              ].join(" · ")}
-            </p>
+              ]}
+            />
             <p className="mt-3 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
               {aiStatus.provider.available
                 ? "A model writes the wording of feedback, character replies and explanations. All measurements, skill estimates and recommendations are computed on your device and are not affected if the model is unavailable."

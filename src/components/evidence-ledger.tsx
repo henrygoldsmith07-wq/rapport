@@ -69,8 +69,9 @@ export function EvidenceLedger({ profiles, title = "Evidence by behaviour", comp
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs" style={{ color: "var(--text-muted)" }}>
                 <span>{profile.scenarioDiversity || "No"} simulator situations</span>
                 <span>{profile.assistance ? `${profile.assistance} assistance` : "No simulator assistance record"}</span>
-                <span>
-                  {confidenceWord(profile.confidenceLevel)} · {Math.round(profile.confidence * 100)}% sample confidence
+                <span className="inline-flex items-center gap-1.5">
+                  <span>{confidenceWord(profile.confidenceLevel)}</span>
+                  <span>{Math.round(profile.confidence * 100)}% sample confidence</span>
                 </span>
                 {profile.retention !== null ? <span>{Math.round(profile.retention * 100)}% estimated retention</span> : null}
               </div>

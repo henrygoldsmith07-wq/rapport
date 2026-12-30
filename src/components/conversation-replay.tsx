@@ -4,6 +4,7 @@ import { Badge, Card } from "@/components/ui";
 import { behaviourLabel } from "@/domain/behaviours";
 import { replayFor } from "@/domain/evaluation";
 import type { SimulationEvaluation } from "@/domain/types";
+import { Meta } from "./meta";
 
 /**
  * A turn-level replay that keeps the transcript next to the measured claim.
@@ -40,9 +41,11 @@ export function ConversationReplay({ evaluation }: { evaluation: SimulationEvalu
             return (
               <li key={first.turnId} className="rounded-[10px] border p-3" style={{ borderColor: "var(--border)", background: "var(--bg)" }}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-medium" style={{ color: "var(--text-faint)" }}>
-                    {first.speaker === "user" ? "You" : "Other person"} · turn {first.turnIndex + 1}
-                  </span>
+                  <Meta
+                    className="text-xs font-medium"
+                    style={{ color: "var(--text-faint)" }}
+                    items={[first.speaker === "user" ? "You" : "Other person", `turn ${first.turnIndex + 1}`]}
+                  />
                   <div className="flex flex-wrap gap-1.5">
                     {[...new Set(items.map((item) => item.role))].map((role) =>
                       role === "support" ? (
