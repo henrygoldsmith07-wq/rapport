@@ -2,6 +2,7 @@
 
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { Badge, Card, Meter } from "@/components/ui";
+import { Meta } from "@/components/meta";
 import type { EvidenceSufficiency } from "@/domain/evidence-sufficiency";
 
 // ---------------------------------------------------------------------------
@@ -39,14 +40,25 @@ export function SufficiencyBanner({ sufficiency }: { sufficiency: EvidenceSuffic
 
   return (
     <Card as="section" className="mb-5">
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge tone={TONE[sufficiency.verdict]}>{SHORT[sufficiency.verdict]}</Badge>
-        <span className="text-xs" style={{ color: "var(--text-faint)" }}>
-          {sufficiency.items} real conversation{sufficiency.items === 1 ? "" : "s"} ·{" "}
-          {sufficiency.raters} independent rater{sufficiency.raters === 1 ? "" : "s"} ·{" "}
-          {sufficiency.behavioursWithEvidence} of {sufficiency.perBehaviour.length} behaviours adequately rated
-        </span>
+      <div className="flex items-start justify-between gap-3">
+        <h2
+          className="font-display text-[30px] leading-[1.05] font-semibold tracking-tight"
+          style={{ color: good ? "var(--accent)" : "var(--warn)" }}
+        >
+          {SHORT[sufficiency.verdict]}
+        </h2>
+        <Badge tone={TONE[sufficiency.verdict]}>{good ? "Sufficient" : "Not yet"}</Badge>
       </div>
+
+      <Meta
+        className="mt-2 text-xs"
+        style={{ color: "var(--text-faint)" }}
+        items={[
+          sufficiency.items + (sufficiency.items === 1 ? " real conversation" : " real conversations"),
+          sufficiency.raters + (sufficiency.raters === 1 ? " independent rater" : " independent raters"),
+          sufficiency.behavioursWithEvidence + " of " + sufficiency.perBehaviour.length + " behaviours adequately rated",
+        ]}
+      />
 
       <p className="mt-3 flex items-start gap-2 text-[15px] font-medium leading-relaxed">
         <Icon

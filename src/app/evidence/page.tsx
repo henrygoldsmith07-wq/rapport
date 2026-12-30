@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Badge, PageHeader, Skeleton } from "@/components/ui";
+import { Meta } from "@/components/meta";
 import { assessSufficiency } from "@/domain/evidence-sufficiency";
 import { SufficiencyBanner } from "./sufficiency-banner";
 import { SKILLS } from "@/domain/skills";
@@ -406,31 +407,44 @@ export default function EvidencePage() {
           from a screen that is getting busier. */}
       <SufficiencyBanner sufficiency={assessSufficiency(workingEvidence)} />
 
-      <div className="mb-5 flex flex-wrap items-center gap-2 text-xs" style={{ color: "var(--text-muted)" }}>
-        <span>Local-only workspace</span>
-        <span>· {evidence.items.length} corpus items</span>
-        <span>· {evidence.ratings.length} independent ratings</span>
-        {workingEvidence.disagreements.filter((item) => item.status === "open").length > 0 ? (
-          <Badge tone="warn">
-            {workingEvidence.disagreements.filter((item) => item.status === "open").length} open disagreements
-          </Badge>
-        ) : (
-          <span>· 0 open disagreements</span>
-        )}
-      </div>
+      <Meta
+        className="mb-5 text-xs"
+        style={{ color: "var(--text-muted)" }}
+        items={[
+          "Local-only workspace",
+          evidence.items.length + (evidence.items.length === 1 ? " corpus item" : " corpus items"),
+          evidence.ratings.length + (evidence.ratings.length === 1 ? " independent rating" : " independent ratings"),
+          workingEvidence.disagreements.filter((item) => item.status === "open").length > 0 ? (
+            <Badge tone="warn">
+              {workingEvidence.disagreements.filter((item) => item.status === "open").length} open disagreements
+            </Badge>
+          ) : (
+            "0 open disagreements"
+          ),
+        ]}
+      />
 
       {/* Toggle group rather than tabs: the panels are conditionally rendered
           sections, and declaring the ARIA tab pattern without tabpanel roles,
           arrow-key handling or aria-controls mislabels the widget to screen
           readers. aria-pressed says exactly what this is. */}
-      <div className="mb-5 flex gap-1 overflow-x-auto" role="group" aria-label="Evidence sections">
+      <div
+        className="mb-5 flex gap-1 overflow-x-auto rounded-full p-1"
+        role="group"
+        aria-label="Evidence sections"
+        style={{ background: "var(--surface-sunken)", border: "1px solid var(--border-soft)" }}
+      >
         {TABS.map((item) => (
           <button
             key={item}
             aria-pressed={tab === item}
             onClick={() => setTab(item)}
-            className="whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors"
-            style={{ background: tab === item ? "var(--accent-soft)" : "transparent", color: tab === item ? "var(--accent)" : "var(--text-muted)" }}
+            className="min-h-[40px] whitespace-nowrap rounded-full px-4 text-sm font-medium transition-colors"
+            style={{
+              background: tab === item ? "var(--surface)" : "transparent",
+              color: tab === item ? "var(--text)" : "var(--text-muted)",
+              boxShadow: tab === item ? "var(--shadow)" : "none",
+            }}
           >
             {item}
           </button>
