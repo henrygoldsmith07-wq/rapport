@@ -103,7 +103,7 @@ export default function ProgressPage() {
             />
           ) : (
             <Card>
-              <h2 className="text-base font-semibold">What you do, and how it feels</h2>
+              <h2 className="font-display text-[20px] leading-tight font-semibold tracking-tight">What you do, and how it feels</h2>
               <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
                 Competence and confidence are tracked separately. A skill can be reliable and still feel
                 hard; the gap between the two bars is the thing worth noticing.
@@ -132,7 +132,7 @@ export default function ProgressPage() {
 
           {trends.some((trend) => trend.statement) ? (
             <Card>
-              <h2 className="text-base font-semibold">How hard it feels over time</h2>
+              <h2 className="font-display text-[20px] leading-tight font-semibold tracking-tight">How hard it feels over time</h2>
               <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
                 From your own 1–5 ratings after each real attempt — reported by you, not inferred.
               </p>
@@ -224,7 +224,7 @@ function RealSituationsTab() {
 
       {/* 1 · Current focus */}
       <Card as="section">
-        <h2 className="text-base font-semibold">What you are working on</h2>
+        <h2 className="font-display text-[20px] leading-tight font-semibold tracking-tight">What you are working on</h2>
         <p className="mt-1.5 text-[15px] font-medium">{focusSkill?.name ?? "Nothing in particular yet"}</p>
         <p className="mt-1 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
           {todayPlan?.session.focusReason ?? "Set a goal or pick a skill and the day builds itself around it."}
@@ -234,7 +234,7 @@ function RealSituationsTab() {
       {/* 2 · Real-world evidence */}
       <Card as="section">
         <div className="flex flex-wrap items-baseline gap-2">
-          <h2 className="text-base font-semibold">Tried in real life</h2>
+          <h2 className="font-display text-[20px] leading-tight font-semibold tracking-tight">Tried in real life</h2>
           <span className="text-xs" style={{ color: "var(--text-faint)" }}>Based on your own report</span>
         </div>
         <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
@@ -287,7 +287,7 @@ function RealSituationsTab() {
 
       {/* 4 · Less support */}
       <Card as="section">
-        <h2 className="text-base font-semibold">Less help from Rapport</h2>
+        <h2 className="font-display text-[20px] leading-tight font-semibold tracking-tight">Less help from Rapport</h2>
         <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
           Hints and rehearsal reduce themselves as the evidence builds. This is the app&rsquo;s own assist
           setting on your recent practice conversations.
@@ -321,7 +321,7 @@ function RealSituationsTab() {
 
       {/* 5 · Holding without Rapport */}
       <Card as="section">
-        <h2 className="flex items-center gap-1.5 text-base font-semibold">
+        <h2 className="flex items-center gap-1.5 font-display text-[20px] leading-tight font-semibold tracking-tight">
           {independence.selfSustaining.length > 0 ? (
             <Check size={15} aria-hidden="true" style={{ color: "var(--accent)" }} />
           ) : null}
@@ -392,7 +392,7 @@ export function GettingEasierCard({ trends }: { trends: DifficultyTrend[] }) {
   const harder = harderTrends(reported);
   return (
     <Card as="section">
-      <h2 className="text-base font-semibold">Getting easier?</h2>
+      <h2 className="font-display text-[20px] leading-tight font-semibold tracking-tight">Getting easier?</h2>
       <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
         Whether the skills you are working on are feeling less effortful — from your own 1–5 ratings after
         each real attempt, not inferred.
@@ -431,7 +431,7 @@ export function GettingHarderCard({ trends }: { trends: DifficultyTrend[] }) {
   if (harder.length === 0) return null;
   return (
     <Card as="section">
-      <h2 className="text-base font-semibold">Getting harder?</h2>
+      <h2 className="font-display text-[20px] leading-tight font-semibold tracking-tight">Getting harder?</h2>
       <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
         Where your recent attempts felt harder than the earlier ones — from your own 1–5 ratings, and only
         from attempts that actually happened.
@@ -464,7 +464,7 @@ function FormulaicityCard() {
   return (
     <Card as="section">
       <div className="flex flex-wrap items-baseline gap-2">
-        <h2 className="text-base font-semibold">Replies are getting more templated</h2>
+        <h2 className="font-display text-[20px] leading-tight font-semibold tracking-tight">Replies are getting more templated</h2>
         <span className="text-xs" style={{ color: trend.flagged ? "var(--warn)" : "var(--text-faint)" }}>
           Transcript heuristic
         </span>
@@ -548,7 +548,7 @@ function NextTestCard() {
 
   return (
     <Card as="section">
-      <h2 className="text-base font-semibold">The next useful test</h2>
+      <h2 className="font-display text-[20px] leading-tight font-semibold tracking-tight">The next useful test</h2>
       {bridge ? (
         <>
           <p className="mt-2 text-sm font-medium">{bridge.situation.label}</p>
@@ -591,7 +591,7 @@ function ActivityTab() {
   return (
     <div className="space-y-4">
       <Card as="section">
-        <h2 className="text-base font-semibold">App usage</h2>
+        <h2 className="font-display text-[20px] leading-tight font-semibold tracking-tight">App usage</h2>
         <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
           What you did in Rapport, and nothing more. None of this is a score, and none of it is the
           product working.
@@ -627,11 +627,11 @@ function ReviewTab() {
 
   return (
     <Card as="section">
-      <h2 className="text-base font-semibold">Week of {latestReview.weekStart}</h2>
+      <h2 className="font-display text-[20px] leading-tight font-semibold tracking-tight">Week of {latestReview.weekStart}</h2>
 
       {latestReview.strongestEvidence ? (
         <section className="mt-5">
-          <h2 className="text-sm font-semibold">Strongest evidence</h2>
+          <h2 className="font-display text-[18px] leading-tight font-semibold tracking-tight">Strongest evidence</h2>
           <p className="mt-1.5 text-[15px] leading-relaxed">{latestReview.strongestEvidence.statement}</p>
           <Evidence items={latestReview.strongestEvidence.evidence} />
         </section>
@@ -699,7 +699,7 @@ function Experiments() {
   return (
     <div className="space-y-4">
       <Card as="section">
-        <h2 className="text-base font-semibold">Run an experiment</h2>
+        <h2 className="font-display text-[20px] leading-tight font-semibold tracking-tight">Run an experiment</h2>
         <p className="mt-1.5 text-sm" style={{ color: "var(--text-muted)" }}>
           Test one change to how you communicate, and compare the occasions where you applied it with the
           ones where you did not. The comparison is weak evidence by design — it is your own rating of your
