@@ -81,11 +81,25 @@ export default function SkillPage({ params }: { params: Promise<{ skillId: strin
 
         {state ? (
           <div className="mt-4 space-y-4">
+            <div>
+              <p className="text-xs font-medium" style={{ color: "var(--accent)" }}>
+                What you do so far
+              </p>
+              <p className="mt-1 flex items-baseline gap-2">
+                <span className="font-display text-[56px] leading-[0.9] font-semibold tabular-nums">
+                  {Math.round(state.mastery * 100)}%
+                </span>
+                {stateIsConfident(state) ? null : (
+                  <span className="text-xs" style={{ color: "var(--text-faint)" }}>
+                    wide estimate, little evidence yet
+                  </span>
+                )}
+              </p>
+            </div>
             <Meter
               value={state.mastery}
               uncertainty={state.masteryUncertainty}
               label="What you do"
-              sublabel={stateIsConfident(state) ? undefined : "wide estimate — little evidence yet"}
             />
             <Meter
               value={state.confidence}
