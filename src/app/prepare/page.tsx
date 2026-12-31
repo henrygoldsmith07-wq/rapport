@@ -158,13 +158,22 @@ function PreparationCard({ plan }: { plan: PreparationPlan }) {
         aria-expanded={open}
         className="-m-2 flex w-[calc(100%+1rem)] items-start justify-between gap-3 rounded-[10px] p-2 text-left transition-colors hover:bg-[var(--surface-sunken)]"
       >
-        <div className="min-w-0">
-          <p className="text-[15px] font-medium leading-snug">{plan.situation.description}</p>
-          <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs" style={{ color: "var(--text-faint)" }}>
+        <div className="min-w-0 flex-1">
+          <p className="font-display text-[22px] leading-[1.2] font-semibold tracking-tight">{plan.situation.description}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs" style={{ color: "var(--text-faint)" }}>
             <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{plan.situation.happensOn}</span>{" "}
+            <span>{plan.situation.happensOn}</span>
             <span>{CONTEXT_LABEL[plan.situation.context]}</span>
-          </p>
+            {!isPast && plan.daysAway >= 0 ? (
+              <span className="flex items-baseline gap-1">
+                <span className="font-display text-[20px] leading-none font-semibold tabular-nums" style={{ color: "var(--text)" }}>
+                  {plan.daysAway}
+                </span>
+                <span className="text-[11px]">{plan.daysAway === 1 ? "day" : "days"}</span>
+              </span>
+            ) : null}
+            {showUrgencyBadge ? <Badge tone={urgency.tone}>{urgency.label}</Badge> : <span>{urgency.label}</span>}
+          </div>
           {!open ? (
             <Meta
               className="mt-2 text-sm"
@@ -176,18 +185,11 @@ function PreparationCard({ plan }: { plan: PreparationPlan }) {
             />
           ) : null}
         </div>
-        <span className="flex shrink-0 items-center gap-2">
-          {showUrgencyBadge ? (
-            <Badge tone={urgency.tone}>{urgency.label}</Badge>
-          ) : (
-            <span className="text-xs" style={{ color: "var(--text-faint)" }}>{urgency.label}</span>
-          )}
-          <ArrowRight
-            className={`h-4 w-4 transition-transform ${open ? "rotate-90" : ""}`}
-            aria-hidden="true"
-            style={{ color: "var(--text-faint)" }}
-          />
-        </span>
+        <ArrowRight
+          className={`mt-1 h-4 w-4 shrink-0 transition-transform ${open ? "rotate-90" : ""}`}
+          aria-hidden="true"
+          style={{ color: "var(--text-faint)" }}
+        />
       </button>
 
       {open ? (
