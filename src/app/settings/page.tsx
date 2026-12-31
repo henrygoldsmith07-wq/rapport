@@ -178,7 +178,7 @@ export default function SettingsPage() {
       <PageHeader title="Settings & privacy" subtitle="Everything is off by default. Nothing leaves this device unless you switch it on." />
 
       <Card as="section">
-        <h2 className="text-base font-semibold">Training</h2>
+        <h2 className="font-display text-[20px] leading-tight font-semibold tracking-tight">Training</h2>
         <fieldset className="mt-3">
           <legend className="text-sm font-medium">Intensity</legend>
           <div className="mt-2 flex flex-wrap gap-2">
@@ -255,7 +255,7 @@ export default function SettingsPage() {
       </Card>
 
       <Card as="section" className="mt-4">
-        <h2 className="text-base font-semibold">Appearance &amp; accessibility</h2>
+        <h2 className="font-display text-[20px] leading-tight font-semibold tracking-tight">Appearance &amp; accessibility</h2>
         <fieldset className="mt-3">
           <legend className="text-sm font-medium">Theme</legend>
           <div className="mt-2 flex gap-2">
@@ -291,7 +291,7 @@ export default function SettingsPage() {
       </Card>
 
       <Card as="section" className="mt-4">
-        <h2 className="text-base font-semibold">Data &amp; permissions</h2>
+        <h2 className="font-display text-[20px] leading-tight font-semibold tracking-tight">Data &amp; permissions</h2>
         <div className="mt-2 divide-y" style={{ borderColor: "var(--border)" }}>
           <Toggle
             id="ai-reflections"
@@ -449,7 +449,7 @@ export default function SettingsPage() {
       </Card>
 
       <Card as="section" className="mt-4">
-        <h2 className="text-base font-semibold">Sync</h2>
+        <h2 className="font-display text-[20px] leading-tight font-semibold tracking-tight">Sync</h2>
         {!isSyncConfigured() ? (
           <p className="mt-2 text-sm" style={{ color: "var(--text-muted)" }}>
             Sync is not configured for this deployment. Your data lives on this device only. Use export to move it.
@@ -575,7 +575,7 @@ export default function SettingsPage() {
       </Card>
 
       <Card as="section" className="mt-4">
-        <h2 className="text-base font-semibold">AI</h2>
+        <h2 className="font-display text-[20px] leading-tight font-semibold tracking-tight">AI</h2>
         {aiStatus ? (
           <>
             <Meta
@@ -606,7 +606,7 @@ export default function SettingsPage() {
       {/* Research tooling, kept intact and moved out of the core journey. */}
       <Card as="section" className="mt-4">
         <div className="flex flex-wrap items-baseline gap-2">
-          <h2 className="text-base font-semibold">Research &amp; advanced</h2>
+          <h2 className="font-display text-[20px] leading-tight font-semibold tracking-tight">Research &amp; advanced</h2>
           <span className="text-xs" style={{ color: "var(--text-faint)" }}>Not part of training</span>
         </div>
         <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
