@@ -59,7 +59,7 @@ const [recording, setRecording] = useState(false);
   return (
     <Card as="section" className="mt-6">
       {skill ? <p className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>{skill.name}</p> : null}
-      <h2 className="mt-1 text-lg font-semibold">The next exposure adapts to your evidence</h2>
+      <h2 className="mt-1 font-display text-[26px] leading-[1.15] font-semibold tracking-tight">The next exposure adapts to your evidence</h2>
       <p className="mt-1.5 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
         The loop fades support, recycles repeated errors and leaves a gap before checking whether a skill transfers.
         You can always choose another situation.
