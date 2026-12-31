@@ -13,6 +13,7 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test --reporter=list",
     "validate:content": "node --experimental-strip-types --no-warnings scripts/validate-content.mjs",
+    "check:misses": "node scripts/check-recurring-misses.mjs",
     "verify": "npm run lint:check --silent && npm run type-check && npm run validate:content && npm test -- --run && npm run build"
   },
   "dependencies": {
