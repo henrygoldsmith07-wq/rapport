@@ -125,7 +125,7 @@ export default function CoachPage() {
       />
 
       <Card>
-        <label htmlFor="question" className="text-sm font-medium">What is happening?</label>
+        <label htmlFor="question" className="font-display text-[24px] leading-tight font-semibold tracking-tight">What is happening?</label>
         <div className="mt-2">
           <TextArea
             id="question"
@@ -140,6 +140,7 @@ export default function CoachPage() {
             {busy ? "Thinking…" : "Ask"}
           </Button>
         </div>
+        {routing ? null : (
         <div className="mt-4 flex flex-wrap gap-2">
           {SUGGESTIONS.map((item) => (
             <button
@@ -149,13 +150,14 @@ export default function CoachPage() {
                 setQuestion(item);
                 void ask(item);
               }}
-              className="rounded-full border px-3 py-1.5 text-xs disabled:opacity-50"
+              className="min-h-[44px] rounded-full border px-4 py-2 text-left text-[13px] leading-snug disabled:opacity-50"
               style={{ borderColor: "var(--border-strong)", color: "var(--text-muted)" }}
             >
               {item}
             </button>
           ))}
         </div>
+        )}
       </Card>
 
       {refusal ? (
@@ -166,16 +168,28 @@ export default function CoachPage() {
 
       {routing && skill ? (
         <Card className="mt-4 rise">
-          <p className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>Underlying skill: {skill.name}</p>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-medium" style={{ color: "var(--accent)" }}>Underlying skill:</p>
+              <h2 className="mt-0.5 font-display text-[28px] leading-[1.1] font-semibold tracking-tight">{skill.name}</h2>
+            </div>
+            <Link
+              href={`/skills/${encodeURIComponent(routing.skillId)}`}
+              className="inline-flex min-h-[40px] shrink-0 items-center rounded-full border px-3.5 text-xs font-medium"
+              style={{ borderColor: "var(--border-strong)", color: "var(--text-muted)" }}
+            >
+              Skill page
+            </Link>
+          </div>
 
-          <section className="mt-3">
-            <h2 className="text-sm font-semibold">What is probably going on</h2>
-            <p className="mt-1.5 text-[15px] leading-relaxed">{routing.diagnosis}</p>
+          <section className="mt-4 rounded-[14px] px-4 py-4" style={{ background: "var(--accent-soft)" }}>
+            <h2 className="text-[11px] font-semibold tracking-wide uppercase" style={{ color: "var(--accent)" }}>The technique</h2>
+            <p className="mt-1.5 font-display text-[22px] leading-[1.25] font-semibold">{routing.technique}</p>
           </section>
 
           <section className="mt-4">
-            <h2 className="text-sm font-semibold">The technique</h2>
-            <p className="mt-1.5 text-[15px] leading-relaxed">{routing.technique}</p>
+            <h2 className="text-sm font-semibold">What is probably going on</h2>
+            <p className="mt-1.5 text-[15px] leading-relaxed" style={{ color: "var(--text-muted)" }}>{routing.diagnosis}</p>
           </section>
 
           {explanation?.explanation ? (
@@ -204,7 +218,7 @@ export default function CoachPage() {
               explanation; it lands in training. */}
           <section className="mt-5 border-t pt-4" style={{ borderColor: "var(--border)" }}>
             <h2 className="text-sm font-semibold">From this to a real conversation</h2>
-            <ol className="mt-2 space-y-1.5">
+            <ol className="mt-3 space-y-3">
               {[
                 "Your problem, restated as a skill",
                 "The principle behind the technique",
@@ -212,9 +226,16 @@ export default function CoachPage() {
                 "One specific real-world mission",
                 "A follow-up, so it counts as evidence",
               ].map((step, index) => (
-                <li key={step} className="flex gap-2 text-sm" style={{ color: "var(--text-muted)" }}>
-                  <span className="tabular-nums" style={{ color: "var(--text-faint)" }}>{index + 1}.</span>
-                  {step}
+                <li key={step} className="flex items-baseline gap-3">
+                  <span
+                    className="font-display text-[22px] leading-none font-semibold tabular-nums"
+                    style={{ color: index === 0 ? "var(--accent)" : "var(--text-faint)" }}
+                  >
+                    {index + 1}
+                  </span>
+                  <span className="text-sm leading-snug" style={{ color: index === 0 ? "var(--text)" : "var(--text-muted)" }}>
+                    {step}
+                  </span>
                 </li>
               ))}
             </ol>
