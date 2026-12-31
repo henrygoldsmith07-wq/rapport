@@ -32,10 +32,38 @@ export default function SkillsPage() {
   }
 
   const byId = new Map(store.states.map((state) => [state.skillId, state]));
+  const totals = ALL_DOMAINS.reduce(
+    (acc, domain) => {
+      const skills = skillsInDomain(domain);
+      acc.skills += skills.length;
+      acc.practised += skills.filter((skill) => (byId.get(skill.id)?.attemptCount ?? 0) > 0).length;
+      return acc;
+    },
+    { skills: 0, practised: 0 },
+  );
+  const share = totals.skills === 0 ? 0 : Math.round((totals.practised / totals.skills) * 100);
 
   return (
     <>
       <PageHeader title="Skills" />
+
+      <Card className="mb-4">
+        <p className="text-xs font-medium" style={{ color: "var(--accent)" }}>
+          Skills practised
+        </p>
+        <p className="mt-1 flex items-baseline gap-2">
+          <span className="font-display text-[64px] leading-[0.9] font-semibold tabular-nums">{totals.practised}</span>
+          <span className="text-sm" style={{ color: "var(--text-muted)" }}>of {totals.skills}</span>
+        </p>
+        <div
+          className="mt-3 h-1.5 w-full overflow-hidden rounded-full"
+          style={{ background: "var(--border)" }}
+          role="img"
+          aria-label={`${totals.practised} of ${totals.skills} skills practised`}
+        >
+          <div className="h-full rounded-full" style={{ width: `${share}%`, background: "var(--accent)" }} />
+        </div>
+      </Card>
 
       <div className="space-y-3">
         {ALL_DOMAINS.map((domain) => {
@@ -50,8 +78,14 @@ export default function SkillsPage() {
                 aria-expanded={expanded}
               >
                 <span className="text-base font-semibold">{DOMAIN_LABELS[domain]}</span>
-                <span className="text-xs" style={{ color: "var(--text-faint)" }}>
-                  {practised}/{skills.length} practised
+                <span className="flex items-baseline gap-1.5">
+                  <span
+                    className="font-display text-[26px] leading-none font-semibold tabular-nums"
+                    style={{ color: practised > 0 ? "var(--accent)" : "var(--text-faint)" }}
+                  >
+                    {practised}
+                  </span>
+                  <span className="text-xs" style={{ color: "var(--text-faint)" }}>of {skills.length} practised</span>
                 </span>
               </button>
 
