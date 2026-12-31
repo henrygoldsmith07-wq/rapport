@@ -171,7 +171,7 @@ export default function PractisePage() {
                 ...builtScenario.skillIds.slice(0, 2).map((skillId) => getSkill(skillId)?.name ?? skillId),
               ]}
             />
-            <h3 className="mt-1.5 text-sm font-semibold">{builtScenario.title}</h3>
+            <h3 className="mt-1.5 font-display text-[22px] leading-[1.2] font-semibold tracking-tight">{builtScenario.title}</h3>
             <p className="mt-1.5 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
               {builtScenario.objective}
             </p>
@@ -352,7 +352,7 @@ export default function PractisePage() {
           const focusMatch = focusSkillId ? scenario.skillIds.includes(focusSkillId) : false;
           return (
             <Card as="li" key={scenario.id} className="group relative">
-              <h3 className="text-base font-semibold">
+              <h3 className="font-display text-[20px] leading-[1.2] font-semibold tracking-tight">
                 <Link
                   href={`/practise/${encodeURIComponent(scenario.id)}`}
                   className="after:absolute after:inset-0 group-hover:underline"
